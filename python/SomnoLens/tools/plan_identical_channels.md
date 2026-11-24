@@ -1,6 +1,8 @@
 # Plan: near-identical channels (page 6bis and tool 6's alert)
 
-Status: **confirmed (2026-11-24), phase 1 done (library, re-checked on the local data), phase 2 next**. P1 to P7 answered (section 9). Phase 3 (tools 6, 0 and 7) is
+Status: **confirmed (2026-11-24), phases 1 and 2 done** (the library; the page, its library `identical_channels_lib.py`,
+its tests: quick + the page test pass). Next: the user runs the page on the large dataset; then the documentation, and
+phase 3 if kept. P1 to P7 answered (section 9). Phase 3 (tools 6, 0 and 7) is
 decided after the page has run on the large dataset: the check may stay on the page only.
 
 ## 1. The need
@@ -79,8 +81,10 @@ is made in tool 7) with its references (Tenke & Kayser 2001, Greischar et al. 20
 2. **Settings**: cutoff (3 µV²), share (50 %), host margin (1.3), host baseline factor (1.5), neighbours (4). Participant
    selector, Skip.
 3. **Run**: per recording, the ED matrix → `derivatives/identical_channels/{file_id}_identical_channels.npz` (written
-   first), then the tables and the report. **Apply the thresholds again** rebuilds the tables and reports from the `.npz`
-   without reading the recordings (like tool 9's *Re-aggregate only*). Skip = `.npz` and report on disk.
+   first), then the tables and the report. Skip = `.npz` and report on disk. **With Skip ticked, a recording already
+   processed is not read again: its thresholds are applied to the `.npz`** (tables and report rebuilt, a few seconds), so
+   no separate *Apply the thresholds again* button (proposed on 2026-11-24, phase 2: one button less, the same effect).
+   The summary says when the recordings were not all read with the same thresholds.
 
 Outputs:
 - `derivatives/identical_channels/{file_id}_identical_pairs.tsv`: channel_a, channel_b, distance_cm, median_ed_uV2,

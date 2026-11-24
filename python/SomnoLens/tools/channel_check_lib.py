@@ -19,6 +19,7 @@ A context channel is judged after the correction set in tool 2 (divided by its f
 The thresholds come from physiology and were checked on EDF, Curry and BrainVision recordings (SPEC, Channel checks).
 """
 import math
+import time
 
 import mne
 import numpy as np
@@ -355,13 +356,13 @@ def eeg_channel_names(names, transducers):
     return [ch for ch in names if types.get(ch) == 'EEG']
 
 
-def epoch_distances_uV2(raw, picks, epochs):
+def epoch_distances_uV2(raw, picks, epochs, progress=None):
     """(distances, stds) of the channels `picks` of `raw` (lazy or loaded), one row per 30-s epoch of `epochs`, the
     recording read once for both.
     distances (n epochs, n pairs, float32): the electrical distance in uV^2 of every pair, in the order of
     np.triu_indices(len(picks), 1). Each 30-s epoch is filtered 0.5-30 Hz on its own and cut into 2-s epochs; its value
     is the median of their distances. stds (n epochs, n channels): the standard deviation on 0.3-35 Hz, as epoch_std_uV,
-    which tells the epochs holding a signal."""
+    which tells the epochs holding a signal. progress(done, total) is called at most every half second, and at the end."""
     sfreq = raw.info['sfreq']
     sos_std = signal.butter(4, [BAND_HZ[0], min(BAND_HZ[1], sfreq / 2 - 1)], btype='band', fs=sfreq, output='sos')
     sos = signal.butter(4, [IDENTICAL_BAND_HZ[0], min(IDENTICAL_BAND_HZ[1], sfreq / 2 - 1)], btype='band', fs=sfreq,
@@ -371,18 +372,21 @@ def epoch_distances_uV2(raw, picks, epochs):
     upper = np.triu_indices(len(picks), 1)
     distances = np.zeros((len(epochs), len(upper[0])), dtype=np.float32)
     stds = np.zeros((len(epochs), len(picks)))
+    last = time.monotonic()
     for k, epoch in enumerate(epochs):
         data = raw.get_data(picks=picks, start=int(epoch) * n, stop=int(epoch) * n + n) * 1e6
         stds[k] = signal.sosfiltfilt(sos_std, data, axis=1).std(axis=1)
-        if len(picks) < 2:
-            continue
-        filtered = signal.sosfiltfilt(sos, data, axis=1)
-        per_segment = []
-        for start in range(0, n - seg + 1, seg):
-            cov = np.cov(filtered[:, start:start + seg], bias=True)
-            var = np.diag(cov)
-            per_segment.append((var[:, None] + var[None, :] - 2 * cov)[upper])    # var(a - b)
-        distances[k] = np.median(per_segment, axis=0)
+        if len(picks) > 1:
+            filtered = signal.sosfiltfilt(sos, data, axis=1)
+            per_segment = []
+            for start in range(0, n - seg + 1, seg):
+                cov = np.cov(filtered[:, start:start + seg], bias=True)
+                var = np.diag(cov)
+                per_segment.append((var[:, None] + var[None, :] - 2 * cov)[upper])    # var(a - b)
+            distances[k] = np.median(per_segment, axis=0)
+        if progress is not None and (time.monotonic() - last >= 0.5 or k == len(epochs) - 1):
+            progress(k + 1, len(epochs))
+            last = time.monotonic()
     return distances, stds
 
 

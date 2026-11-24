@@ -1,15 +1,24 @@
 """The near-identical channels check (channel_check_lib, page 6bis): the electrical distance of every pair of EEG channels
-on 2-s epochs, the near-identical pairs and their groups, and which member of a group records its own site. Synthetic
-signals and standard electrode positions only."""
+on 2-s epochs, the near-identical pairs and their groups, and which member of a group records its own site. Then page
+6bis (identical_channels_lib and the page itself) on BrainVision recordings written by hand. Synthetic signals and
+standard electrode positions only."""
+import os
 import sys
 from pathlib import Path
 
 import mne
 import numpy as np
+import pandas as pd
 import pytest
+from scipy import signal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 import channel_check_lib as CC       # noqa: E402
+import identical_channels_lib as ICL     # noqa: E402
+from brainvision_files import write_brainvision     # noqa: E402
+from nbdriver import NotebookSession                # noqa: E402
+
+T6BIS = 'tools/6bis_identical_channels_voila.ipynb'
 
 SFREQ = 100
 # A 33-electrode cap (standard 10-05 positions): more than HD_CHANNEL_THRESHOLD healthy electrodes around any group
@@ -141,3 +150,119 @@ def test_the_host_is_the_member_whose_own_neighbours_match_the_group():
     roles, _ = CC.host_roles([['F8', 'PO8']], few, positions, cap_distances({'PO8': 'F8'})[np.ix_(
         [CAP.index(ch) for ch in few], [CAP.index(ch) for ch in few])], set(few) - {'F8', 'PO8'})
     assert roles['F8'][0] == roles['PO8'][0] == 'unknown'
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Page 6bis
+# ---------------------------------------------------------------------------------------------------------
+OTHERS = ['EOG-L', 'EMG1', 'EMG2']          # never compared: an EOG, two EMG nearly empty on 0.5-30 Hz
+
+
+def cap_recording(folder, name, carried=None, seed=0, duration_s=600):
+    """A BrainVision nap of the CAP where neighbours look alike (40 sources spread over the head, each seen through a
+    4-cm Gaussian, + 2 uV of noise per electrode), then an EOG and two EMG. carried = {channel: host}: the channel
+    records its host's site (+ 0.3 uV). No [Coordinates]: the positions are the standard ones of the names."""
+    rng = np.random.default_rng(seed)
+    n = int(duration_s * SFREQ)
+    pos = np.array([STANDARD[ch] for ch in CAP])
+    centres = pos[rng.integers(0, len(CAP), 40)] + rng.normal(0, 0.01, (40, 3))
+    sos = signal.butter(4, [0.5, 30], btype='band', fs=SFREQ, output='sos')
+    sources = signal.sosfiltfilt(sos, rng.normal(0, 25, (40, n)), axis=1)
+    gain = np.exp(-np.sum((pos[:, None, :] - centres[None]) ** 2, axis=2) / (2 * 0.04 ** 2))
+    uv = gain @ sources + rng.normal(0, 2, (len(CAP), n))
+    for ch, host in (carried or {}).items():
+        uv[CAP.index(ch)] = uv[CAP.index(host)] + rng.normal(0, 0.3, n)
+    others = np.vstack([rng.normal(0, 50, n), rng.normal(0, 0.5, n), rng.normal(0, 0.5, n)])
+    return write_brainvision(folder, name, np.vstack([uv, others]) / 0.1, CAP + OTHERS, sfreq=SFREQ)
+
+
+@pytest.mark.quick
+@pytest.mark.tool6bis
+def test_a_recording_is_read_once_and_its_thresholds_applied_to_what_is_kept(tmp_path):
+    path = cap_recording(tmp_path, 'nap01', carried={'PO8': 'F8'})
+    result = ICL.analyse_recording(path)
+    assert result['names'] == CAP and result['left_out'] == OTHERS and result['n_epochs'] == 20
+    ICL.save_result(tmp_path / 'nap01.npz', result)
+    kept = ICL.load_result(tmp_path / 'nap01.npz')
+    assert kept['names'] == CAP and np.array_equal(kept['distances'], result['distances'])
+    applied = ICL.apply_thresholds(kept, ICL.DEFAULTS)
+    assert applied['groups'] == [['F8', 'PO8']]
+    assert applied['roles']['F8'][0] == 'host' and applied['roles']['PO8'][0] == 'carried'
+    pair = applied['pairs'].iloc[0]
+    assert (pair['channel_a'], pair['channel_b'], pair['status'], pair['share_pct']) == ('F8', 'PO8', 'near-identical',
+                                                                                        100.0)
+    channels = applied['channels'].set_index('channel')
+    assert channels.loc['PO8', 'reading'] == 'PO8 carries the signal of F8: not its own site'
+    assert channels.loc['Fz', 'group'] == '' and channels.loc['Fz', 'cutoff_uV2'] == 3.0
+    # a stricter cutoff, from the distances kept: the pair (about 0.05 uV^2) is no longer near-identical
+    assert ICL.apply_thresholds(kept, dict(ICL.DEFAULTS, cutoff_uV2=0.01))['groups'] == []
+    # tool 2's configuration: its names, its context channel left out
+    entry = {'remap': {ch: ('Occ2' if ch == 'O2' else ch) for ch in CAP + ['EOG-L']},
+             'context_channels': {'eog_left': 'EOG-L'}}
+    originals, names, left_out = ICL.recording_channels(path, entry)
+    assert originals == CAP and names[CAP.index('O2')] == 'Occ2' and left_out == OTHERS
+    items = ICL.report_items('nap01', kept, applied, ICL.DEFAULTS, stages=['W'] * 5 + ['N2'] * 15)
+    ICL.save_report_html(tmp_path / 'nap01_report.html', 'nap01', items)
+    ICL.close_figs(items)
+    assert (tmp_path / 'nap01_report.html').stat().st_size > 10000
+
+
+@pytest.mark.quick
+@pytest.mark.tool6bis
+def test_the_study_summary_counts_what_recurs(tmp_path):
+    frames = {}
+    for fid, carried in (('nap01', {'PO8': 'F8'}), ('nap02', {'PO8': 'F8', 'O1': 'Fp1'}), ('nap03', {})):
+        applied = ICL.apply_thresholds(ICL.analyse_recording(cap_recording(tmp_path, fid, carried, seed=3)),
+                                       ICL.DEFAULTS)
+        for end, table in ((ICL.CHANNELS_END, applied['channels']), (ICL.PAIRS_END, applied['pairs'])):
+            applied_path = tmp_path / f'{fid}{end}'
+            table.to_csv(applied_path, sep='\t', index=False)
+            frames.setdefault(end, []).append(ICL.read_table(applied_path, end))
+    per_recording, recurrence, pairs = ICL.study_tables(frames[ICL.CHANNELS_END], frames[ICL.PAIRS_END])
+    assert per_recording['n_groups'].tolist() == [1, 2, 0]
+    assert per_recording.loc[1, 'carried'] == 'PO8, O1'
+    first = recurrence.iloc[0]
+    assert (first['channel'], first['n_in_a_group'], first['n_carried']) in {('F8', 2, 0), ('PO8', 2, 2)}
+    assert pairs.set_index('pair').loc['F8-PO8', 'n_near_identical'] == 2
+    items = ICL.summary_items(per_recording, recurrence, pairs, {'nap01': 'nap01_report.html'})
+    ICL.save_report_html(tmp_path / 'summary.html', 'summary', items)
+    ICL.close_figs(items)
+
+
+@pytest.mark.tool6bis
+def test_page_6bis_on_a_small_study(tmp_path):
+    """Two naps, one with PO8 carrying F8: the tables, the reports and the summary; then a stricter cutoff, Run with Skip
+    ticked: the distances kept (not read again) and the tables follow the new cutoff."""
+    study = tmp_path / 'study'
+    cap_recording(study / 'data', 'nap01', carried={'PO8': 'F8'})
+    cap_recording(study / 'data', 'nap02', seed=1)
+    (study / 'data' / 'nap01_hypno_remapped.txt').write_text('W\n' * 5 + 'N2\n' * 15, encoding='utf-8')
+    data = study / 'derivatives' / 'identical_channels' / 'data'
+    reports = study / 'reports_identical_channels'
+    with NotebookSession(T6BIS) as nb:
+        nb.pick('fc_data', study)
+        nb.click('btn_scan')
+        assert 'Scan done, 2 recordings, 0 already processed.' in nb.value('lbl_scan.value')
+        nb.click('btn_run')
+        text = nb.widget_text()
+        assert 'Done, 2 processed, 0 failed.' in nb.value('lbl_run.value'), text[-3000:]
+        assert 'F8 (host) / PO8 (carried)' in text and 'no near-identical channels' in text, text[-3000:]
+        for fid in ('nap01', 'nap02'):
+            for end in (ICL.NPZ_END, ICL.PAIRS_END, ICL.CHANNELS_END):
+                assert (data / f'{fid}{end}').is_file(), f'{fid}{end}'
+            assert (reports / 'data' / f'{fid}{ICL.REPORT_END}').is_file()
+        for name in (ICL.SUMMARY_TSV, ICL.RECURRENCE_TSV, ICL.PAIR_RECURRENCE_TSV, ICL.SUMMARY_HTML, ICL.FAILED_TSV):
+            assert (reports / name).is_file(), name
+        channels = pd.read_csv(data / f'nap01{ICL.CHANNELS_END}', sep='\t', dtype=str, keep_default_na=False)
+        assert channels.set_index('channel').loc['PO8', 'role'] == 'carried'
+        summary = pd.read_csv(reports / ICL.SUMMARY_TSV, sep='\t', dtype=str, keep_default_na=False)
+        assert summary.set_index('file_id').loc['nap01', 'carried'] == 'PO8'
+        kept = os.path.getmtime(data / f'nap01{ICL.NPZ_END}')
+        nb.set('txt_cutoff', 0.01)
+        nb.click('btn_run')
+        text = nb.widget_text()
+        assert text.count('(distances kept)') == 2, text[-3000:]
+        assert os.path.getmtime(data / f'nap01{ICL.NPZ_END}') == kept
+        channels = pd.read_csv(data / f'nap01{ICL.CHANNELS_END}', sep='\t', dtype=str, keep_default_na=False)
+        assert channels.set_index('channel').loc['PO8', 'group'] == ''
+        assert channels['cutoff_uV2'].unique().tolist() == ['0.01']
