@@ -2,7 +2,7 @@
 
 ## Project overview
 
-**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, preprocessing with epoch flagging and rejection, spectral features. The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
+**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, near-identical channels, preprocessing with epoch flagging and rejection, spectral features. The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
 
 **Name**: SomnoLens since 2026-10-29, formerly `Inspect_EDF` (the name of its first tool; the tool-1 files `1_inspect_edf_*` keep it). The conda environment was renamed `inspect_edf` → `somnolens` at the same time. Always write "SomnoLens" next to "EEG" or "sleep": "somnolens" is a common word (sleepiness in Danish, Swedish, Norwegian). Reports written before the rename keep the former absolute paths.
 
@@ -32,7 +32,8 @@ SomnoLens/
 │   ├── brainvision_lib.py                       # BrainVision reading (.vhdr + .vmrk + .eeg), in the shape of the EDF header: every tool that reads a recording (tools/plan_brainvision.md)
 │   ├── curry_lib.py                             # Curry 9 reading (.cdt + .cdt.dpo), in the shape of the EDF header (formerly tools_curry/curry_header.py + curry_io.py)
 │   ├── recording_lib.py                         # One way to read a recording, EDF, BrainVision or Curry: header, channel table, start, acquisition, signal, online reference, EOG reference: tools 0-7 and the libraries (edf_io_lib imports it at call time)
-│   ├── channel_check_lib.py                     # Checks of the channels given to a tool (noisy / dead electrode, mastoid, EOG; ECG and chin EMG amplitude): warnings only, tools 0, 3bis, 6 (comparison columns), 7 (log)
+│   ├── channel_check_lib.py                     # Checks of the channels given to a tool (noisy / dead electrode, mastoid, EOG; ECG and chin EMG amplitude; near-identical channels): warnings only, tools 0, 3bis, 6 (comparison columns), 6bis, 7 (log)
+│   ├── identical_channels_lib.py                # Page 6bis: a recording read once, its distances kept (.npz), the thresholds applied, tables, figures, reports, study summary
 │   ├── study_files_lib.py                       # Names registry (config_param/file_names.json), choice of the companion suffixes, where each input is found: tools 0, 2, 3, 3bis, 4, 5, 5bis, 6, 7 (no EDF reading)
 │   ├── autoscoring_lib.py                       # Tool 3bis step 1 (GSSC, YASA, SleepFM scoring + figures), shared with tool 0
 │   ├── sleepfm_lib.py                           # SleepFM-Clinical for tool 3bis: model download/locate, montage, inference
@@ -54,6 +55,7 @@ SomnoLens/
 │   ├── 5_compute_sleep_macrostructure_voila.ipynb   # Sleep macrostructure metrics: TIB/SOL/TST/WASO/SE, latencies, AHI, PLM, ODI, T90 (Voila GUI)
 │   ├── 5bis_exclude_sleep_macrostructure_voila.ipynb # Participant selection on macrostructure criteria, live distributions (Voila GUI)
 │   ├── 6_quality_overview_voila.ipynb           # Quality overview (Voila GUI)
+│   ├── 6bis_identical_channels_voila.ipynb      # Near-identical channels: electrode bridges, shorts, an electrode picking up another site (Voila GUI)
 │   ├── 7_preprocessing_voila.ipynb             # Preprocessing + epoch rejection, incl. optional PSD smoothing before the 1/f fit (Voila GUI)
 │   ├── 8_reject_manually_voila.ipynb           # Manually reject flagged epochs, Phase 2b (Voila GUI)
 │   ├── 8_reject_manually_batch.py              # Manually reject flagged epochs, database-level batch report
@@ -245,12 +247,13 @@ my_study/                               <- pick this folder in every tool
 ├── derivatives/
 │   ├── autoscoring_gssc/data/          (tool 3bis)
 │   ├── features_macrostructure/data/   (tool 5)
+│   ├── identical_channels/data/        (page 6bis)
 │   ├── preproc_epo/data/                   (tool 7)
 │   ├── rejection_manual/data/          (tool 8)
 │   ├── rejection_auto/data/            (tool 8bis)
 │   └── features_spectral/data/         (tool 9)
 ├── reports_inspection/                 <- tool 1
-└── reports_<step>/data/                <- one per tool (3bis, 5, 6, 7, 8, 8bis, 9)
+└── reports_<step>/data/                <- one per tool (3bis, 5, 6, 6bis, 7, 8, 8bis, 9)
 ```
 
 - **Pick the study folder, never `data/`**, in every tool. Tools 1, 2, 3, 3bis, 4 and 6 have no separate
@@ -308,6 +311,7 @@ voila tools/4_remap_events_edf_voila.ipynb
 voila tools/5_compute_sleep_macrostructure_voila.ipynb
 voila tools/5bis_exclude_sleep_macrostructure_voila.ipynb
 voila tools/6_quality_overview_voila.ipynb
+voila tools/6bis_identical_channels_voila.ipynb
 voila tools/7_preprocessing_voila.ipynb
 voila tools/8_reject_manually_voila.ipynb
 voila tools/8bis_reject_automatically_voila.ipynb
@@ -358,15 +362,16 @@ a test is added or changed).
 **Which level to run.** At each implementation the level is proposed to the user with a recommendation (a
 change that only adds tests or touches no tool: quick; a change to a tool: standard on that tool and its
 downstream ones; before a merge or after a change to a shared module: full). **Tool markers** `tool0`, `tool1`,
-`tool3`, `tool3bis`, `tool4`, `tool5`, `tool5bis`, `tool6`, `tool7`, `tool8`, `tool8bis`, `tool9` select the tests of the
-tools concerned. Selection rule: the modified tool + every tool downstream in the chain
+`tool3`, `tool3bis`, `tool4`, `tool5`, `tool5bis`, `tool6`, `tool6bis`, `tool7`, `tool8`, `tool8bis`, `tool9` select the tests
+of the tools concerned. Selection rule: the modified tool + every tool downstream in the chain
 (5 → 5bis → 6 → 7 → 8bis → 8 → 9) + every tool importing a modified shared module
 (`participant_selection_lib` → 5 to 9, `qc_rejected_epochs_lib` → 0, 8, 8bis, 9, `edf_io_lib` → 0, 1, 1bis, 3, 3bis,
 5 to 9 (every library imports it: custom stages, the hypnogram), `recording_lib` / `brainvision_lib` / `curry_lib` → every tool
 that reads a recording (0 to 7, `test_brainvision_*.py`, `test_curry_*.py`),
 `autoscoring_lib` → 0, 3bis, `sleepfm_lib` / `autoscoring_compare_lib` → 3bis, `macrostructure_lib` → 0, 5, 5bis, `quality_lib` → 0, 5, 6,
 `preprocessing_lib` → 0, 7, 8, 8bis (the last two through `qc_rejected_epochs_lib`), `autoreject_lib` → 0, 8bis,
-`spectral_lib` → 0, 9; `chaincache.TOOL_DEPS` lists them for tools 5 to 9). Tool 0 mirrors the
+`spectral_lib` → 0, 9, `channel_check_lib` → 0, 3bis, 6, 6bis, 7, `identical_channels_lib` → 6bis; `chaincache.TOOL_DEPS`
+lists them for tools 5 to 9, page 6bis is outside the chain). Tool 0 mirrors the
 batch tools, so a change to a tool it mirrors also runs `tool0` (`test_tool0.py` compares them).
 
 **Chain reuse** (`tests/chaincache.py`): the chain fixture does not rerun the whole chain each session. It
@@ -390,6 +395,13 @@ test must point it at a copied `preproc_epo`.
   a silent signal, every epoch with ≥ 1 s of burst flagged on Fp1 and no other. Tool 9: alpha W > N2 on O1
   and O1 > Fp1 in W, the N2 spindle peak on C3 (12–14 Hz above 9–11 and 16–20 Hz, dropped channels skipped),
   aperiodic exponent N3 > W. Thresholds sit well under the measured margins (commented in the file).
+- `test_identical_channels.py` (quick + 1 standard, marker `tool6bis`, signals and BrainVision naps written by the test with
+  `tests/brainvision_files.py`, positions from the standard names): `channel_check_lib`'s near-identical functions (the
+  distance of a noisy copy and of independent channels, the epochs without signal left out, EEG only, a chain = one group, the
+  healthy neighbours, the positions, the host on a 33-electrode cap: carried, two bridged neighbours both hosts, a mixture
+  undecided, no positions or a PSG unknown), `identical_channels_lib` (a nap read once, kept, its thresholds applied, tool 2's
+  names, the report; the study summary over three naps), then the page on two naps (standard): tables, reports, summary, and a
+  stricter cutoff with Skip ticked that reads nothing again.
 - `test_brainvision_lib.py` (quick, recordings written by hand, `tests/brainvision_files.py`): the reader. `test_brainvision_tools.py`
   (standard, markers `tool1`, `tool2`, `tool3`, `tool6`): the tools on BrainVision. Tool 1: filters, resolution, impedances, the
   checks *not applicable*, Section 1.3, a recording whose `.eeg` is gone goes to the failed list and the others are read, a pause.
@@ -735,6 +747,7 @@ instead of restating them. Only tool-specific deltas are kept inline.
   | `autoscoring_compare_lib` | tool 3bis step 2 (Score_EDF's alignment, recalibrations, agreement, figures) | 3bis |
   | `macrostructure_lib` | tool 5 (`METRICS` registry, `compute_recording`, night report) | 0, 5, 5bis |
   | `quality_lib` | tool 6 (channel metrics, flags, hypnospectrogram colour rule, figures) | 0, 6 |
+  | `identical_channels_lib` | page 6bis (a recording read once, its distances kept, the thresholds applied, tables, figures, reports, study summary; the rule is `channel_check_lib`'s) | 6bis |
   | `preprocessing_lib` | tool 7 (preprocessing, flagging methods, tables, heatmap) | 0, 7, `qc_rejected_epochs_lib` |
   | `autoreject_lib` | tool 8bis (channel-first then epoch rule, decision tables) | 0, 8bis |
   | `spectral_lib` | tool 9 (PSD, specparam fit, band measures, aggregates, report pieces) | 0, 9 |
@@ -853,7 +866,7 @@ instead of restating them. Only tool-specific deltas are kept inline.
   (`preproc_epo_v2` with its decisions in `rejection_auto`): the run is recognised, its new decisions go to
   `rejection_auto_v2`, the former ones stay reachable with *Choose another…*, their registry rows stay the first run's.
   Nothing is migrated.
-- **Participant selector (`ParticipantSelector`, tools 5, 6, 7, 8bis, 9)**: replaces the one-checkbox-per-
+- **Participant selector (`ParticipantSelector`, tools 5, 6, 6bis, 7, 8bis, 9)**: replaces the one-checkbox-per-
   participant lists (unreadable on a large database). Mode **All participants** / **Subset only**; in
   subset mode an **add box** (`Combobox`, autocompletion offering only the participants not selected yet,
   validated on Enter) feeds a **tag box** (`TagsInput`: shows the subset, `x` removes; an unknown typed id is
@@ -1323,6 +1336,17 @@ instead of restating them. Only tool-specific deltas are kept inline.
     the warnings say over how many epochs they count (`noisy on 100% of the 17 epochs holding a signal, of 20 spread over the
     recording`); otherwise every text is unchanged. No epoch holding a signal = no comparison, and the *flat* line speaks, as
     with fewer than 3 EEG. Tool 6 follows (§6 *Epochs without signal*).
+  - **Near-identical channels (2026-11-24, `tools/plan_identical_channels.md`, page 6bis, §6bis)**: two EEG electrodes that
+    record the same signal, by their **electrical distance** (the variance of their difference, µV², Tenke & Kayser 2001; the
+    reference cancels in a difference). `eeg_channel_names` (EEG by `detect_channel_types`, never EOG, EMG, ECG: a leg or chin
+    EMG is nearly empty on the band, two of them look close without being identical), `epoch_distances_uV2(raw, picks, epochs,
+    progress)` (each 30-s epoch filtered 0.5-30 Hz, `IDENTICAL_BAND_HZ`, cut into 2-s epochs, `SEGMENT_S`, as MNE's
+    `compute_bridged_electrodes`; the epoch's value = the median of its 15 distances; read epoch by epoch, since MNE's function
+    loads the whole night: about 7 GB for 64 channels over 8 h at 500 Hz), `near_identical_shares` and `shares_by_third` (the
+    epochs without signal left out, as `compared_with_median`), `median_distances`, `square`, `identical_groups` (a chain is one
+    group), `healthy_channels`, `channel_positions` (the file's, else `colin27_1005` by name: MNE 1.13's name of
+    `standard_1005`), `host_roles`. Near-identical = under `IDENTICAL_UV2` (3 µV²) on more than `IDENTICAL_SHARE` (50 %) of the
+    epochs holding a signal. The calibration and the host rule: §6bis. Warns only: page 6bis decides nothing.
   - `context_amplitude_warnings(path, cfg_entry, roles)`: 30 epochs. ECG: R waves (found on 5-30 Hz, measured on 1-40 Hz)
     outside 0.1-5 mV, or no heart rate in 30-120 per minute (*does not look like an ECG*). Chin EMG: RMS 10-100 Hz with the mains
     notched over 100 µV. Both: the mains (50 or 60 Hz, ±1 Hz) holding more than half of the 1-100 Hz power. An amplitude out of
@@ -2870,6 +2894,93 @@ Key metrics shown in plots: `std_uV`, `flat_pct`, `bounds_pct`, `hist_extreme_pc
 
 **End-of-run summary** (printed in the notebook output): participants processed, participants with ≥1 flagged channel, total flagged channels, files failed to load, path to `dataset_overview.html`.
 
+### 6bis. Near-identical channels (`6bis_identical_channels_voila.ipynb`, `identical_channels_lib.py`)
+
+*(2026-11-24, `tools/plan_identical_channels.md`, user request: electrode bridges on high-density caps.)* Finds the EEG channels
+of each recording that record **the same signal**: a gel bridge, a short in the cap or its cables, a wet pillow linking
+electrodes, an electrode that picks up another site. Their amplitude and their impedance can be normal, so tool 6's flags and
+its comparison with the median channel miss them, yet such a channel spoils every result tied to its site (tool 9's
+topographies, the average reference). **It decides nothing** and knows nothing of exclusions (like tool 5): the channels to keep
+are chosen in tool 7's channel editor.
+
+**Why.** On the local high-density data (two of three BrainVision naps, 62 EEG), groups of channels at a median distance of 0.1
+to 3.6 µV², on 90 to 99 % of the recording, between electrodes 7 to 19 cm apart in the file's own coordinates, at 1 to 5 kΩ:
+invisible to every other check. In most groups one electrode matches its own neighbours and the others, far from it, carry its
+signal; in one group the merge appears during the nap (the two mastoids, 25 then 0.2 µV²). Not a reader bug (the distance is
+never 0, the third nap is clean with the same code), not a classic gel bridge (too far apart, the electrodes between them
+untouched), not neighbouring connector pins (the channel numbers do not follow, but for the mastoids). The cause is open: a wet
+pillowcase linking electrodes outside the scalp, a hardware short (a wet cap, a cable, a connector), an electrode in a wrong
+holder bridged to its real neighbour.
+
+**The measure** (`channel_check_lib`, *Cross-cutting → Channel checks*): the electrical distance of every pair of EEG channels
+in every 30-s epoch (the median of its 15 epochs of 2 s, 0.5-30 Hz), the epochs whose median channel is under 1 µV left out. A
+pair is **near-identical** under the **cutoff** (3 µV²) on more than the **share** (50 %) of the epochs; a chain of pairs is one
+**group**; a pair over the cutoff on more than 20 % (`SHARE`) only is **partly** near-identical (shown, never a group: a link
+building up, or weaker). The share per third of the recording is shown, never used to decide (a third alone alerted healthy
+neighbours). Calibration (2-s shares, then the 30-s medians with the library, 2026-11-24; three BrainVision naps of 62 EEG, two
+Curry nights of 32 EEG, twelve local PSG EDF):
+
+| Cutoff | Worst healthy pair (share of the epochs) | False alerts | Suspect channels found |
+|---|---|---|---|
+| 16 µV² (MNE's cutoff, fixed) | 80 % | many | all |
+| 5 µV² (EEGLAB) | 48-51 % (two adjacent electrodes 3 cm apart, a nap) | 0 to 1, thin margin | all |
+| **3 µV²** | 18 % (naps), 1 % (Curry nights), 0 % (PSG EEG) | 0 | all but one partial member |
+
+On the PSG the lowest EEG pair is at a median of 16.6 µV², and the injected defects (dead channel, flat segment, clipping, drift,
+line noise, bursts, quantization) give no alert; the only close pairs are EMG, hence EEG only. MNE's adaptive local minimum
+(not used) fell at 1.4 and 2.8 µV² on the two affected naps.
+
+**The host** (`host_roles`): only with electrode positions (the file's, else the standard 10-05 position of the name) and more
+than `HD_CHANNEL_THRESHOLD` healthy electrodes; a **healthy** electrode (`healthy_channels`) is in no pair over 20 % of the
+epochs and is not noisy or nearly flat against the median channel (a neighbour partly carrying a group's signal made a member
+near it look like the host). For each member: own = the median distance of the group to its 4 nearest healthy electrodes
+(`HOST_NEIGHBOURS`); the **baseline** = the same for a healthy electrode and its own nearest. **host**: own within 1.3 times
+the best member (`HOST_MARGIN`) or under the baseline (two bridged neighbours both record their own site), the best within 1.5
+times the baseline (`HOST_BASELINE`); **carried**: the others, whose neighbours match the group worse than the baseline;
+**undecided**: every member is a host, or none matches; **unknown**: no positions, or a PSG. `group_reading` says it in one
+sentence; an undecided group is read as *none matches its own neighbours* (every own above the baseline: perhaps a mix of the
+sites, untick every member) or *each matches its own neighbours* (close electrodes, overlapping neighbourhoods: keep one). On
+the two affected naps: 6 of 10 groups with a host and carried members, as a manual analysis found them, 4 undecided.
+
+**The page.** 1. **Study folder**: the picker and *Recent studies*; *Inputs found*: tool 2's channel configuration (optional:
+the entry of a participant, by `file_id`, gives tool 2's names and leaves its context channels out; without it, each file's EEG
+under its own names) and the hypnogram suffix menu (optional, `pick_hypno_suffix` intent `expert`: drawn above the distances);
+**Scan** (headers only) lists per recording the EEG compared, the channels not compared, whose names, the hypnogram, processed.
+2. **Thresholds**: cutoff, share, host neighbours, margin, baseline factor (`identical_channels_lib.DEFAULTS`), *Reset to
+defaults*, a line naming the ones changed. 3. **Participants**: the shared selector, a help line under Skip. 4. **Run**: a
+participants bar and a `Recording:` phase bar (Read, Tables, Report; `epoch_distances_uV2` moves it). Then *Outputs: where to
+look* and the References (Tenke & Kayser 2001, Greischar et al. 2004, Alschuler et al. 2014, MNE).
+
+**Skip.** Processed = the `.npz` and the report on disk (the `.npz` written first). **With Skip ticked, a recording already
+processed is not read again: the thresholds of the page are applied to its `.npz`** (tables and report rebuilt, a few
+seconds), so there is no separate *Apply the thresholds again* button and no *other settings* question: the `.npz` depends on
+nothing the page sets (the band, the epoch lengths and the floor are fixed, and recorded in it). Unticked: read again. An
+unreadable `.npz` is read again, with a ⚠. The thresholds are recorded in every row of `_identical_channels.tsv`, and the
+summary warns when the recordings were not all read with the same.
+
+**Outputs.**
+- `derivatives/identical_channels/<subtree>/{file_id}_identical_channels.npz`: `names`, `originals`, `distances` (epochs ×
+  pairs, float32, `np.triu_indices` order), `stds` (0.3-35 Hz), `positions` (NaN without one), `sfreq`, `n_epochs`,
+  `left_out`, and what it was computed with (`format_version`, `band_hz`, `segment_s`, `epoch_s`). About 8 MB for 64 channels
+  over a night.
+- `…/{file_id}_identical_pairs.tsv`: the pairs near-identical or partly (`channel_a`, `channel_b`, `status`, `group`,
+  `distance_cm`, `median_ed_uV2`, `share_pct`, `share_third1_pct` … `share_third3_pct`).
+- `…/{file_id}_identical_channels.tsv`: every EEG channel compared (`group`, `role`, `near_identical_to`, `partly_to`,
+  `own_neighbours_uV2`, `baseline_uV2`, `noisy_or_flat_vs_median`, `reading`, `epochs_compared`, the five thresholds).
+- `reports_identical_channels/<subtree>/{file_id}_identical_channels_report.html`: the summary, the groups and what to do in
+  tool 7, the electrodes seen from above (MNE's `make_eeg_layout`: a line per pair, coloured by role), each group's distance
+  over the recording under the hypnogram (log scale, the cutoff dashed, `TIMELINE_GROUPS_SHOWN` = 12 groups), the host's
+  numbers, the matrix of every pair (fixed colour scale 0.3-1000 µV², near-identical framed in red), the pairs, the method.
+- `reports_identical_channels/identical_channels_summary.tsv` / `_recurrence.tsv` / `identical_pairs_recurrence.tsv` and
+  `identical_channels_summary.html` (rebuilt by globbing the per-recording tables): per recording the groups and roles; per
+  channel and per pair, in how many recordings (a channel or a pair that recurs points to the cap or the hardware); the
+  recordings with a link to their report. `identical_channels_failed.tsv`: the recordings that failed and why.
+
+**Time**: about 25 s for a 62-channel nap and 2 min for a 32-channel night at 1024 Hz (reading included).
+
+**Not done (phase 3 of the plan)**: tool 6's alert, tool 0's step 5 and an amber line in tool 7's channel editor, decided after
+the page has run on the user's large dataset (*Planned modules*).
+
 ### 7. Preprocessing + epoch rejection (`7_preprocessing_voila.ipynb`)
 
 *(Stable tool: formerly “Phase 2” of the preprocessing pipeline.)*
@@ -3772,7 +3883,8 @@ a section below. Update this list when an item is done.
 2. Features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
    hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*. *Recordings exported with derived channels*
-   before the first study that has some (one case is silently wrong in tool 3bis).
+   before the first study that has some (one case is silently wrong in tool 3bis). *Near-identical channels in tools 6, 0
+   and 7* once page 6bis has run on the user's large dataset (the user decides whether to keep it).
 3. Between larger jobs: *English everywhere*, *Tools 1 to 4: one code cell per section*, *Voila pages: a Stop button and
    numbered report folders*.
 4. After the extraction: *Clean-up before distribution*, *Distribution and licensing*, the installation tutorial.
@@ -3788,6 +3900,16 @@ a section below. Update this list when an item is done.
    checks* and §6 *Epochs without signal*, tool 9's side noted in §9.)
 
 Still to check by hand, not covered by the tests: a real participant table through tools 5 and 9.
+
+### Near-identical channels in tools 6, 0 and 7 (TODO, phase 3 of `tools/plan_identical_channels.md`)
+
+Page 6bis (§6bis) exists; whether its check also enters the chain is decided after it has run on the user's large dataset
+(2026-11-24). If kept: tool 6's alert through `compare_channels` (every montage, EEG only, never a flag: additive columns
+`near_identical_to`, `identical_alert`, the recorded setting `identical_cutoff_uV2`, a field of its Advanced box counted by
+`settings_differences` and put back by `recorded_settings`, the text saying the choice is made in tool 7 and page 6bis names
+the host), tool 0's step 5 through the same function, and an amber line above tool 7's channel editor (nothing unticked on its
+own). The host stays on the page: it needs its head map and neighbourhood table to be checked, and a PSG has none. The plan
+holds the details.
 
 ### Interpolation of the dropped channels (TODO, asked on 2026-11-17)
 

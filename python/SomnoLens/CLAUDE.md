@@ -45,8 +45,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   `phys_bounds_for_remap`, tool 0's step 5); tool 6 imports it.
 - **Shared computation libraries (`tools/*_lib.py`)**: the batch tools' computation lives in libraries that the
   batch notebook and tool 0 both import (`edf_io_lib` = EDF reading + custom stages, `autoscoring_lib` 3bis,
-  `macrostructure_lib` 5, `quality_lib` 6, `preprocessing_lib` 7, `autoreject_lib` 8bis, `spectral_lib` 9,
-  `qc_rejected_epochs_lib` 8): **edit the library, never the notebook**, and tool 0 never re-implements a
+  `macrostructure_lib` 5, `quality_lib` 6, `identical_channels_lib` 6bis, `preprocessing_lib` 7, `autoreject_lib` 8bis,
+  `spectral_lib` 9, `qc_rejected_epochs_lib` 8): **edit the library, never the notebook**, and tool 0 never re-implements a
   computation. Moving code into a library = verbatim, proven output-neutral with `tests/refactor_check.py` (save
   before / compare after: every file of the chain, + `tests/outside_chain.py`). `tests/test_tool0.py` compares
   each tool-0 step with the batch tool it mirrors. The reading blocks of tools 2, 4, 6, 7 import `edf_io_lib` (since
@@ -160,7 +160,9 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   (additive `channel_quality_warnings`), tool 6 shows the comparison in its own columns, **not a flag up to 12 channels**
   (tool 7 unticks nothing more). **The one exception: above 12 channels tool 6 flags it** (`quality_lib.comparison_flag`,
   a cap's median channel is a sound reference and a disconnected electrode clips nothing) → SPEC §6. An EOG recorded against a BrainVision online reference gets the EEG's reference in 3bis (`eog_reference`).
-  → SPEC *Cross-cutting → Channel checks* + §3bis + §6.
+  **Near-identical channels** (page 6bis: electrical distance, EEG only, 3 µV² on > 50 % of the epochs, the host of a group)
+  warn too: the page decides nothing, the choice is made in tool 7.
+  → SPEC *Cross-cutting → Channel checks* + §3bis + §6 + §6bis.
 - **Per-epoch montage scales are FIXED, never autoscaled** (`DISPLAY_SCALE_UV` = EEG 150 / EOG 300 /
   EMG 100 / ECG 1000 µV per row, clinical conventions): window-based autoscaling made the same waveform
   change height between epochs and destroyed visual amplitude criteria. Overflow into the neighbouring row

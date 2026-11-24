@@ -385,6 +385,27 @@ values and that one reason moved, the channels tool 7 unticks stayed the same), 
 These tests do not replace a look at real data: at each phase the tools were also run on real recordings, which never enter the
 repository.
 
+### 13. Near-identical channels (page 6bis)
+
+`test_identical_channels.py` checks the search for channels that record the same signal, on signals and BrainVision naps written
+by the test (no real recording):
+
+- **The distance**: a channel copied from another with 0.3 µV of noise is at about 0.05 µV², two independent channels at about
+  470 µV²; the flat end of a night is left out; only the EEG channels are compared (never an EMG, an EOG, an ECG or a belt);
+- **The groups**: a chain of pairs is one group; a channel partly near-identical to another is not used as a neighbour;
+- **The host**: on a 33-electrode cap, a far electrode that carries another's signal is named *carried* and the other *host*;
+  two bridged neighbours are both hosts; two electrodes carrying the mean of their sites are *undecided*; without positions, or
+  with 12 electrodes or fewer, no host is named;
+- **The page's library**: a nap read once, its distances kept and read back equal, a stricter cutoff applied without reading the
+  nap again, tool 2's names followed and its EOG left out, the report written; over three naps the summary counts the channels
+  and pairs that recur;
+- **The page** (standard level), on two naps: the tables, the reports and the study summary, PO8 named carried by F8; then a
+  stricter cutoff and Run with *Skip* ticked: the naps are not read again (their distances unchanged on disk) and the tables
+  follow the new cutoff.
+
+The thresholds themselves were set on local recordings (three 62-channel naps, two 32-channel nights, twelve PSG nights), which
+never enter the repository.
+
 ## Smaller checks
 
 | Area | What is checked |

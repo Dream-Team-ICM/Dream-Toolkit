@@ -1,8 +1,9 @@
 # Plan: near-identical channels (page 6bis and tool 6's alert)
 
 Status: **confirmed (2026-11-24), phases 1 and 2 done** (the library; the page, its library `identical_channels_lib.py`,
-its tests: quick + the page test pass). Next: the user runs the page on the large dataset; then the documentation, and
-phase 3 if kept. P1 to P7 answered (section 9). Phase 3 (tools 6, 0 and 7) is
+its tests: quick + the page test pass) and the documentation of the page (SPEC §6bis, *Channel checks*, the libraries,
+the tests; README, TESTS.md, CLAUDE.md). Next: the user runs the page on the large dataset; phase 3 if kept (a TODO in
+SPEC *Planned modules*). P1 to P7 answered (section 9). Phase 3 (tools 6, 0 and 7) is
 decided after the page has run on the large dataset: the check may stay on the page only.
 
 ## 1. The need
