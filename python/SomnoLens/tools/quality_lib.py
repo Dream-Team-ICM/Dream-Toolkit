@@ -1076,27 +1076,45 @@ def comparison_flag(noisy_pct, flat_pct, n_channels):
 
 def compare_channels(raw, sf):
     """Every channel compared with the median channel of the same 30-s epoch (channel_check_lib, every epoch of the
-    night, filtered 0.3-35 Hz): {channel: {'noisy_vs_median_pct', 'flat_vs_median_pct', 'comparison_alert'}}. The flags
-    judge each channel alone; this sees what only a comparison shows on a dense montage: a disconnected electrode is
-    many times larger than its neighbours. Up to HD_CHANNEL_THRESHOLD channels an alert apart, never a flag (not in
-    suspect_reason / exclude, so tool 7 unticks nothing more); above, also a flag (comparison_flag). NaN and no alert
-    with fewer than 3 channels (no median)."""
+    night, filtered 0.3-35 Hz): {channel: {'noisy_vs_median_pct', 'flat_vs_median_pct', 'vs_median_epochs',
+    'comparison_alert'}}. The flags judge each channel alone; this sees what only a comparison shows on a dense montage:
+    a disconnected electrode is many times larger than its neighbours. Up to HD_CHANNEL_THRESHOLD channels an alert
+    apart, never a flag (not in suspect_reason / exclude, so tool 7 unticks nothing more); above, also a flag
+    (comparison_flag). An epoch whose median channel holds no signal (under 1 uV) is left out: vs_median_epochs = the
+    epochs the two shares are counted over. NaN and no alert with fewer than 3 channels (no median); shares NaN and no
+    alert when no epoch holds a signal (vs_median_epochs 0)."""
     names = list(raw.ch_names)
-    empty = {ch: {'noisy_vs_median_pct': np.nan, 'flat_vs_median_pct': np.nan, 'comparison_alert': ''} for ch in names}
+    empty = {ch: {'noisy_vs_median_pct': np.nan, 'flat_vs_median_pct': np.nan, 'vs_median_epochs': np.nan,
+                  'comparison_alert': ''} for ch in names}
     epochs = np.arange(int(raw.n_times // (CC.EPOCH_S * sf)))
     if len(names) < CC.MIN_POOL or not len(epochs):
         return empty
-    shares = CC.compared_with_median(CC.epoch_std_uV(raw, names, epochs), list(range(len(names))))
+    noisy_share, flat_share, n_compared = CC.compared_with_median(CC.epoch_std_uV(raw, names, epochs),
+                                                                  list(range(len(names))))
+    of_epochs = 'of the epochs' if n_compared == len(epochs) else f'of the {n_compared} epochs holding a signal'
     out = {}
     for i, ch in enumerate(names):
-        noisy, flat = 100 * float(shares[0][i]), 100 * float(shares[1][i])
+        noisy, flat = 100 * float(noisy_share[i]), 100 * float(flat_share[i])
         alert = ''
         if noisy > 100 * CC.SHARE:
-            alert = f'noisy on {noisy:.0f}% of the epochs (over {CC.NOISY_RATIO:g} times the median channel)'
+            alert = f'noisy on {noisy:.0f}% {of_epochs} (over {CC.NOISY_RATIO:g} times the median channel)'
         elif flat > 100 * CC.SHARE:
-            alert = f'nearly flat on {flat:.0f}% of the epochs (under {CC.DEAD_RATIO:g} times the median channel)'
-        out[ch] = {'noisy_vs_median_pct': noisy, 'flat_vs_median_pct': flat, 'comparison_alert': alert}
+            alert = f'nearly flat on {flat:.0f}% {of_epochs} (under {CC.DEAD_RATIO:g} times the median channel)'
+        out[ch] = {'noisy_vs_median_pct': noisy, 'flat_vs_median_pct': flat, 'vs_median_epochs': n_compared,
+                   'comparison_alert': alert}
     return out
+
+
+def comparison_epochs_note(rows, raw, sf):
+    """The line of tool 6's report and log (and of tool 0's step 5) when the comparison with the median channel left
+    epochs out (compare_channels), '' otherwise. `rows` = the per-channel rows of compute_channel_metrics (their
+    vs_median_epochs), `raw` / `sf` = the recording they were computed on."""
+    n_epochs = int(raw.n_times // (CC.EPOCH_S * sf))
+    compared = rows[0].get('vs_median_epochs', np.nan) if rows else np.nan
+    if pd.isna(compared) or compared >= n_epochs:
+        return ''
+    return (f'Compared with the other channels on {compared:.0f} of {n_epochs} epochs: {n_epochs - compared:.0f} hold '
+            f'no signal (median channel under {CC.FLAT_UV:g} µV), left out.')
 
 
 def display_limits(ch_metrics, ch_flags, cap_uV=None):

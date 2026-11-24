@@ -4,7 +4,8 @@
 - channel_quality_warnings: an EEG electrode, a mastoid or an EOG that is noisy or dead during the recording. A bad
   mastoid is the worst case: C3-M2 = C3 - M2, so all the noise of M2 enters every derivation that uses it, with no visible
   sign of where it comes from. The impedance measured before the recording is not enough: a channel can be bad with a
-  good impedance.
+  good impedance. The comparison with the median channel leaves out the epochs that hold no signal (compared_with_median,
+  also tool 6's quality_lib.compare_channels).
 - context_amplitude_warnings: an ECG or a chin EMG whose amplitude is far from the physiological range. It usually means
   an input with its own gain (an auxiliary input behind an adapter) that the file does not declare. YASA's EMG features
   are absolute amplitudes, so such a gain changes its scoring. The factor given is an order of magnitude only.
@@ -65,14 +66,21 @@ def epoch_std_uV(raw, picks, epochs):
 
 
 def compared_with_median(stds, pool):
-    """(noisy share, dead share) per column of `stds`: the share of the epochs where the channel is over NOISY_RATIO, or
-    under DEAD_RATIO, times the median of the `pool` columns of the same epoch. None when the pool is too small."""
+    """(noisy share, dead share, number of epochs compared): per column of `stds`, the share of the epochs where the
+    channel is over NOISY_RATIO, or under DEAD_RATIO, times the median of the `pool` columns of the same epoch. An epoch
+    whose median channel is under FLAT_UV holds no signal and is left out: the shares count the other epochs (NaN when
+    none is left). None when the pool is too small."""
     if len(pool) < MIN_POOL:
         return None
-    median = np.median(stds[:, pool], axis=1, keepdims=True)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        ratio = stds / median
-    return (ratio > NOISY_RATIO).mean(axis=0), (ratio < DEAD_RATIO).mean(axis=0)
+    median = np.median(stds[:, pool], axis=1)
+    # The end of a night after the electrodes are removed: every channel at numerical zero (or one bit of the converter),
+    # so the ratio of two rounding noises would count noisy or dead epochs at random.
+    has_signal = median >= FLAT_UV
+    n_compared = int(has_signal.sum())
+    if n_compared == 0:
+        return np.full(stds.shape[1], np.nan), np.full(stds.shape[1], np.nan), 0
+    ratio = stds[has_signal] / median[has_signal, None]
+    return (ratio > NOISY_RATIO).mean(axis=0), (ratio < DEAD_RATIO).mean(axis=0), n_compared
 
 
 def ecg_amplitude_uV(x_uV, sfreq):
@@ -161,10 +169,11 @@ def channel_quality_warnings(path, cfg_entry, pool, checked, eog=None):
     {harmonized EEG name: its role, e.g. 'electrode' or 'reference of C3, F3'}. eog = {label: original name}.
     60 epochs of 30 s spread over the recording, filtered 0.3-35 Hz. An EEG channel is compared with the median EEG
     channel of the same epoch, so a movement that disturbs every channel does not count: noisy when its standard
-    deviation exceeds 3 times that median on more than 20 % of the epochs, dead under 0.1 times. With fewer than 3 EEG
-    channels there is no median: only a flat channel is said. The EOG, which eye movements make unlike the EEG: noisy
-    when its median standard deviation exceeds 100 uV, flat under 1 uV on more than 20 % of the epochs, after the
-    correction set in tool 2 (edf_io_lib.context_gain)."""
+    deviation exceeds 3 times that median on more than 20 % of the epochs, dead under 0.1 times. An epoch whose median
+    channel is under 1 uV holds no signal and is left out of that comparison (compared_with_median). With fewer than 3
+    EEG channels, or no epoch holding a signal, there is no median: only a flat channel is said. The EOG, which eye
+    movements make unlike the EEG: noisy when its median standard deviation exceeds 100 uV, flat under 1 uV on more than
+    20 % of the epochs, after the correction set in tool 2 (edf_io_lib.context_gain)."""
     eog = eog or {}
     inverse = {target: orig for orig, target in cfg_entry.get('remap', {}).items()}
     eeg = [ch for ch in dict.fromkeys(list(pool) + list(checked)) if ch in inverse]
@@ -182,6 +191,9 @@ def channel_quality_warnings(path, cfg_entry, pool, checked, eog=None):
             stds[:, index[label]] /= divisors[orig]
     n = len(epochs)
     shares = compared_with_median(stds, [index[ch] for ch in pool if ch in index])
+    compared = f'{n} epochs spread over the recording'
+    if shares is not None and shares[2] < n:
+        compared = f'the {shares[2]} epochs holding a signal, of {n} spread over the recording'
 
     warnings = []
     for ch, role in checked.items():
@@ -190,10 +202,10 @@ def channel_quality_warnings(path, cfg_entry, pool, checked, eog=None):
         i = index[ch]
         flat = (stds[:, i] < FLAT_UV).mean()
         if shares is not None and shares[0][i] > SHARE:
-            warnings.append(f'{ch} ({role}): noisy on {shares[0][i]:.0%} of {n} epochs spread over the recording '
+            warnings.append(f'{ch} ({role}): noisy on {shares[0][i]:.0%} of {compared} '
                             f'(standard deviation over {NOISY_RATIO:g} times the median EEG channel)')
         elif shares is not None and shares[1][i] > SHARE:
-            warnings.append(f'{ch} ({role}): nearly flat on {shares[1][i]:.0%} of {n} epochs spread over the recording '
+            warnings.append(f'{ch} ({role}): nearly flat on {shares[1][i]:.0%} of {compared} '
                             f'(standard deviation under {DEAD_RATIO:g} times the median EEG channel): disconnected?')
         elif flat > SHARE:
             warnings.append(f'{ch} ({role}): flat on {flat:.0%} of {n} epochs spread over the recording '

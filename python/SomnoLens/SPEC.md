@@ -172,8 +172,8 @@ did, and a late jump of several versions costs more than following them). **Refr
 numpy 2.5, pandas 2.3 (pandas 3: its own task), scipy 1.18, mne-base 1.13, matplotlib-base 3.11, YASA 0.8, statsmodels
 0.15, scikit-learn 1.9, torch 2.14. Measured against the former environment: no flag, decision, exclusion or
 macrostructure metric changes, on the synthetic and on the real nights; a float noise in tool 9 (up to 2e-7 dB) and on
-the flat end of the real nights (rounding noise, every epoch rejected: *Flat epochs in the comparison with the median
-channel*, *Planned modules*); tool 3bis's stages identical (night 100: YASA 0.8.1 = 0.6.5, GSSC and SleepFM the same
+the flat end of the real nights (rounding noise, every epoch rejected; left out of the comparison with the median channel
+since 2026-11-24, §6 *Epochs without signal*); tool 3bis's stages identical (night 100: YASA 0.8.1 = 0.6.5, GSSC and SleepFM the same
 941 stages); the images redrawn. Code adapted: YASA 0.8 (§3bis), `np.trapz` → `np.trapezoid` (numpy 2.5),
 `boxplot(tick_labels=)` and `with_extremes(bad=)` (matplotlib 3.11). The real goldens were taken again.
 
@@ -1314,6 +1314,15 @@ instead of restating them. Only tool-specific deltas are kept inline.
     than 3 EEG, only *flat* (under 1 µV on more than 20 % of the epochs). A movement that disturbs every channel does not count.
     The EOG, unlike the EEG because of the eye movements: *noisy* when its median standard deviation exceeds 100 µV, *flat*
     under 1 µV. A bad mastoid matters most: C3-M2 = C3 - M2, so its noise enters every derivation that uses it, unseen.
+  - **Epochs without signal (2026-11-24, `tools/plan_flat_epochs_median.md`)**: `compared_with_median(stds, pool)` leaves out an
+    epoch whose median channel is under `FLAT_UV` (1 µV, the library's *flat*; no EEG, EOG or EMG is that small) and returns
+    `(noisy share, dead share, number of epochs compared)`, the shares counted over the epochs holding a signal (NaN when none
+    does). At the flat end of a night (electrodes removed before the recording stops) every channel sits at numerical zero, or
+    on one bit of the converter: the ratio of two rounding noises counted noisy or dead epochs at random, and the count moved
+    with the numerical libraries (Fp1 of the real night 731: 0 % with MKL, 0.54 % with OpenBLAS). When epochs are left out,
+    the warnings say over how many epochs they count (`noisy on 100% of the 17 epochs holding a signal, of 20 spread over the
+    recording`); otherwise every text is unchanged. No epoch holding a signal = no comparison, and the *flat* line speaks, as
+    with fewer than 3 EEG. Tool 6 follows (§6 *Epochs without signal*).
   - `context_amplitude_warnings(path, cfg_entry, roles)`: 30 epochs. ECG: R waves (found on 5-30 Hz, measured on 1-40 Hz)
     outside 0.1-5 mV, or no heart rate in 30-120 per minute (*does not look like an ECG*). Chin EMG: RMS 10-100 Hz with the mains
     notched over 100 µV. Both: the mains (50 or 60 Hz, ±1 Hz) holding more than half of the 1-100 Hz power. An amplitude out of
@@ -2689,7 +2698,8 @@ standard deviation) but one. `quality_lib.compare_channels` (called at the end o
 it too) takes every 30-s epoch of the night, filtered 0.3-35 Hz, and compares each channel's standard deviation with the median
 channel of that epoch (`channel_check_lib`, same rule and thresholds as tool 3bis's check: over 3 times on more than 20 % of the
 epochs = noisy, under 0.1 times = nearly flat). Three additive columns of `{file_id}_quality_metrics.tsv` and `quality_summary.tsv`:
-`noisy_vs_median_pct`, `flat_vs_median_pct`, `comparison_alert` (text, empty without alert); NaN with fewer than 3 channels. **Up to
+`noisy_vs_median_pct`, `flat_vs_median_pct`, `comparison_alert` (text, empty without alert; a fourth since 2026-11-24,
+`vs_median_epochs`, *Epochs without signal* below); NaN with fewer than 3 channels. **Up to
 12 channels, never a flag**: not in `suspect_reason` / `exclude`, so tool 7 unticks nothing more and the EDF flags are unchanged.
 Shown in the report (an amber *Compared with the other channels* box in the Overview, two rows and a line in each channel's
 metrics) and the log. A participant processed before has blank columns until reprocessed.
@@ -2707,6 +2717,19 @@ differ more from one another) nothing changes. Skip: `settings_differences` runs
 follows (same function). **A box above Run** (`hd_info`) says, as soon as the channel configuration names more than 12 channels,
 that each report details only the flagged channels and that *Per-channel detail for every channel* (Advanced box) details them
 all, and that a channel far from the median channel is flagged (it follows the box's tick).
+
+**Epochs without signal (2026-11-24, `tools/plan_flat_epochs_median.md`)**: an epoch whose median channel is under 1 µV
+(`channel_check_lib.FLAT_UV`) is left out of the comparison (*Cross-cutting → Channel checks*): at the flat end of a night every
+channel sits at numerical zero, and the ratio of two rounding noises counted epochs at random (above 12 channels, a long flat
+stretch could have flagged channels). A fourth additive column, **`vs_median_epochs`**: the 30-s epochs the two shares are counted
+over (NaN with fewer than 3 channels, 0 when no epoch holds a signal, then the shares are NaN: no alert, no flag). Only when epochs
+are left out: the alert says `noisy on 40% of the 868 epochs holding a signal (…)` (else `of the epochs`, unchanged), and one line
+(`quality_lib.comparison_epochs_note`) goes under *Signal preparation* in the Overview, into the log (ℹ️) and into tool 0's step-5
+notes: `Compared with the other channels on 868 of 980 epochs: 112 hold no signal (median channel under 1 µV), left out.`
+`comparison_flag`'s reason keeps its text (built from the stored columns; Skip compares only the criterion names). A table
+written before has `vs_median_epochs` blank until reprocessed. Checked on 2026-11-24: the synthetic nights (no flat end) keep
+every value; on the 4 real test nights, 7 epochs of 934 at the flat end are left out, only the two shares moved (one alert
+of the dead C3 of night 734 reworded, none appears or disappears), and nothing downstream (tools 7, 8bis, 8, 9) changed.
 
 **Reports of a high-density cap (2026-11-12, `tools/plan_brainvision.md` phase 5)**: above `HD_CHANNEL_THRESHOLD` (12)
 channels, measured on a synthetic 62-channel study (19.7 MB and 258 figures per participant report, 61 figures in the
@@ -3620,6 +3643,12 @@ tables), and `{file_id}_spectral_stage_third.tsv` when the thirds option is on (
 same three decision columns; thirds switched off, a former table is deleted), plus `{file_id}_psd_epoch.npz` (above) and the
 additive `{file_id}_spectral_settings.json` (what the aggregates were made with, written before the skip marker, non-fatal).
 
+**Epochs without signal (known behaviour, noted on 2026-11-24)**: at the flat end of a night (every channel at numerical zero),
+the per-epoch tables hold the measures of rounding noise (power near -270 dB, a 1/f fit of that noise). These epochs are flagged
+by tool 7 and rejected (all of them on the real test nights), so nothing reaches the aggregates. Writing NaN there instead is a
+separate choice, left open (tools 3bis / 6 / 7 leave them out of the comparison with the median channel, §6 *Epochs without
+signal*).
+
 **Outputs (reports → `reports_features_spectral/<subtree>/{file_id}_spectral_report.html`)**, drawn from the
 kept epochs of the kept channels (an excluded participant's report opens with the red banner; the parameters
 name the dropped channels and the rejected / out-of-scope counts, and, only when it applies, a
@@ -3744,8 +3773,8 @@ a section below. Update this list when an item is done.
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
    hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*. *Recordings exported with derived channels*
    before the first study that has some (one case is silently wrong in tool 3bis).
-3. Between larger jobs: *Flat epochs in the comparison with the median channel*, *English everywhere*, *Tools 1 to 4:
-   one code cell per section*, *Voila pages: a Stop button and numbered report folders*.
+3. Between larger jobs: *English everywhere*, *Tools 1 to 4: one code cell per section*, *Voila pages: a Stop button and
+   numbered report folders*.
 4. After the extraction: *Clean-up before distribution*, *Distribution and licensing*, the installation tutorial.
 5. Long term: *Tool 0: interactive canvas for the epoch explorer*, *Event-epoch visualizer (Phase B)*, tool 8's
    per-(epoch, channel) override. (*EDF reading of tools 2, 4, 6, 7 through `edf_io_lib`* and *A Curry twin of tool 0*
@@ -3754,24 +3783,11 @@ a section below. Update this list when an item is done.
    with `Path.read_bytes()`, #11 needed no change. *Tool 7: band-pass phase* and *Lighter conda environments* were
    closed on 2026-11-20 by `tools/plan_bandpass_and_envs.md`: §7 *The band-pass phase* and *Conda environment*. The
    item *Comparison outputs in the SomnoLens layout* of *Tool 3bis: follow-ups* was closed on 2026-11-23 by
-   `tools/plan_3bis_comparison.md`: §3bis *Section 4's outputs in the SomnoLens layout*.)
+   `tools/plan_3bis_comparison.md`: §3bis *Section 4's outputs in the SomnoLens layout*. *Flat epochs in the comparison
+   with the median channel* was closed on 2026-11-24 by `tools/plan_flat_epochs_median.md`: *Cross-cutting → Channel
+   checks* and §6 *Epochs without signal*, tool 9's side noted in §9.)
 
 Still to check by hand, not covered by the tests: a real participant table through tools 5 and 9.
-
-### Flat epochs in the comparison with the median channel (TODO, asked on 2026-11-20)
-
-Found with the version refresh (phase 2 of `tools/plan_bandpass_and_envs.md`): at the flat end of a real night (the
-signal at numerical zero, the median channel's standard deviation 4e-20 µV), `channel_check_lib.compared_with_median`
-divides one rounding noise by another. `noisy_vs_median_pct` / `flat_vs_median_pct` then count epochs that hold no
-signal, and the count moves with the numerical libraries (Fp1 of the test night 731: 0 % with MKL, 0.54 % with
-OpenBLAS). Up to 12 channels it is a comparison column only, but above 12 tool 6 flags a channel from it
-(`quality_lib.comparison_flag`): a long flat stretch (electrodes removed before the recording stops) could flag channels.
-Planned: an epoch whose median channel is under a floor far below any EEG (to choose, e.g. 1e-3 µV) is left out of the
-comparison, the shares counted over the epochs that hold a signal. Both callers follow (tool 6's `compare_channels`, the
-channel checks of tool 3bis). Tool 9 has the same noise on these epochs (power near -270 dB, a 1/f fit of rounding
-noise), but they are flagged and rejected (all of them on the test nights), so nothing reaches its aggregates: writing
-NaN there is a separate choice.
-Changes tool 6's outputs on the recordings with a flat stretch (reprocess them).
 
 ### Interpolation of the dropped channels (TODO, asked on 2026-11-17)
 

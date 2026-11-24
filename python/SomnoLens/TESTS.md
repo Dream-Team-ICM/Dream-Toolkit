@@ -104,6 +104,11 @@ measure is rounding noise, which changes with the computing libraries, and these
 real reference run was taken again in the new environment (the former one kept aside), after checking that it
 differed on these flat epochs only.
 
+On 2026-11-24 the epochs without signal were left out of tool 6's comparison with the median channel. The synthetic
+reference still matched (its nights have no flat end; the new column `vs_median_epochs` is an addition). On the real
+nights only tool 6's two comparison shares moved, on the 4 nights (7 epochs of 934 left out), with one alert reworded, and
+nothing in tools 7, 8bis, 8 and 9: the real reference run was taken again (the former one kept aside until confirmed).
+
 ### 3. A deselected channel is referenced like the others
 
 Tool 7 now keeps a channel you deselect (for example a dead C3 found by tool 6), marked "bad", so that its
@@ -291,7 +296,10 @@ every data format, and a `[Comment]` that is missing, cut short or written diffe
   recorded against Cz gets the reference of the EEG (IO minus TP9), while an EOG of an auxiliary input, an EDF, or the left-minus-right
   derivation of two EOG are used as recorded. Each signal is checked value by value against what was written;
 - **Channel checks**: a noisy electrode, a dead mastoid and a noisy EOG are said (a clean recording says nothing); an ECG 100 times
-  too large, a chin EMG dominated by the mains, and a noise on the ECG input are said too. Nothing is changed;
+  too large, a chin EMG dominated by the mains, and a noise on the ECG input are said too. Nothing is changed. The epochs without
+  signal (the end of a night at zero, or at a rounding noise one channel 25 times another) are left out of the comparison with
+  the median channel: the noisy electrode is counted over the epochs holding a signal, and a recording at zero on every channel
+  is said flat, with no comparison;
 - **Tool 3bis** scores two BrainVision recordings with GSSC and YASA: the hypnograms are written beside the `.vhdr`, the parameters
   file names the derivations and the EOG reference, and holds the channel warnings only when there is something to say.
 
@@ -367,7 +375,9 @@ In standard, `test_exclusion_tools.py` builds tool 8's report and checks it ends
 - **Skip** in tools 3bis and 7 counts the factor as a setting (`test_preprocessing_lib.py` for tool 7).
 
 Tool 6's comparison of each channel with the median channel of the same epoch (`test_quality_lib.py`): a channel 10 times larger
-than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. Its flat measure counts only what
+than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. A night whose last minute is at
+numerical zero on every channel is compared over the epochs holding a signal (`vs_median_epochs`), and the report's line says how
+many were left out; a night without any signal gets no comparison and no alert. Its flat measure counts only what
 holds still for 50 ms: a quiet channel at a high sampling rate is not flat, a 6-s flat stretch is, at any rate. Since this changed
 the flat values on purpose, `test_pipeline.py` compared tool 6 with the former reference run on everything else (only the flat
 values and that one reason moved, the channels tool 7 unticks stayed the same), until that run was taken again on 2026-11-19.

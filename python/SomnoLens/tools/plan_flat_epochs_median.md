@@ -1,7 +1,12 @@
 # Plan: flat epochs in the comparison with the median channel
 
-Status: **confirmed (2026-11-23), not started**: the implementation waits for the *Recent studies* work to be committed
-(section 5). Closes the TODO *Flat epochs in the comparison with the median channel* (SPEC, *Planned modules*).
+Status: **confirmed (2026-11-23), phases 1 to 3 written (2026-11-24)**: the targeted standard level passes on the
+synthetic nights (312 tests, the synthetic reference unchanged); on the real nights only tool 6 differs from the reference,
+as expected (the two shares on the 4 nights, 7 epochs of 934 left out, one alert reworded), tools 7, 8bis, 8, 9 the same.
+The real reference taken again on 2026-11-24 (the former one in `%TEMP%\dtk_golden_real_bak` until confirmed): it differs
+from the former one on these 5 files only, and the real comparison passes (14 tests). **Done**, to delete once committed. Closes the TODO *Flat epochs in the comparison with the median
+channel* (SPEC, *Planned modules*). One change while writing it: with no epoch holding a signal, `vs_median_epochs` is 0
+(not NaN), so the report line says it (`on 0 of 980 epochs`).
 
 ## 1. The need
 
