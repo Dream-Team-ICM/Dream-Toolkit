@@ -1,7 +1,7 @@
 # Plan: near-identical channels (page 6bis and tool 6's alert)
 
-Status: **draft (2026-11-24), to confirm**. Starts once the *flat epochs* work (`tools/plan_flat_epochs_median.md`, in the
-working tree) is committed: both touch `channel_check_lib`, `quality_lib`, tools 0 and 6, SPEC and TESTS.
+Status: **confirmed (2026-11-24), phase 1 done (library, re-checked on the local data), phase 2 next**. P1 to P7 answered (section 9). Phase 3 (tools 6, 0 and 7) is
+decided after the page has run on the large dataset: the check may stay on the page only.
 
 ## 1. The need
 
@@ -48,21 +48,25 @@ Calibration (2-s shares, 2026-11-24; three BrainVision naps 62 EEG, two Curry ni
 
 PSG EEG pairs never come near (lowest median ED 16.6 µV², the injected defects give no alert). MNE's adaptive local
 minimum fell at 1.4 and 2.8 µV² on the two affected naps (it needs the whole night in memory: not used).
-**To re-check in phase 1**: the rule on the 30-s medians (this plan) against the 2-s shares (the calibration).
+**Re-checked in phase 1** with the library (the rule on the 30-s medians) on the same recordings: the same pairs in the
+two affected naps (every channel of the groups but one partial member), the highest healthy pair at 3 µV² down to 18 %
+(naps, from 22 %), 1 % (Curry nights), 0 % (PSG EEG). At 5 µV² one healthy pair of a nap reaches 51 %: 3 µV² stays.
 
 ## 3. The host electrode
 
 Only with more than 12 EEG channels that have a position (the file's coordinates, else the standard 10-05 position of the
 name, else none: `host unknown`). For each member m of a group: D(m) = median ED of the group's members to the 4 nearest
-healthy electrodes of m (not in a group, not flagged by the median comparison). Baseline B = median ED of the healthy
-electrodes to their own 4 nearest.
-- **host**: D(m) at most 1.3 × the smallest D of the group (two bridged neighbours can both be hosts), and that smallest D
-  at most 1.5 × B;
-- **carried**: the other members (`does not record its own site: its signal matches the neighbours of F8`);
+healthy electrodes of m. **Healthy** (`healthy_channels`): no pair near-identical on more than 20 % of the epochs (`SHARE`,
+even under the alert) and not flagged by the median comparison: a neighbour that partly carries a group's signal made
+a member near it look like the host (phase 1). Baseline B = median ED of the healthy electrodes to their own 4 nearest.
+- **host**: D(m) at most 1.3 × the smallest D of the group, or under B (two bridged neighbours both record their own
+  site), and that smallest D at most 1.5 × B;
+- **carried**: the other members, whose own neighbours match the group worse than B (`does not record its own site: its
+  signal matches the neighbours of F8`);
 - **undecided**: every member is a host (their neighbourhoods overlap, or a mixture), or no member matches its neighbours.
 
-On the affected naps: three groups with a clear host, one borderline, the others undecided. The two factors (1.3, 1.5) are
-fields of the page.
+On the two affected naps (phase 1): 6 of 10 groups with a host and carried members, as the manual analysis found them, 4
+undecided. The two factors (1.3, 1.5) are fields of the page.
 
 ## 4. The page `6bis_identical_channels_voila.ipynb`
 
@@ -80,8 +84,9 @@ is made in tool 7) with its references (Tenke & Kayser 2001, Greischar et al. 20
 
 Outputs:
 - `derivatives/identical_channels/{file_id}_identical_pairs.tsv`: channel_a, channel_b, distance_cm, median_ed_uV2,
-  share_pct, share by third, group. `{file_id}_identical_channels.tsv`: every EEG channel, its group, role, partners, D of
-  its own neighbourhood, the thresholds used.
+  share_pct, share by third, group, and the pairs **partly** near-identical (over 20 % of the epochs, under the alert:
+  6 such channels in one affected nap, a link building up or weaker). `{file_id}_identical_channels.tsv`: every EEG
+  channel, its group, role, partners, D of its own neighbourhood, the thresholds used.
 - `reports_identical_channels/{file_id}_identical_channels_report.html`: the method in a box, the groups and roles, the ED
   matrix (log colour scale), a head map (lines between near-identical electrodes, coloured by role), the ED of each alerted
   pair over the night (cutoff line, the hypnogram above when found, `draw_hypnogram`), the neighbourhood table.
@@ -131,13 +136,14 @@ output changes.
   your go, backed up first.
 - The level to run is proposed at each phase.
 
-## 9. Proposals to confirm
+## 9. Decisions (answered on 2026-11-24)
 
-- **P1**. Name `6bis_identical_channels_voila.ipynb`: beside tool 6, before tool 7 where the choice is made. An untracked
-  `tools/6bis_metrics_correlation.py` already uses *6bis*: rename one of them?
+- **P1**. Name `6bis_identical_channels_voila.ipynb` (the untracked `tools/6bis_metrics_correlation.py` stays as it is).
 - **P2**. The rule on the 30-s epoch medians (section 2), kept as a small matrix so the thresholds apply again at once.
-- **P3**. The host rule and its defaults (section 3), host only on the page (tool 6 stays light and points to it).
+- **P3**. The host rule and its defaults (section 3), **host only on the page**: tool 6's alert points to it. The host costs
+  almost nothing (it reuses the distance matrix); the reason is that it needs the page's head map and neighbourhood table
+  to be checked, and a PSG has no host anyway. The library is shared, so tool 6 can name it later if wanted.
 - **P4**. The page's five fields; band (0.5-30 Hz), 2-s epochs and the 1 µV floor fixed.
 - **P5**. Column names of tool 6 (`near_identical_to`, `identical_alert`, `identical_cutoff_uV2`).
 - **P6**. Tool 7's amber line (section 6).
-- **P7**. Order: the page first, tools 6 / 0 / 7 after your run on the large dataset.
+- **P7**. Order: the page first, tools 6 / 0 / 7 after the run on the large dataset (and only if the user keeps them).

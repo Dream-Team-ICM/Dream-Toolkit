@@ -11,17 +11,22 @@
   are absolute amplitudes, so such a gain changes its scoring. The factor given is an order of magnitude only.
 - context_gain_advice: tool 2's line on that amplitude, from the first recordings of a channel configuration, which
   proposes the factor its 'Divide by' field corrects (edf_io_lib.context_gain).
+- Near-identical channels (page 6bis): two EEG electrodes that record the same signal, by their electrical distance
+  (epoch_distances_uV2, near_identical_shares, identical_groups), and which member of a group records its own site
+  (host_roles). Their amplitude and their impedance can be normal: no other check sees them.
 
 A context channel is judged after the correction set in tool 2 (divided by its factor), and the warning says so.
 The thresholds come from physiology and were checked on EDF, Curry and BrainVision recordings (SPEC, Channel checks).
 """
 import math
 
+import mne
 import numpy as np
 from scipy import signal
 
 import recording_lib as RL
-from edf_io_lib import context_divisors, context_gain, drop_suffix_duplicates
+from edf_io_lib import (HD_CHANNEL_THRESHOLD, context_divisors, context_gain, detect_channel_types,
+                        drop_suffix_duplicates)
 
 EPOCH_S = 30
 N_EPOCHS = 60             # epochs sampled over the recording for the EEG and EOG check
@@ -39,6 +44,16 @@ HEART_RATE_RANGE = (30, 120)    # beats per minute (median over the sampled epoc
 EMG_MAX_UV = 100.0              # chin EMG, RMS 10-100 Hz without the mains (median over the sampled epochs)
 EMG_TYPICAL_UV = 5.0
 MAINS_SHARE = 0.5               # the mains (50 or 60 Hz) holding more than half of the power
+# Near-identical channels: the electrical distance of two electrodes is the variance of their difference, in uV^2
+# (Tenke & Kayser 2001). A gel bridge, a short or an electrode that picks up another site brings it near zero, and the
+# reference cancels in the difference. Calibrated on 62- and 32-channel caps and PSG EDF (SPEC §6bis).
+SEGMENT_S = 2                   # the distance on 2-s epochs (as MNE's compute_bridged_electrodes)...
+IDENTICAL_BAND_HZ = (0.5, 30.0)  # ...filtered 0.5-30 Hz; a 30-s epoch's value = the median of its 15
+IDENTICAL_UV2 = 3.0             # near-identical: under 3 uV^2 (two healthy electrodes 3 cm apart stay above)...
+IDENTICAL_SHARE = 0.5           # ...on more than half of the epochs holding a signal
+HOST_NEIGHBOURS = 4             # the host of a group: the member whose own 4 nearest electrodes the group matches...
+HOST_MARGIN = 1.3               # ...the members within 1.3 times the best match are hosts too (two bridged neighbours)...
+HOST_BASELINE = 1.5             # ...and the best match is within 1.5 times what a healthy electrode gets from its own
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -327,3 +342,186 @@ def context_gain_advice(role, label, orig, measures, divide_by=1.0):
     return 'warn', (f'{label} ({orig}){divided}: {what} {span} {unit} in {len(out)}/{len(values)} recording(s), about '
                     f'{factor:g} times the usual {typical:g} {unit}: its input may have a gain the file does not declare '
                     f'(an adapter such as BIP2AUX amplifies by 100). Set Divide by to {divide_by * factor:g}?')
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Near-identical channels (page 6bis)
+# ---------------------------------------------------------------------------------------------------------
+def eeg_channel_names(names, transducers):
+    """The EEG channels of `names`, by the toolkit's rule (transducer type OR name, edf_io_lib.detect_channel_types): the
+    only ones the near-identical check compares. Never an EOG, EMG or ECG: a leg or chin EMG holds almost nothing on
+    0.5-30 Hz, so two of them are close without being identical."""
+    types = detect_channel_types(names, transducers)
+    return [ch for ch in names if types.get(ch) == 'EEG']
+
+
+def epoch_distances_uV2(raw, picks, epochs):
+    """(distances, stds) of the channels `picks` of `raw` (lazy or loaded), one row per 30-s epoch of `epochs`, the
+    recording read once for both.
+    distances (n epochs, n pairs, float32): the electrical distance in uV^2 of every pair, in the order of
+    np.triu_indices(len(picks), 1). Each 30-s epoch is filtered 0.5-30 Hz on its own and cut into 2-s epochs; its value
+    is the median of their distances. stds (n epochs, n channels): the standard deviation on 0.3-35 Hz, as epoch_std_uV,
+    which tells the epochs holding a signal."""
+    sfreq = raw.info['sfreq']
+    sos_std = signal.butter(4, [BAND_HZ[0], min(BAND_HZ[1], sfreq / 2 - 1)], btype='band', fs=sfreq, output='sos')
+    sos = signal.butter(4, [IDENTICAL_BAND_HZ[0], min(IDENTICAL_BAND_HZ[1], sfreq / 2 - 1)], btype='band', fs=sfreq,
+                        output='sos')
+    n = int(round(EPOCH_S * sfreq))
+    seg = int(round(SEGMENT_S * sfreq))
+    upper = np.triu_indices(len(picks), 1)
+    distances = np.zeros((len(epochs), len(upper[0])), dtype=np.float32)
+    stds = np.zeros((len(epochs), len(picks)))
+    for k, epoch in enumerate(epochs):
+        data = raw.get_data(picks=picks, start=int(epoch) * n, stop=int(epoch) * n + n) * 1e6
+        stds[k] = signal.sosfiltfilt(sos_std, data, axis=1).std(axis=1)
+        if len(picks) < 2:
+            continue
+        filtered = signal.sosfiltfilt(sos, data, axis=1)
+        per_segment = []
+        for start in range(0, n - seg + 1, seg):
+            cov = np.cov(filtered[:, start:start + seg], bias=True)
+            var = np.diag(cov)
+            per_segment.append((var[:, None] + var[None, :] - 2 * cov)[upper])    # var(a - b)
+        distances[k] = np.median(per_segment, axis=0)
+    return distances, stds
+
+
+def near_identical_shares(distances, stds, cutoff=IDENTICAL_UV2):
+    """(shares, number of epochs compared): per pair (column of `distances`), the share of the epochs holding a signal
+    whose distance is under `cutoff` uV^2. An epoch whose median channel is under FLAT_UV holds no signal and is left out,
+    as in compared_with_median: at the flat end of a night every distance is near zero. NaN shares when none is left."""
+    has_signal = np.median(stds, axis=1) >= FLAT_UV
+    n_compared = int(has_signal.sum())
+    if n_compared == 0:
+        return np.full(distances.shape[1], np.nan), 0
+    return (distances[has_signal] < cutoff).mean(axis=0), n_compared
+
+
+def shares_by_third(distances, stds, cutoff=IDENTICAL_UV2):
+    """(3, n pairs): near_identical_shares in each third of the epochs holding a signal. It shows a bridge that appears
+    during the night (sweat, a pillow); it never decides (a third alone alerted healthy neighbours)."""
+    has_signal = np.where(np.median(stds, axis=1) >= FLAT_UV)[0]
+    out = np.full((3, distances.shape[1]), np.nan)
+    for i, part in enumerate(np.array_split(has_signal, 3)):
+        if len(part):
+            out[i] = (distances[part] < cutoff).mean(axis=0)
+    return out
+
+
+def median_distances(distances, stds):
+    """Per pair, the median distance over the epochs holding a signal (NaN when none does)."""
+    has_signal = np.median(stds, axis=1) >= FLAT_UV
+    if not has_signal.any():
+        return np.full(distances.shape[1], np.nan)
+    return np.median(distances[has_signal], axis=0)
+
+
+def square(values, n):
+    """The (n, n) symmetric matrix of a per-pair vector in np.triu_indices(n, 1) order, NaN on the diagonal."""
+    out = np.full((n, n), np.nan)
+    upper = np.triu_indices(n, 1)
+    out[upper] = values
+    out[upper[1], upper[0]] = values
+    return out
+
+
+def identical_groups(names, alerted):
+    """The groups of near-identical channels, `alerted` = per pair (np.triu_indices(len(names), 1) order) True when
+    near-identical. A chain is one group (A-B and B-C make A, B, C). Each group in the order of `names`, the groups in the
+    order of their first channel."""
+    upper = np.triu_indices(len(names), 1)
+    linked = {i: set() for i in range(len(names))}
+    for i, j, near in zip(upper[0], upper[1], alerted):
+        if near:
+            linked[i].add(j)
+            linked[j].add(i)
+    groups, seen = [], set()
+    for first in range(len(names)):
+        if first in seen or not linked[first]:
+            continue
+        group, todo = set(), [first]
+        while todo:
+            i = todo.pop()
+            if i not in group:
+                group.add(i)
+                todo.extend(linked[i] - group)
+        seen |= group
+        groups.append([names[i] for i in sorted(group)])
+    return groups
+
+
+def healthy_channels(names, shares, bad=()):
+    """The channels a group is compared with to find its host: in no near-identical pair, not even partly (under the
+    cutoff on more than SHARE of the epochs: a neighbour that partly carries a group's signal makes any member near it
+    look like the host), and not in `bad` (noisy or nearly flat against the median channel). `shares` =
+    near_identical_shares, in np.triu_indices(len(names), 1) order."""
+    upper = np.triu_indices(len(names), 1)
+    partly = set()
+    for i, j, share in zip(upper[0], upper[1], shares):
+        if share > SHARE:
+            partly.update((names[i], names[j]))
+    return [ch for ch in names if ch not in partly and ch not in set(bad)]
+
+
+def channel_positions(raw, names):
+    """{name: position in metres, or None}: the position the file gives (BrainVision [Coordinates], Curry .dpo), else the
+    standard 10-05 position of the name (an EDF cap), else None (a derivation such as C4-F3, an unknown name)."""
+    montage = raw.get_montage()
+    own = montage.get_positions()['ch_pos'] if montage is not None else {}
+    # 'colin27_1005' = the former 'standard_1005' (same 343 positions), renamed in MNE 1.13
+    standard = {ch.upper(): xyz for ch, xyz in
+                mne.channels.make_standard_montage('colin27_1005').get_positions()['ch_pos'].items()}
+    out = {}
+    for ch in names:
+        xyz = own.get(ch)
+        if xyz is None or not np.all(np.isfinite(xyz)) or not np.any(xyz):     # (0, 0, 0): a channel without a position
+            xyz = standard.get(ch.upper())
+        out[ch] = None if xyz is None else np.asarray(xyz, dtype=float)
+    return out
+
+
+def host_roles(groups, names, positions, distance_matrix, healthy, n_neighbours=HOST_NEIGHBOURS, margin=HOST_MARGIN,
+               baseline_factor=HOST_BASELINE):
+    """({channel: (role, own_uV2)}, baseline_uV2): which member of each group records its own site.
+
+    distance_matrix = (n, n) median distances in the order of `names` (square(median_distances(...))), positions =
+    channel_positions, healthy = healthy_channels. own_uV2 of a member = the median distance of
+    the group to the n_neighbours nearest healthy electrodes of that member; baseline = the same for a healthy electrode
+    and its own nearest. Roles: 'host' (the group matches its neighbours: within `margin` times the best member or under
+    the baseline, the best within `baseline_factor` times the baseline), 'carried' (the group matches another member's
+    site, and its own neighbours worse than the baseline: it does not record its own), 'undecided' (every member
+    matches, their neighbourhoods overlapping or the signal a mixture, or none does),
+    'unknown' (no position, or not more than HD_CHANNEL_THRESHOLD healthy electrodes with one: a PSG)."""
+    index = {ch: i for i, ch in enumerate(names)}
+    placed = [ch for ch in names if ch in healthy and positions.get(ch) is not None]
+    roles = {}
+    if len(placed) <= HD_CHANNEL_THRESHOLD:
+        for group in groups:
+            roles.update({ch: ('unknown', np.nan) for ch in group})
+        return roles, np.nan
+
+    def nearest(ch):
+        others = [o for o in placed if o != ch]
+        far = [np.linalg.norm(positions[ch] - positions[o]) for o in others]
+        return [others[k] for k in np.argsort(far)[:n_neighbours]]
+
+    baseline = float(np.median([distance_matrix[index[ch], index[o]] for ch in placed for o in nearest(ch)]))
+    for group in groups:
+        own = {}
+        for m in group:
+            if positions.get(m) is None:
+                roles[m] = ('unknown', np.nan)
+                continue
+            hood = nearest(m)
+            own[m] = float(np.median([np.median([distance_matrix[index[g], index[o]] for o in hood]) for g in group]))
+        if not own:
+            continue
+        best = min(own.values())
+        # a host: the group matches its neighbours within `margin` of the best member, or at least as well as a healthy
+        # electrode's neighbours match it (two bridged neighbours both record their own site)
+        hosts = [m for m in own if own[m] <= margin * best or own[m] <= baseline]
+        if best > baseline_factor * baseline or len(hosts) == len(own):
+            roles.update({m: ('undecided', own[m]) for m in own})
+        else:
+            roles.update({m: ('host' if m in hosts else 'carried', own[m]) for m in own})
+    return roles, baseline
