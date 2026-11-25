@@ -2938,9 +2938,13 @@ near it look like the host). For each member: own = the median distance of the g
 the best member (`HOST_MARGIN`) or under the baseline (two bridged neighbours both record their own site), the best within 1.5
 times the baseline (`HOST_BASELINE`); **carried**: the others, whose neighbours match the group worse than the baseline;
 **undecided**: every member is a host, or none matches; **unknown**: no positions, or a PSG. `group_reading` says it in one
-sentence; an undecided group is read as *none matches its own neighbours* (every own above the baseline: perhaps a mix of the
-sites, untick every member) or *each matches its own neighbours* (close electrodes, overlapping neighbourhoods: keep one). On
-the two affected naps: 6 of 10 groups with a host and carried members, as a manual analysis found them, 4 undecided.
+sentence, with what to keep: an undecided group is read as *none matches its own neighbours* (every own above the baseline:
+perhaps a mix of the sites, untick every member) or *each matches its own neighbours* (close electrodes, overlapping
+neighbourhoods: they repeat one signal, keep the one whose own is the lowest, named); **a group with several hosts**
+(neighbours joined, a gel bridge, 2026-11-25 on the user's question: F8 and FC6, 4 cm apart, 2.4 µV², both under the
+baseline, with a far PO8 carried) is read *they record their region but repeat one signal: keep one (named)*, so that two
+hosts are not both kept (they would count twice in the average reference). On the two affected naps: 6 of 10 groups with a
+host and carried members, as a manual analysis found them, 4 undecided.
 
 **The page.** 1. **Study folder**: the picker and *Recent studies*; *Inputs found*: tool 2's channel configuration (optional:
 the entry of a participant, by `file_id`, gives tool 2's names and leaves its context channels out; without it, each file's EEG
@@ -2969,8 +2973,14 @@ summary warns when the recordings were not all read with the same.
   `own_neighbours_uV2`, `baseline_uV2`, `noisy_or_flat_vs_median`, `reading`, `epochs_compared`, the five thresholds).
 - `reports_identical_channels/<subtree>/{file_id}_identical_channels_report.html`: the summary, the groups and what to do in
   tool 7, the electrodes seen from above (MNE's `make_eeg_layout`: a line per pair, coloured by role), each group's distance
-  over the recording under the hypnogram (log scale, the cutoff dashed, `TIMELINE_GROUPS_SHOWN` = 12 groups), the host's
-  numbers, the matrix of every pair (fixed colour scale 0.3-1000 µV², near-identical framed in red), the pairs, the method.
+  over the recording under the hypnogram (log scale, the cutoff dashed, `TIMELINE_GROUPS_SHOWN` = 12 groups; in grey behind
+  each panel, for comparison, the closest healthy neighbours: each healthy electrode with its nearest healthy one,
+  `reference_pairs`, every healthy pair without positions, their median and 10-90 % band per epoch; 2026-11-25, user
+  request), the host's numbers with how to read them, the matrix of every pair (fixed colour scale 0.3-1000 µV²,
+  near-identical framed in red), the pairs with how to read them (`pairs_legend_html`: the share of the epochs is a
+  **time**, the median distance a **resemblance**, the thirds in time order, the distance on the head), the method. The
+  tables are spaced and centred (`TABLE_STYLE`), their titles in words (`PAIR_TITLES`, `HOST_TITLES`); the TSV files keep
+  their column names.
 - `reports_identical_channels/identical_channels_summary.tsv` / `_recurrence.tsv` / `identical_pairs_recurrence.tsv` and
   `identical_channels_summary.html` (rebuilt by globbing the per-recording tables): per recording the groups and roles; per
   channel and per pair, in how many recordings (a channel or a pair that recurs points to the cap or the hardware); the

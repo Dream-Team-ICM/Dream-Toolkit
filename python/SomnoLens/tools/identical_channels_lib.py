@@ -116,22 +116,36 @@ def load_result(path):
 # The thresholds applied
 # ---------------------------------------------------------------------------------------------------------
 def group_reading(group, roles, baseline):
-    """What a group means, in one sentence (its roles, from channel_check_lib.host_roles)."""
+    """What a group means and what to keep, in one sentence (its roles, from channel_check_lib.host_roles)."""
     kinds = [roles.get(ch, ('unknown', np.nan))[0] for ch in group]
     if all(kind == 'unknown' for kind in kinds):
         return 'no host can be named (no electrode positions, or too few electrodes to compare with: a PSG)'
+
+    def best(members):
+        """The member whose own neighbours match the group best."""
+        return min(members, key=lambda ch: roles[ch][1])
+
     if 'undecided' in kinds:
-        own = [roles[ch][1] for ch in group if roles[ch][0] == 'undecided']
+        undecided = [ch for ch in group if roles[ch][0] == 'undecided']
+        own = [roles[ch][1] for ch in undecided]
         if all(value > baseline for value in own):
             return ('undecided: none matches its own neighbours as well as a healthy electrode does, perhaps a mix of '
                     'their sites (electrodes in contact, joined): none records its own site alone')
         if all(value <= baseline for value in own):
-            return 'undecided: each matches its own neighbours (close electrodes, overlapping neighbourhoods)'
+            return ('undecided: each matches its own neighbours (close electrodes, overlapping neighbourhoods): they '
+                    f'repeat one signal, keep one ({best(undecided)} matches it best)')
         return 'undecided: no member stands out (see the values of their neighbourhoods)'
     hosts = [ch for ch in group if roles[ch][0] == 'host']
     carried = [ch for ch in group if roles[ch][0] == 'carried']
-    verb = 'carries' if len(carried) == 1 else 'carry'
-    return f'{", ".join(carried)} {verb} the signal of {", ".join(hosts)}: not {"its" if len(carried) == 1 else "their"} own site'
+    parts = []
+    if len(hosts) > 1:
+        # neighbours joined (a gel bridge): each still records its region, but they no longer give two signals
+        parts.append(f'{", ".join(hosts)} record their region (neighbours joined, a gel bridge?) but repeat one signal: '
+                     f'keep one ({best(hosts)} matches it best)')
+    if carried:
+        verb, own = ('carries', 'its') if len(carried) == 1 else ('carry', 'their')
+        parts.append(f'{", ".join(carried)} {verb} the signal of {", ".join(hosts)}: not {own} own site')
+    return '; '.join(parts)
 
 
 def apply_thresholds(result, settings):
@@ -198,7 +212,7 @@ def apply_thresholds(result, settings):
         channel_rows.append(row)
     return {'pairs': pairs, 'channels': pd.DataFrame(channel_rows), 'groups': groups, 'roles': roles,
             'baseline': baseline, 'n_compared': n_compared, 'shares': shares, 'median': median, 'bad': bad,
-            'readings': readings}
+            'healthy': healthy, 'readings': readings}
 
 
 def summary_line(applied):
@@ -283,9 +297,23 @@ def plot_head_map(names, xyz, pairs, roles):
     return fig
 
 
+def reference_pairs(names, xyz, healthy):
+    """The pairs of healthy electrodes drawn for comparison: each healthy electrode with its nearest healthy one (the
+    closest a healthy pair gets), every healthy pair without positions (a PSG)."""
+    position = {ch: xyz[names.index(ch)] for ch in healthy if np.all(np.isfinite(xyz[names.index(ch)]))}
+    if len(position) < 2:
+        return [(a, b) for i, a in enumerate(healthy) for b in healthy[i + 1:]]
+    pairs = set()
+    for ch, here in position.items():
+        nearest = min((o for o in position if o != ch), key=lambda o: np.linalg.norm(here - position[o]))
+        pairs.add(tuple(sorted((ch, nearest), key=names.index)))
+    return sorted(pairs, key=lambda pair: (names.index(pair[0]), names.index(pair[1])))
+
+
 def plot_pair_timelines(result, applied, cutoff, stages=None, custom_stages=()):
     """The distance of each near-identical pair over the recording (one 30-s epoch per point, log scale, the cutoff
-    dashed), one panel per group, the hypnogram above when given. None without a group."""
+    dashed), one panel per group, the hypnogram above when given. In grey behind each panel, for comparison, the closest
+    healthy neighbours (reference_pairs: their median and 10-90 % band in each epoch). None without a group."""
     groups = applied['groups'][:TIMELINE_GROUPS_SHOWN]
     if not groups:
         return None
@@ -294,9 +322,14 @@ def plot_pair_timelines(result, applied, cutoff, stages=None, custom_stages=()):
     index = {(names[i], names[j]): p for p, (i, j) in enumerate(zip(*np.triu_indices(len(names), 1)))}
     holds_signal = np.median(stds, axis=1) >= CC.FLAT_UV
     hours = (np.arange(n_epochs) + 0.5) * CC.EPOCH_S / 3600
+    healthy = [index[pair] for pair in reference_pairs(names, result['positions'], applied.get('healthy', []))]
+    band = None
+    if healthy:
+        low, middle, high = np.percentile(np.maximum(distances[:, healthy], 0.01), [10, 50, 90], axis=1)
+        band = [np.where(holds_signal, values, np.nan) for values in (low, middle, high)]
     with_hypno = stages is not None and len(stages) > 0
     heights = ([0.8] if with_hypno else []) + [1.4] * len(groups)
-    fig, axes = plt.subplots(len(heights), 1, sharex=True, figsize=(10, 0.6 + sum(heights)),
+    fig, axes = plt.subplots(len(heights), 1, sharex=True, figsize=(11.5, 0.6 + sum(heights)),
                              gridspec_kw={'height_ratios': heights}, squeeze=False)
     axes = list(axes[:, 0])
     if with_hypno:
@@ -305,18 +338,22 @@ def plot_pair_timelines(result, applied, cutoff, stages=None, custom_stages=()):
         axes = axes[1:]
     near = applied['pairs'][applied['pairs']['status'] == 'near-identical'] if len(applied['pairs']) else applied['pairs']
     for k, (ax, group) in enumerate(zip(axes, groups), start=1):
+        if band is not None:
+            ax.fill_between(hours, band[0], band[2], color='#e3e3e3', lw=0, label='healthy neighbours 10-90 %')
+            ax.plot(hours, band[1], color='#999999', lw=0.8, label='healthy neighbours, median')
         rows = near[near['group'] == k].head(PAIRS_PER_PANEL)
         for _, row in rows.iterrows():
             p = index[(row['channel_a'], row['channel_b'])]
             values = np.where(holds_signal, np.maximum(distances[:, p], 0.01), np.nan)
-            ax.semilogy(hours, values, lw=0.8, label=f'{row["channel_a"]}–{row["channel_b"]}')
-        ax.axhline(cutoff, color='k', ls='--', lw=0.8)
+            ax.plot(hours, values, lw=0.8, label=f'{row["channel_a"]}–{row["channel_b"]}')
+        ax.axhline(cutoff, color='k', ls='--', lw=0.8, label=f'cutoff {cutoff:g} µV²')
+        ax.set_yscale('log')
         ax.set_ylabel(f'group {k}\n(µV²)', fontsize=8)
         ax.tick_params(labelsize=7)
-        ax.legend(fontsize=6.5, loc='upper right', ncol=2, frameon=False)
+        ax.legend(fontsize=6.5, loc='center left', bbox_to_anchor=(1.01, 0.5), frameon=False)
     axes[-1].set_xlabel('time from the start of the recording (h)', fontsize=8)
-    fig.suptitle(f'Distance of the near-identical pairs over the recording (dashed: the cutoff, {cutoff:g} µV²)',
-                 fontsize=10)
+    fig.suptitle('Electrical distance of the near-identical pairs over the recording (dashed: the cutoff; grey: the '
+                 'closest healthy neighbours, for comparison)', fontsize=10)
     fig.tight_layout()
     return fig
 
@@ -324,9 +361,40 @@ def plot_pair_timelines(result, applied, cutoff, stages=None, custom_stages=()):
 # ---------------------------------------------------------------------------------------------------------
 # Report pieces
 # ---------------------------------------------------------------------------------------------------------
-def table_html(df):
-    """A small table of the report."""
-    return df.to_html(index=False, border=0, escape=True, na_rep='') if len(df) else '<p>None.</p>'
+# The tables of the reports: spaced columns, centred, a line under the titles (the TSV files keep their column names)
+TABLE_STYLE = ('<style>table.dtk {border-collapse: collapse; font-size: 90%; margin: 6px 0;} '
+               'table.dtk th, table.dtk td {padding: 4px 14px; text-align: center; vertical-align: middle;} '
+               'table.dtk th {border-bottom: 1px solid #888; background: #f4f4f4;} '
+               'table.dtk tr:nth-child(even) td {background: #fafafa;}</style>')
+PAIR_TITLES = {'channel_a': 'channel', 'channel_b': 'channel', 'distance_cm': 'apart on the head (cm)',
+               'median_ed_uV2': 'median distance (µV²)', 'share_pct': 'near-identical (% of the epochs)',
+               'share_third1_pct': '1st third (%)', 'share_third2_pct': '2nd third (%)',
+               'share_third3_pct': 'last third (%)'}
+HOST_TITLES = {'own_neighbours_uV2': 'distance to its own neighbours (µV²)',
+               'near_identical_to': 'near-identical to (% of the epochs)'}
+
+
+def table_html(df, titles=None, escape=True):
+    """A table of the report, its columns spaced and centred; `titles` = {column: title shown}."""
+    if not len(df):
+        return '<p>None.</p>'
+    return TABLE_STYLE + df.rename(columns=titles or {}).to_html(index=False, border=0, escape=escape, na_rep='',
+                                                                 classes='dtk')
+
+
+def pairs_legend_html():
+    """How to read the pair columns: a time and a resemblance, the thirds, the distance on the head."""
+    return ('<p style="font-size:90%; line-height:1.4">How to read them: <b>near-identical (% of the epochs)</b> is a '
+            '<i>time</i>: for how much of the recording (its 30-s epochs holding a signal) the two signals are nearly '
+            'the same, their distance under the cutoff. <b>Median distance</b> is a <i>resemblance</i>: the variance of '
+            'the difference of the two signals over the recording, in µV² (0 = the same signal; two healthy neighbours '
+            '3 cm apart are at about the baseline of the host table, tens of µV²). The two count: 0.3 µV² on 99 % of the '
+            'epochs is the same signal almost all the time, 2 µV² on 70 % is close, less exactly, and not always. '
+            '<b>1st, 2nd and last third</b>: the same share in each third of the recording, in time order: a share '
+            'rising from the first third is a link that appears during the recording (sweat, a pillow). <b>Apart on '
+            'the head</b>: the distance between the two electrodes, from their positions: a few cm are neighbours, more '
+            'than 10 cm cannot be a gel bridge on the scalp. <b>Partly</b>: near-identical on more than 20 % of the '
+            'epochs only, never a group.</p>')
 
 
 def settings_html(settings):
@@ -348,10 +416,13 @@ def advice_html():
     """What to do with the channels in tool 7 (the page decides nothing)."""
     return ('<p><b>What to do</b> (the choice is made in tool 7, whose channel editor keeps a channel unticked as '
             '<i>bad</i>: out of the average reference and of the flagging):</p><ul>'
-            '<li><b>carried</b>: it does not record its own site. Untick it; keep its host.</li>'
+            '<li><b>carried</b>: it does not record its own site. Untick it.</li>'
+            '<li><b>host</b>: it records its own site. Keep it. When a group has several hosts (neighbours joined, a gel '
+            'bridge), they repeat one signal: keep the one the reading names, untick the others (they would count '
+            'twice in the average reference).</li>'
             '<li><b>undecided, none matches its own neighbours</b>: probably a mix of the sites. Untick every member.</li>'
-            '<li><b>undecided, each matches its own neighbours</b>: close electrodes that repeat one signal. Keep one, '
-            'untick the others (they would count twice in the average reference).</li>'
+            '<li><b>undecided, each matches its own neighbours</b>: close electrodes that repeat one signal. Keep the one '
+            'the reading names, untick the others.</li>'
             '<li><b>unknown</b> (no positions, a PSG): look at the two traces; a channel exported twice, or two '
             'electrodes joined (the mastoids by a wet pillow, for instance).</li>'
             '<li>A group that appears during the night (see its thirds): a channel decision holds for the whole '
@@ -410,20 +481,26 @@ def groups_html(applied):
         share = f'{mine["share_pct"].min():.0f}-{mine["share_pct"].max():.0f} %' if len(mine) else ''
         distance = f'{mine["distance_cm"].min():.0f}-{mine["distance_cm"].max():.0f} cm' if len(mine) else ''
         rows.append(f'<tr><td>{k}</td><td>{members}</td><td>{share}</td><td>{distance}</td>'
-                    f'<td>{html.escape(applied["readings"][k])}</td></tr>')
-    return ('<table border="0" style="font-size:90%"><tr><th>group</th><th>channels (role)</th><th>share of the epochs'
-            '</th><th>apart</th><th>reading</th></tr>' + ''.join(rows) + '</table>')
+                    f'<td style="text-align:left">{html.escape(applied["readings"][k])}</td></tr>')
+    return (TABLE_STYLE + '<table class="dtk"><tr><th>group</th><th>channels (role)</th><th>near-identical (% of the '
+            'epochs)</th><th>apart on the head</th><th>reading</th></tr>' + ''.join(rows) + '</table>')
 
 
-def neighbourhood_html(applied):
+def neighbourhood_html(applied, n_neighbours):
     """The value behind each role: the distance of its group to each member's own neighbours, against the baseline."""
     df = applied['channels']
     df = df[df['group'] != ''][['channel', 'group', 'role', 'own_neighbours_uV2', 'near_identical_to']]
     baseline = applied['baseline']
-    note = (f'<p>Baseline (a healthy electrode against its own nearest): <b>{baseline:.0f} µV²</b>. A member whose '
-            'value is close to it, and the lowest of its group, records its own site.</p>'
-            if np.isfinite(baseline) else '<p>No baseline: no electrode positions, or too few healthy electrodes.</p>')
-    return note + table_html(df)
+    if not np.isfinite(baseline):
+        return ('<p>No host can be named: no electrode positions, or too few healthy electrodes to compare with.</p>'
+                + table_html(df, HOST_TITLES))
+    note = ('<p style="font-size:90%; line-height:1.4">For each member, <b>the distance to its own neighbours</b>: the '
+            f'median electrical distance between the group\'s signal and that member\'s {n_neighbours} nearest healthy '
+            'electrodes. The <b>baseline</b> is the same for a healthy electrode and its own nearest: '
+            f'<b>{baseline:.0f} µV²</b> in this recording. The member with the lowest value, close to the baseline or '
+            'under it, records its own site; a value far above it means the signal comes from another site. The '
+            'percentages after the partners are a time: the share of the epochs where the two are near-identical.</p>')
+    return note + table_html(df, HOST_TITLES)
 
 
 def summary_html(file_id, result, applied, settings):
@@ -465,11 +542,12 @@ def report_items(file_id, result, applied, settings, stages=None, custom_stages=
         if len(applied['groups']) > TIMELINE_GROUPS_SHOWN:
             items.append(('html', 'Over the recording (the other groups)',
                           f'<p>{len(applied["groups"]) - TIMELINE_GROUPS_SHOWN} more group(s), in the tables.</p>'))
-        items.append(('html', 'The host of each group', neighbourhood_html(applied)))
+        items.append(('html', 'The host of each group', neighbourhood_html(applied, int(settings['neighbours']))))
     items.append(('fig', 'Distance between every pair', plot_distance_matrix(result['names'], applied['median'],
                                                                               alerted)))
     if len(applied['pairs']):
-        items.append(('html', 'Pairs (near-identical and partly)', table_html(applied['pairs'])))
+        items.append(('html', 'Pairs (near-identical and partly)',
+                      pairs_legend_html() + table_html(applied['pairs'], PAIR_TITLES)))
     items += [('html', 'Method', method_html()), ('html', 'References', references_html())]
     return items
 
@@ -598,13 +676,14 @@ def summary_items(per_recording, recurrence, pair_recurrence, report_links):
     items.append(('fig', 'Channels that recur', plot_recurrence(recurrence) if len(recurrence) else None))
     repeated = pair_recurrence[pair_recurrence['n_near_identical'] + pair_recurrence['n_partly'] > 1] \
         if len(pair_recurrence) else pair_recurrence
-    items.append(('html', 'Pairs found in more than one recording', table_html(repeated)))
+    items.append(('html', 'Pairs found in more than one recording', table_html(
+        repeated, {'n_near_identical': 'recordings near-identical', 'n_partly': 'recordings partly'})))
     table = per_recording.copy()
     if n:
+        table = table.astype(str).map(html.escape)       # the link column below is the only HTML of the table
         table.insert(0, 'report', [f'<a href="{report_links[f]}">report</a>' if f in report_links else ''
-                                   for f in table['file_id']])
-    items.append(('html', 'Recordings', table.to_html(index=False, border=0, escape=False, na_rep='') if n else
-                  '<p>None.</p>'))
+                                   for f in per_recording['file_id']])
+    items.append(('html', 'Recordings', table_html(table, escape=False)))
     items += [('html', 'What to do', advice_html()), ('html', 'Method', method_html()),
               ('html', 'References', references_html())]
     return items

@@ -130,9 +130,13 @@ def test_the_host_is_the_member_whose_own_neighbours_match_the_group():
     assert roles['F8'][0] == 'host' and roles['PO8'][0] == 'carried'
     assert roles['F8'][1] < CC.HOST_BASELINE * baseline < roles['PO8'][1]
     # F8 and FC6 bridged neighbours (FC6 gets F8's distances), PO8 carried: both neighbours record their own site
-    roles, _ = CC.host_roles([['F8', 'FC6', 'PO8']], CAP, positions, cap_distances({'PO8': 'F8', 'FC6': 'F8'}),
-                             set(CAP) - {'F8', 'FC6', 'PO8'})
+    roles, baseline = CC.host_roles([['F8', 'FC6', 'PO8']], CAP, positions, cap_distances({'PO8': 'F8', 'FC6': 'F8'}),
+                                    set(CAP) - {'F8', 'FC6', 'PO8'})
     assert [roles[ch][0] for ch in ('F8', 'FC6', 'PO8')] == ['host', 'host', 'carried']
+    # the page's reading: the two hosts repeat one signal, keep the one that matches it best
+    assert ICL.group_reading(['F8', 'FC6', 'PO8'], roles, baseline) == (
+        'F8, FC6 record their region (neighbours joined, a gel bridge?) but repeat one signal: keep one (F8 matches it '
+        'best); PO8 carries the signal of F8, FC6: not its own site')
     # F3 and F4 both carry the mean of the two sites: each member matches its own neighbours as well, undecided
     mixed = cap_distances()
     i, j = CAP.index('F3'), CAP.index('F4')
