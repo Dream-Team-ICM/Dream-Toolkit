@@ -237,7 +237,7 @@ def plot_distance_matrix(names, median, alerted):
     """The median distance of every pair (log colour scale), the near-identical pairs framed in red."""
     n = len(names)
     matrix = CC.square(median, n)
-    side = min(max(4.0, 0.16 * n + 2.0), 12.0)
+    side = min(max(4.0, 0.10 * n + 1.5), 12.0)     # about 10 px per channel: a 62-channel cap fits on a screen
     fig, ax = plt.subplots(figsize=(side + 1.4, side))
     with np.errstate(divide='ignore', invalid='ignore'):
         shown = np.log10(np.where(matrix > 0, matrix, np.nan))
@@ -251,7 +251,7 @@ def plot_distance_matrix(names, median, alerted):
         i, j = upper[0][p], upper[1][p]
         for r, c in ((i, j), (j, i)):
             ax.add_patch(plt.Rectangle((c - 0.5, r - 0.5), 1, 1, fill=False, edgecolor='red', lw=1.2))
-    size = 7 if n <= 32 else 5
+    size = 7 if n <= 32 else 6 if n <= 64 else 5
     ax.set_xticks(range(n))
     ax.set_xticklabels(names, rotation=90, fontsize=size)
     ax.set_yticks(range(n))

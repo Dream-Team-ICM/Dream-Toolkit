@@ -3004,7 +3004,8 @@ summary warns when the recordings were not all read with the same.
   each panel, for comparison, the closest healthy neighbours: each healthy electrode with its nearest healthy one,
   `reference_pairs`, every healthy pair without positions, their median and 10-90 % band per epoch; 2026-11-25, user
   request), the host's numbers with how to read them, the matrix of every pair (fixed colour scale 0.3-1000 µV²,
-  near-identical framed in red), the pairs with how to read them (`pairs_legend_html`: the share of the epochs is a
+  near-identical framed in red; about 10 px per channel, 910 × 770 px for 62 channels, so that it fits on a screen:
+  2026-11-30, user request), the pairs with how to read them (`pairs_legend_html`: the share of the epochs is a
   **time**, the median distance a **resemblance**, the thirds in time order, the distance on the head), the method. The
   tables are spaced and centred (`TABLE_STYLE`), their titles in words (`PAIR_TITLES`, `HOST_TITLES`); the TSV files keep
   their column names.
