@@ -216,6 +216,7 @@ def _load_channels(raw, keep, online):
     """`raw` reduced to the channels `keep` and loaded, the online reference `online` recreated when `keep` names it."""
     raw.pick([ch for ch in keep if ch != online])
     raw.load_data()
+    RL.check_finite(raw)   # samples that are not numbers (NaN, infinite): a damaged file, raises
     if online is not None and online in keep:
         RL.recreate_online_reference(raw, online)
     return raw
@@ -312,6 +313,7 @@ def load_eog(edf_path, cfg_entry, sfreq, n_times, mode, reference=REFERENCE_CONT
         return None, [], notes + [f'declared EOG {list(sides.values())} not found in the recording: scored on EEG only'], ''
     eog.pick(list(found.values()) + [o for o in ref_orig if o in eog.ch_names and o not in found.values()])
     eog.load_data()
+    RL.check_finite(eog)
     if not np.isclose(eog.info['sfreq'], sfreq):
         eog.resample(sfreq, npad='auto', verbose=False)
     data = eog.get_data()
@@ -951,6 +953,7 @@ def read_signals(edf_path, cfg_entry, electrodes, reference, extra, eog_keys=Non
         return orig if orig in names else (f'{orig}-0' if f'{orig}-0' in names else None)
 
     raw.load_data()
+    RL.check_finite(raw)
     sfreq = raw.info['sfreq']
     data = {}
     for h in eeg_needed:

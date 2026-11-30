@@ -382,6 +382,19 @@ holds still for 50 ms: a quiet channel at a high sampling rate is not flat, a 6-
 the flat values on purpose, `test_pipeline.py` compared tool 6 with the former reference run on everything else (only the flat
 values and that one reason moved, the channels tool 7 unticks stayed the same), until that run was taken again on 2026-11-19.
 
+**A damaged recording** (since 2026-11-30): a copy whose samples are not numbers (NaN) from some point on, as found on a real
+BrainVision study whose file had lost its end:
+
+- **The reader** (`test_brainvision_lib.py`, quick) names the channels hit, the share of their samples and the time of the first
+  one, whether the recording is read in memory or from the disk; a single bad sample in an hour is still found; a recording of
+  numbers passes, and the check never loads a recording that was only opened;
+- **Every read of the signal refuses it** (`test_brainvision_chain.py` and `test_autoscoring_formats.py`, quick): tools 7 and 0
+  (EEG and context channels), tool 5's Light and SpO2 channels, the reads of the three scoring models, the channel checks and
+  page 6bis (which say the first damaged epoch they meet). A healthy recording reads as before;
+- **One participant's failure stops nothing** (standard): tool 6 and tool 7 put the damaged participant in their failed table with
+  that message and process the next one; in tool 6, an error forced in the analysis of one participant also costs that
+  participant only (the run used to stop there).
+
 These tests do not replace a look at real data: at each phase the tools were also run on real recordings, which never enter the
 repository.
 

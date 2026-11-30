@@ -354,6 +354,7 @@ def read_eeg_raw(edf_path, remap):
     if not_eeg:
         raw.set_channel_types(not_eeg, on_unit_change='ignore', verbose=False)
     raw.load_data()
+    recording_lib.check_finite(raw)   # samples that are not numbers (NaN, infinite): a damaged file, raises
     return raw
 
 
@@ -719,6 +720,7 @@ def read_context_raw(edf_path, ctx_map, eeg_sfreq, cfg_entry=None):
         return None
     ctx_raw = ctx_probe.pick(present + [o for o in ref_orig if o in ctx_probe.ch_names and o not in present])
     ctx_raw.load_data()
+    recording_lib.check_finite(ctx_raw)   # samples that are not numbers (NaN, infinite): a damaged file, raises
     for orig, value in context_divisors(cfg_entry).items():
         if orig in present:
             ctx_raw.apply_function(lambda x, value=value: x / value, picks=[orig], channel_wise=True)

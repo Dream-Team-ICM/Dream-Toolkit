@@ -407,7 +407,9 @@ test must point it at a copied `preproc_epo`.
   checks *not applicable*, Section 1.3, a recording whose `.eeg` is gone goes to the failed list and the others are read, a pause.
   Tool 2: the whole page with its default choices (scan, online reference, context menus, *Preview & Save*, Section 7) and a
   recording it cannot read. Tool 3: hypnograms beside `.vhdr`. Tool 6: the same two nights in EDF and in BrainVision give the same
-  metrics and flags; the high-pass of a DC-coupled recording. They write their recordings themselves, **never `synthetic.py`**:
+  metrics and flags; the high-pass of a DC-coupled recording; a damaged recording (samples that are not numbers,
+  `brainvision_files.damage_from`) and an error forced in one participant's analysis each fail that participant only (*Recording
+  formats → Samples that are not numbers*). They write their recordings themselves, **never `synthetic.py`**:
   it belongs to `BASE_DEPS`, and changing it would rerun the chain. `test_autoscoring_formats.py` (quick + 2 standard, markers
   `tool3bis`, `tool0`): the reading of `autoscoring_lib` (TP9 / TP10, the online reference recreated only when needed, the EOG
   reference, each signal against what was written), `channel_check_lib`'s checks, tool 3bis on BrainVision (GSSC + YASA), the
@@ -1336,6 +1338,13 @@ instead of restating them. Only tool-specific deltas are kept inline.
     the warnings say over how many epochs they count (`noisy on 100% of the 17 epochs holding a signal, of 20 spread over the
     recording`); otherwise every text is unchanged. No epoch holding a signal = no comparison, and the *flat* line speaks, as
     with fewer than 3 EEG. Tool 6 follows (§6 *Epochs without signal*).
+  - **Samples that are not numbers (2026-11-30)**: the checks read only their epochs (lazily), so instead of
+    `recording_lib.check_finite` (a pass over the whole recording) each epoch they read goes through
+    `_raise_if_not_numbers`: a NaN or infinite sample raises `ValueError('samples that are not numbers (NaN or infinite) in
+    the epoch starting at h:mm:ss: the file is probably damaged, copy it again from its source')`, for the first such epoch
+    met. `epoch_std_uV` (the EEG / EOG checks, tool 6's comparison), `context_amplitude` (ECG / EMG) and
+    `epoch_distances_uV2` (page 6bis, every epoch) do it. Their callers already treat a raise as *check not done* (tools 3bis,
+    7, 0: a warning) or as the failure of the recording (page 6bis). *Recording formats → Samples that are not numbers*.
   - **Near-identical channels (2026-11-24, `tools/plan_identical_channels.md`, page 6bis, §6bis)**: two EEG electrodes that
     record the same signal, by their **electrical distance** (the variance of their difference, µV², Tenke & Kayser 2001; the
     reference cancels in a difference). `eeg_channel_names` (EEG by `detect_channel_types`, never EOG, EMG, ECG: a leg or chin
@@ -2497,7 +2506,11 @@ depth value is counted regardless of the threshold and reported. **T90** (`cb_t9
 channel (auto-detected `spo2|sao2`, editable) is read for the in-bed window. Samples ≤ 0 or below the
 `Artefact floor (%)` (default 50) are discarded (`spo2_artifact_pct`, warning above 10 %). `t90_min` =
 time < `SpO2 threshold (%)` (default 90), `t90_pct_tst = 100·t90/TST`, plus `spo2_mean_pct` and
-`spo2_nadir_pct`. A channel stored as a fraction (max ≤ 1) is rescaled to % with a warning. **T88**
+`spo2_nadir_pct`. A channel stored as a fraction (max ≤ 1) is rescaled to % with a warning. A channel holding
+samples that are not numbers (NaN, infinite: a damaged file, *Recording formats → Samples that are not numbers*) is
+not used: T90 is not computed, with a `spo2_channel` warning that says where (until 2026-11-30 those samples were
+dropped and T90 computed on the rest; the Light channel of the lights sources is refused the same way, and the next
+source is tried). **T88**
 (`t88_sleep_min`, same read, no extra cost): time with SpO2 **≤ 88 %** (fixed ICSD-3-TR adult threshold,
 independent of the T90 widget) on the valid samples of the **sleep epochs only** (each sample mapped to its
 epoch through `cls['sleep_mask']`, NaN without sleep): ICSD-3-TR sleep-related hypoxemia (G47.36),
@@ -2890,9 +2903,11 @@ Key metrics shown in plots: `std_uV`, `flat_pct`, `bounds_pct`, `hist_extreme_pc
 - `<study_folder>/reports_quality_overview/quality_summary.tsv`, all numeric metrics for all channels, cumulative across runs (always at root). Columns: `file_id`, `channel`, `mean_uV`, `std_uV`, `kurtosis`, `skewness`, `p99_abs_uV`, `p999_abs_uV`, `flat_pct`, `bounds_pct`, `hist_extreme_pct`, `n_peaks`, `signal_preparation` (see *Recommended first run and recorded preparation*), `suspect_reason`, `exclude` (last two columns). Despite its name, `exclude` is a **flag, not a decision**: tool 7's Section 3 starts these channels unticked and shows their `suspect_reason`, and the user decides there (the intro and Section 3 of tool 6 say so; Section 3 also says in grey that the default thresholds are to be adapted to the dataset's quality). Then `participant_excluded` / `participant_exclude_reason` (exclusion registry, re-read at every rebuild; not to be confused with the per-channel `exclude`). `quality_summary_by_stage.tsv` gains the same two columns. **Regenerated each run from all `*_quality_metrics.tsv` on disk** (`rglob`, sorted by `file_id, channel`) (not an in-memory merge) so a file processed earlier and skipped now is never dropped (interruption-safe).
 - `<study_folder>/reports_quality_overview/dataset_overview.html`: dataset-level statistics and plots (always at root, regenerated each run)
 - `<study_folder>/reports_quality_overview/quality_summary_by_stage.tsv`, key metrics split by sleep stage, one row per `file_id × channel × stage`. Columns: `file_id`, `channel`, `stage`, `mean_uV`, `std_uV`, `flat_pct`, `bounds_pct`, `hist_extreme_pct`, `p99_abs_uV`, `p999_abs_uV`. Populated only for participants with a valid hypnogram. **Regenerated from all `*_quality_by_stage.tsv` on disk** (same rule as `quality_summary.tsv`, sorted by `file_id, channel, stage`).
-- `<study_folder>/reports_quality_overview/failed_files.tsv`: files that could not be read (at root)
+- `<study_folder>/reports_quality_overview/failed_files.tsv`: the participants that failed (at root), `file_id` + `reason`: not in the channel configuration, `<format> loading: …` (the recording could not be read, or holds samples that are not numbers: *Recording formats → Samples that are not numbers*), `analysis: …` (any other error of that participant).
 
-**End-of-run summary** (printed in the notebook output): participants processed, participants with ≥1 flagged channel, total flagged channels, files failed to load, path to `dataset_overview.html`.
+**One participant's failure never stops the run** (since 2026-11-30, as tool 7): the whole body of the per-participant loop sits in a catch-all (`except Exception`), which prints `❌ <id>: analysis failed: …`, writes the participant to `failed_files.tsv` and goes on with the next one. Before, an error out of the analysis (numpy's *autodetected range of [nan, nan] is not finite* on a damaged BrainVision copy) left the loop and stopped the run.
+
+**End-of-run summary** (printed in the notebook output): participants processed, participants with ≥1 flagged channel, total flagged channels, participants failed (`see failed_files.tsv`), path to `dataset_overview.html`.
 
 ### 6bis. Near-identical channels (`6bis_identical_channels_voila.ipynb`, `identical_channels_lib.py`)
 
@@ -3327,7 +3342,7 @@ chosen only (a run `_v2` raised a false alert), without those about to be made a
 **Global output** (always at the `<output_folder>/reports_preproc/` **root**, not in a subfolder):
 - `global_epoch_rejection.tsv`, concatenation of all `{file_id}_epoch_rejection.tsv` across participants (+ `participant_excluded` / `participant_exclude_reason` from the registry: every row kept, flagged), **regenerated by recursively globbing them from disk each run** (`rglob`, so the per-file tables in the `<edf_subtree>/` subfolders are all found, excluding the global file itself, which shares the `_epoch_rejection.tsv` suffix), not an in-memory merge, so an interrupted-then-skipped participant is never dropped (see *Skip + cumulative-merge*)
 - `global_rejection_by_stage.tsv`: concatenation of all `{file_id}_rejection_summary.tsv` across participants (also `rglob`-ed from disk each run), **pooled over the non-excluded participants only** (a database-level statistic, *Cross-cutting → Rejected-data policy*), with the additive `n_participants_excluded` column; the per-file summaries of the excluded participants stay on disk, so an exclusion can be revisited at the next run. Counts are **pair-based** (inherited from the per-file summaries: `build_global_summary_table` sums `n_total`/`n_rejected` and recomputes the pooled `pct`). Each method also gets an additive **`n_part_{m}`** column = the number of participants that actually ran method `m`. It is a **canary, not a correction**: `pct_rej_{m}` keeps the pooled denominator `n_total` (summed over **all** participants), so when a method was run on only part of the database `pct_rej_{m}` is **diluted** and `n_part_{m} < n_participants` makes that visible. On a uniformly-processed database `n_part_{m} == n_participants` (constant column, no interpretation change). The mixed-method start-of-run warning above is meant to keep it that way.
-- `preprocessing_failed.tsv`: participants that could not be processed (EDF not found, config missing, hypno mismatch, etc.)
+- `preprocessing_failed.tsv`: participants that could not be processed (EDF not found, config missing, hypno mismatch, samples that are not numbers in the loaded data (`EDF data loading: samples that are not numbers …`, whatever the format: *Recording formats → Samples that are not numbers*), etc.)
 
 ### 8. Manually reject flagged epochs: Phase 2b (`8_reject_manually_voila.ipynb`, `8_reject_manually_curry_voila.ipynb`, `8_reject_manually_batch.py`, `qc_rejected_epochs_lib.py`)
 
@@ -3853,6 +3868,41 @@ reference stated → recreated, left out when it would stay flat.
 | Online reference | none stated | the `[Comment]`: recreated (MNE's method) | none stated |
 | Signal | `read_raw_edf(include=)` + the `-0`/`-1` suffix helpers | `read_raw_brainvision`, markers removed | `read_raw_curry`, the `.ceo` markers removed, `include` in the order of the file |
 | Positions | none | `[Coordinates]` | `SENSORS` of the `.dpo` (EEG group), kept into the `.fif` (tool 8's topomaps) |
+
+**Samples that are not numbers** (2026-11-30, `tools/plan_nonfinite_samples.md`, deleted at the end, in the git history).
+An amplifier records no NaN nor infinite value, and BrainVision Recorder writes none. A float format (BrainVision
+`IEEE_FLOAT_32`, Curry) holds them when the file is damaged or another program wrote them, an EDF when its header is broken
+(digital min = max: the scaling divides by zero). Found on a BrainVision study (2026-11-30): the copy of one nap was clean
+for 26 min, then every channel NaN for 22 s, then no EEG (mostly exact zeros, values under 1e-6 µV or above 10 mV, NaN on
+every channel), the break at a 4-KiB boundary of the file in the middle of a sample: a damaged copy, to copy again from its
+source (size and SHA-256 compared). Left alone, such samples pass silently: a filter spreads a NaN over the channel, `NaN >
+threshold` is False so no flag of tool 7 catches the epoch, the models of 3bis score what they get, tool 5 reads a NaN Light
+as OFF; only tool 6 stopped, with numpy's *autodetected range of [nan, nan] is not finite*.
+- `recording_lib.nonfinite_text(raw)`: None when every sample is a number, else one sentence: *samples that are not numbers
+  (NaN or infinite) on 8/9 channel(s) (Fp1, C3, C4, O1, O2, …), 50.0 % of their samples, the first at 0:20:00 from the start:
+  the file is probably damaged, copy it again from its source* (the first five channels named, `under 0.1 %` for a few
+  samples). `check_finite(raw)` raises `ValueError` with it. The Raw is read by blocks of `FINITE_CHECK_BLOCK_S` (60 s) of
+  every channel: in memory when loaded (3.6 s for 64 channels × 2.7 h on this PC), one more pass over the file otherwise.
+  Every format (the rule comes from the data): on finite data nothing else changes, every output stays byte-identical.
+- Called **right after a tool has loaded its data**, so its existing fatal handling applies:
+
+  | Tool | Where | Samples that are not numbers |
+  |---|---|---|
+  | 6 | in the loading `try`, after `RL.read_raw(…, preload=True)` | participant failed (`<format> loading: …` in `failed_files.tsv`), the run goes on |
+  | 7 | after `raw.load_data()` | participant failed (`EDF data loading: …` in `preprocessing_failed.tsv`), the run goes on |
+  | 7, 0 | `edf_io_lib.read_context_raw` | no context companion, ⚠ (optional: tool 7's block `[H]`; tool 0 shows the night without them) |
+  | 0 | `edf_io_lib.read_eeg_raw` (tool 2's montage), or after `raw.load_data()` (the channels ticked by hand) | the load stops with the message |
+  | 3bis, 0 | `autoscoring_lib`: `_load_channels` (GSSC's EEG), `load_eog`, `read_signals` (YASA, SleepFM) | that model fails for the participant (`failed_autoscoring.tsv`), the others go on |
+  | 5, 0 | `macrostructure_lib.detect_lights_from_channel`, `load_spo2_signal` | Light: the next lights source is tried; SpO2: T90 not computed, warning (§5) |
+  | 2 | the re-reference test (data preloaded) | ⚠ line naming the participant (tool 2 configures, it fails nobody) |
+
+  The channel checks and page 6bis read epoch by epoch: each epoch read is checked instead (*Cross-cutting → Channel
+  checks*), page 6bis failing the recording. Not checked: tools 1, 1bis, 3, 4 (headers, hypnograms, events), tools 8, 8bis
+  and 9 (they read tool 7's `.fif`, refused upstream), the read of the channel names alone (SleepFM's respiratory aliases).
+- Tests: `test_brainvision_lib.py` (the function, lazy and loaded), `test_brainvision_chain.py` (every library read on a
+  damaged nap; tool 7 fails it and preprocesses the next one), `test_autoscoring_formats.py` (the models' reads, the channel
+  checks), `test_brainvision_tools.py` (tool 6 fails it and goes on; the catch-all of tool 6's loop), all on recordings
+  written by hand and damaged by `brainvision_files.damage_from`.
 
 **Curry 9 in detail** (`tools/curry_lib.py`, formerly `tools_curry/curry_header.py` + `curry_io.py`). A recording is a
 set of sibling files sharing one stem: `{stem}.cdt` (float32, one sample of every channel after the other, multi-GB),

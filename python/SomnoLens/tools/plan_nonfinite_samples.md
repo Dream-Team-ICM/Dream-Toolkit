@@ -1,6 +1,8 @@
 # Plan: samples that are not numbers (NaN, infinite) in a recording
 
-Status: **draft (2026-11-30)**, waiting for the user's confirmation. Decided with the user: tool 6 fails the participant
+Status: **confirmed (2026-11-30)**, implemented (steps 1 to 5), standard test level passed (553). Two changes from the table of §4 while
+implementing: the channel checks and page 6bis check each epoch they read (no extra pass over the file), and tool 0's
+context channels became optional like tool 7's (the night shown without them, ⚠). Decided with the user: tool 6 fails the participant
 with a clear message (no partial analysis), and the same check runs in every tool that reads the signal.
 
 ## 1. The need
@@ -60,10 +62,10 @@ tool has loaded its data** wherever it does.
 | 0 | notebook, after `raw.load_data()` (step loading the montage) | the step stops with the message (one participant) |
 | 0 | `edf_io_lib.read_eeg_raw`, after its load | its caller's fatal path |
 | 3bis | `autoscoring_lib`: where each model's channels are loaded (EEG montage, EOG, Score_EDF's read) | that model fails for that participant (`failed_autoscoring.tsv`), the others go on |
-| 3bis | `channel_check_lib._read` (channel checks) | that check step fails, ⚠ (the checks warn, they never decide) |
+| 3bis, 7 | `channel_check_lib`: each epoch it reads (`epoch_std_uV`, `context_amplitude`), not `_read` (a whole pass for 60 sampled epochs) | that check step fails, ⚠ (the checks warn, they never decide) |
 | 5 | `macrostructure_lib.detect_lights_from_channel` | falls back to the next lights source, with a check row naming the damage (already in a `try`) |
 | 5 | `macrostructure_lib.load_spo2_signal` | T90 not computed, warning naming the damage (already in a `try`). Its current tolerance (`finite = x[np.isfinite(x)]`) goes: a NaN means a damaged file, whose other values are not trustworthy either |
-| 6bis | `identical_channels_lib`, after the read | recording failed, the run goes on |
+| 6bis | `channel_check_lib.epoch_distances_uV2`, each epoch it reads (it reads them all: no extra pass) | recording failed, the run goes on |
 | 2 | notebook, the re-reference test (data preloaded) | ⚠ line naming the participant (tool 2 configures, it fails nobody) |
 
 Not checked: `autoscoring_lib`'s read of the channel names only (SleepFM respiratory aliases), tools 1, 1bis, 3 and 4

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 import autoscoring_lib as A          # noqa: E402
 import channel_check_lib as CC       # noqa: E402
 import minidb                        # noqa: E402
-from brainvision_files import recorder_comment, write_brainvision    # noqa: E402
+from brainvision_files import damage_from, recorder_comment, write_brainvision    # noqa: E402
 from nbdriver import NotebookSession                                 # noqa: E402
 
 T3BIS = 'tools/3bis_autoscoring_voila.ipynb'
@@ -132,6 +132,25 @@ def test_an_eog_on_an_eeg_input_gets_the_reference_of_the_eeg(tmp_path):
     assert description == 'EOG-R = IO - TP9 (IO recorded against the online reference Cz)'
     np.testing.assert_allclose(extra['eog'] * 1e6, row(uv, 'IO') - row(uv, 'TP9'), rtol=1e-5, atol=1e-6)
     np.testing.assert_allclose(extra['emg'] * 1e6, row(uv, 'EMG'), rtol=1e-5, atol=1e-6)     # the EMG untouched
+
+
+@pytest.mark.quick
+@pytest.mark.tool3bis
+@pytest.mark.tool0
+def test_every_read_of_the_models_refuses_samples_that_are_not_numbers(tmp_path):
+    """A copy whose samples are not numbers from 0:05:00 on: each model fails for this participant (its read raises), the
+    channel checks say they could not be done."""
+    path, uv = recording(tmp_path)
+    damage_from(path, 300, SFREQ, len(NAMES))
+    for read in (lambda: A.load_eeg_contralateral(path, entry(), ['C3']),
+                 lambda: A.load_eeg(path, entry(['TP9', 'TP10']), ['C3']),
+                 lambda: A.load_eog(path, entry(), SFREQ, uv.shape[1], 'Right only', A.REFERENCE_CONTRALATERAL),
+                 lambda: A.read_signals(path, entry(), ['C4'], A.REFERENCE_CONTRALATERAL, {'emg': 'EMG'})):
+        with pytest.raises(ValueError, match='samples that are not numbers .* the first at 0:05:00 from the start'):
+            read()
+    warnings = A.channel_checks(path, entry(), {'C3': ['TP10']}, {})
+    assert len(warnings) == 1 and warnings[0].startswith('channel check not done (samples that are not numbers')
+    assert 'in the epoch starting at 0:05:00' in warnings[0]
 
 
 @pytest.mark.quick

@@ -68,6 +68,17 @@ def sampled_epochs(n_times, sfreq, n=N_EPOCHS):
     return np.unique(np.linspace(0, n_epochs - 1, min(n, n_epochs)).astype(int))
 
 
+def _raise_if_not_numbers(data, epoch):
+    """Raise ValueError when `data`, read from the 30-s epoch `epoch` of the recording, holds samples that are not numbers
+    (NaN, infinite): a damaged file. recording_lib.check_finite says it of a whole recording; the checks here read only
+    their epochs, so they name the first epoch they meet."""
+    if not np.isfinite(data).all():
+        seconds = int(epoch) * EPOCH_S
+        raise ValueError(f'samples that are not numbers (NaN or infinite) in the epoch starting at '
+                         f'{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}: the file is probably damaged, '
+                         'copy it again from its source')
+
+
 def epoch_std_uV(raw, picks, epochs):
     """(n epochs, n channels) standard deviation in uV of the channels `picks` of `raw` (lazy or loaded), each 30-s epoch
     filtered 0.3-35 Hz on its own."""
@@ -77,6 +88,7 @@ def epoch_std_uV(raw, picks, epochs):
     stds = np.zeros((len(epochs), len(picks)))
     for k, epoch in enumerate(epochs):
         data = raw.get_data(picks=picks, start=int(epoch) * n, stop=int(epoch) * n + n) * 1e6
+        _raise_if_not_numbers(data, epoch)
         stds[k] = signal.sosfiltfilt(sos, data, axis=1).std(axis=1)
     return stds
 
@@ -258,6 +270,8 @@ def context_amplitude(path, orig, role, divide_by=1.0):
         return None
     sigs = [raw.get_data(picks=[found[orig]], start=int(e) * n, stop=int(e) * n + n)[0] * 1e6 / divide_by
             for e in epochs]
+    for e, s in zip(epochs, sigs):
+        _raise_if_not_numbers(s, e)
     if role == 'ecg':
         values = np.array([ecg_amplitude_uV(s, sfreq) for s in sigs], dtype=float)
         if np.isnan(values[:, 1]).all():
@@ -375,6 +389,7 @@ def epoch_distances_uV2(raw, picks, epochs, progress=None):
     last = time.monotonic()
     for k, epoch in enumerate(epochs):
         data = raw.get_data(picks=picks, start=int(epoch) * n, stop=int(epoch) * n + n) * 1e6
+        _raise_if_not_numbers(data, epoch)
         stds[k] = signal.sosfiltfilt(sos_std, data, axis=1).std(axis=1)
         if len(picks) > 1:
             filtered = signal.sosfiltfilt(sos, data, axis=1)

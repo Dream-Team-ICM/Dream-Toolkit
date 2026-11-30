@@ -433,6 +433,40 @@ def test_any_other_file_is_refused(tmp_path):
 
 
 # ---------------------------------------------------------------------------------------------------------
+# Samples that are not numbers (a damaged file)
+# ---------------------------------------------------------------------------------------------------------
+def test_a_recording_of_numbers_passes_the_check(tmp_path):
+    path, _ = full_recording(tmp_path)
+    raw = REC.read_raw(path, add_online_reference=False)
+    assert REC.nonfinite_text(raw) is None
+    REC.check_finite(raw)
+    assert not raw.preload          # a lazy Raw is read by blocks, never loaded by the check
+
+
+@pytest.mark.parametrize('preload', [False, True])
+def test_samples_that_are_not_numbers_are_named_counted_and_timed(tmp_path, preload):
+    stored = stored_values(3, n_times=SFREQ * 200)
+    stored[1, SFREQ * 125:] = np.nan    # C3 from 0:02:05 to the end, over two blocks of 60 s
+    stored[2, SFREQ * 190] = np.inf     # one infinite value counts too
+    path = write_brainvision(tmp_path, 'rec', stored, ['Fp1', 'C3', 'C4'], sfreq=SFREQ)
+    raw = REC.read_raw(path, preload=preload)
+    text = REC.nonfinite_text(raw)
+    assert text.startswith('samples that are not numbers (NaN or infinite) on 2/3 channel(s) (C3, C4), ')
+    assert '18.8 % of their samples' in text      # (75 s x 500 + 1) / (2 channels x 200 s x 500)
+    assert 'the first at 0:02:05 from the start' in text and 'copy it again from its source' in text
+    with pytest.raises(ValueError, match='not numbers'):
+        REC.check_finite(raw)
+
+
+def test_a_single_sample_that_is_not_a_number_is_still_found(tmp_path):
+    stored = stored_values(2, n_times=SFREQ * 3700)
+    stored[0, SFREQ * 3661] = np.nan
+    path = write_brainvision(tmp_path, 'rec', stored, ['C3', 'C4'], sfreq=SFREQ)
+    text = REC.nonfinite_text(REC.read_raw(path))
+    assert 'on 1/2 channel(s) (C3), under 0.1 % of their samples, the first at 1:01:01 from the start' in text
+
+
+# ---------------------------------------------------------------------------------------------------------
 # Finding the recordings
 # ---------------------------------------------------------------------------------------------------------
 def touch(folder, *names):

@@ -69,7 +69,8 @@ def analyse_recording(path, cfg_entry=None, progress=None):
     """The distance matrix of one recording: {'names', 'originals', 'distances' (n epochs, n pairs), 'stds' (n epochs,
     n channels), 'positions' (n channels, 3, NaN without one), 'sfreq', 'n_epochs', 'left_out'}. Every 30-s epoch of the
     recording (channel_check_lib.epoch_distances_uV2, progress(done, total)). Raises when there is nothing to compare
-    (fewer than two EEG channels, shorter than one epoch): fatal for this recording."""
+    (fewer than two EEG channels, shorter than one epoch) or when an epoch holds samples that are not numbers (a damaged
+    file): fatal for this recording."""
     originals, names, left_out = recording_channels(path, cfg_entry)
     if len(originals) < 2:
         raise ValueError(f'{len(originals)} EEG channel(s) found: nothing to compare')

@@ -56,7 +56,9 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   `brainvision_lib`) and Curry 9 (`.cdt` + `.cdt.dpo`, `curry_lib`). Every tool reads a recording through it
   (`read_header`, `read_raw`, `read_start_datetime`, `read_acquisition`), and `study_files_lib.list_recordings` finds
   them. A rule is deduced from the data, never from the format (no declared range → no `bounds_pct`, ±500 µV cap;
-  DC-coupled → tool 6's high-pass ticked). → SPEC *Recording formats*.
+  DC-coupled → tool 6's high-pass ticked). **Every signal a tool loads goes through `RL.check_finite`** right after the load
+  (NaN / infinite = a damaged file → that participant fails, the run goes on; `channel_check_lib` checks the epochs it
+  reads): a new read of the signal does the same. → SPEC *Recording formats* (*Samples that are not numbers*).
 
 **Shared conventions** (→ SPEC *Cross-cutting procedures*)
 - **Rejected data is computed, flagged, left out of the outputs** (→ SPEC *Cross-cutting → Rejected-data
