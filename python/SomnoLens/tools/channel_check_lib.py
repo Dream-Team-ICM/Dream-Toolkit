@@ -510,7 +510,8 @@ def host_roles(groups, names, positions, distance_matrix, healthy, n_neighbours=
     the baseline, the best within `baseline_factor` times the baseline), 'carried' (the group matches another member's
     site, and its own neighbours worse than the baseline: it does not record its own), 'undecided' (every member
     matches, their neighbourhoods overlapping or the signal a mixture, or none does),
-    'unknown' (no position, or not more than HD_CHANNEL_THRESHOLD healthy electrodes with one: a PSG)."""
+    'unknown' (no position, or not more than HD_CHANNEL_THRESHOLD healthy electrodes with one: a PSG, or a cap mostly in
+    groups)."""
     index = {ch: i for i, ch in enumerate(names)}
     placed = [ch for ch in names if ch in healthy and positions.get(ch) is not None]
     roles = {}

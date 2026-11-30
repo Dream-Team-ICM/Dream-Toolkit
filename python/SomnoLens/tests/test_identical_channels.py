@@ -146,6 +146,13 @@ def test_the_host_is_the_member_whose_own_neighbours_match_the_group():
     mixed[i, j] = mixed[j, i] = 0.5
     roles, _ = CC.host_roles([['F3', 'F4']], CAP, positions, mixed, set(CAP) - {'F3', 'F4'})
     assert roles['F3'][0] == roles['F4'][0] == 'undecided'
+    # the reading of an undecided group uses the same baseline factor as the roles: two bridged neighbours a little above
+    # the baseline still record their region (keep one), a group far above it records none of its sites (untick all)
+    bridged = {'F3': ('undecided', 12.0), 'F4': ('undecided', 13.0)}
+    assert ICL.group_reading(['F3', 'F4'], bridged, 10.0).endswith('keep one (F3 matches it best)')
+    assert ICL.group_reading(['F3', 'F4'], bridged, 10.0, baseline_factor=1.1).startswith('undecided: none matches')
+    assert ICL.group_reading(['F3', 'F4'], {'F3': ('undecided', 16.0), 'F4': ('undecided', 16.0)}, 10.0).startswith(
+        'undecided: none matches')
     # without positions, or with a PSG (not more than 12 healthy electrodes placed), no host is named
     roles, baseline = CC.host_roles([['F8', 'PO8']], CAP, {ch: None for ch in CAP}, cap_distances({'PO8': 'F8'}),
                                     set(CAP) - {'F8', 'PO8'})

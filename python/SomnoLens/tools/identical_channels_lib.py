@@ -116,11 +116,13 @@ def load_result(path):
 # ---------------------------------------------------------------------------------------------------------
 # The thresholds applied
 # ---------------------------------------------------------------------------------------------------------
-def group_reading(group, roles, baseline):
-    """What a group means and what to keep, in one sentence (its roles, from channel_check_lib.host_roles)."""
+def group_reading(group, roles, baseline, baseline_factor=CC.HOST_BASELINE):
+    """What a group means and what to keep, in one sentence (its roles, from channel_check_lib.host_roles with the same
+    baseline_factor)."""
     kinds = [roles.get(ch, ('unknown', np.nan))[0] for ch in group]
     if all(kind == 'unknown' for kind in kinds):
-        return 'no host can be named (no electrode positions, or too few electrodes to compare with: a PSG)'
+        return ('no host can be named (no electrode positions, or too few healthy electrodes to compare with: a PSG, or '
+                'most of the cap in groups)')
 
     def best(members):
         """The member whose own neighbours match the group best."""
@@ -128,14 +130,14 @@ def group_reading(group, roles, baseline):
 
     if 'undecided' in kinds:
         undecided = [ch for ch in group if roles[ch][0] == 'undecided']
-        own = [roles[ch][1] for ch in undecided]
-        if all(value > baseline for value in own):
+        # host_roles leaves a group undecided when even its best member matches its neighbours worse than baseline_factor
+        # times the baseline, or when every member matches within the margin (two bridged neighbours carry the mean of
+        # their sites: a little above the baseline, still their region)
+        if roles[best(undecided)][1] > baseline_factor * baseline:
             return ('undecided: none matches its own neighbours as well as a healthy electrode does, perhaps a mix of '
                     'their sites (electrodes in contact, joined): none records its own site alone')
-        if all(value <= baseline for value in own):
-            return ('undecided: each matches its own neighbours (close electrodes, overlapping neighbourhoods): they '
-                    f'repeat one signal, keep one ({best(undecided)} matches it best)')
-        return 'undecided: no member stands out (see the values of their neighbourhoods)'
+        return ('undecided: each matches its own neighbours (close electrodes joined, a gel bridge?): they repeat one '
+                f'signal, keep one ({best(undecided)} matches it best)')
     hosts = [ch for ch in group if roles[ch][0] == 'host']
     carried = [ch for ch in group if roles[ch][0] == 'carried']
     parts = []
@@ -171,7 +173,8 @@ def apply_thresholds(result, settings):
                                     int(settings['neighbours']), float(settings['margin']),
                                     float(settings['baseline_factor']))
     group_of = {ch: k + 1 for k, group in enumerate(groups) for ch in group}
-    readings = {k + 1: group_reading(group, roles, baseline) for k, group in enumerate(groups)}
+    readings = {k + 1: group_reading(group, roles, baseline, float(settings['baseline_factor']))
+                for k, group in enumerate(groups)}
 
     upper = np.triu_indices(n, 1)
     pair_rows = []
@@ -421,11 +424,14 @@ def advice_html():
             '<li><b>host</b>: it records its own site. Keep it. When a group has several hosts (neighbours joined, a gel '
             'bridge), they repeat one signal: keep the one the reading names, untick the others (they would count '
             'twice in the average reference).</li>'
-            '<li><b>undecided, none matches its own neighbours</b>: probably a mix of the sites. Untick every member.</li>'
-            '<li><b>undecided, each matches its own neighbours</b>: close electrodes that repeat one signal. Keep the one '
-            'the reading names, untick the others.</li>'
-            '<li><b>unknown</b> (no positions, a PSG): look at the two traces; a channel exported twice, or two '
-            'electrodes joined (the mastoids by a wet pillow, for instance).</li>'
+            '<li><b>undecided, none matches its own neighbours</b> (even the best member above the baseline factor times '
+            'the baseline): probably a mix of the sites. Untick every member.</li>'
+            '<li><b>undecided, each matches its own neighbours</b>: close electrodes joined (a gel bridge) that repeat '
+            'one signal, the mean of their sites. Keep the one the reading names, untick the others.</li>'
+            '<li><b>unknown</b> (no positions, a PSG, or most of the cap in groups, too few healthy electrodes left): '
+            'look at the traces; a channel exported twice, two electrodes joined (the mastoids by a wet pillow, for '
+            'instance), or a cap joined almost everywhere (too much gel, a wet cap): leave it out of the '
+            'topographies.</li>'
             '<li>A group that appears during the night (see its thirds): a channel decision holds for the whole '
             'recording; untick it, or keep it knowing which part is wrong.</li></ul>'
             '<p>Then look for the cause (the setup of the next recordings): a gel bridge, a wet cap or cable, a '
@@ -493,7 +499,8 @@ def neighbourhood_html(applied, n_neighbours):
     df = df[df['group'] != ''][['channel', 'group', 'role', 'own_neighbours_uV2', 'near_identical_to']]
     baseline = applied['baseline']
     if not np.isfinite(baseline):
-        return ('<p>No host can be named: no electrode positions, or too few healthy electrodes to compare with.</p>'
+        return ('<p>No host can be named: no electrode positions, or too few healthy electrodes to compare with (a PSG, '
+                'or most of the cap in groups).</p>'
                 + table_html(df, HOST_TITLES))
     note = ('<p style="font-size:90%; line-height:1.4">For each member, <b>the distance to its own neighbours</b>: the '
             f'median electrical distance between the group\'s signal and that member\'s {n_neighbours} nearest healthy '

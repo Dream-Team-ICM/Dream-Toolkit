@@ -2945,6 +2945,14 @@ On the PSG the lowest EEG pair is at a median of 16.6 µV², and the injected de
 line noise, bursts, quantization) give no alert; the only close pairs are EMG, hence EEG only. MNE's adaptive local minimum
 (not used) fell at 1.4 and 2.8 µV² on the two affected naps.
 
+**Re-checked 2026-11-30** on two more studies, from the distances the page kept (five BrainVision naps of 62 EEG, six Curry
+nights of 32 EEG): the near-identical pairs sit at the amplifier's noise (about 0.2 µV² per epoch), the healthy neighbours
+(under 4 cm) at a median of 4.1 µV² and more in the naps (a small EEG, 6 to 9 µV per channel), 5.2 µV² in the nights. They
+stay under 3 µV² on at most 18 % (naps) and 4 % (nights) of the epochs, under 5 µV² on up to 80 % and 45 %: the defaults hold,
+a higher cutoff would alert on healthy neighbours of a nap. Every nap holds groups (15 to 55 of 62 channels, mostly
+neighbours, the same positions from one participant to the next), no night does. Other host settings (margin 1.2 or 1.5,
+factor 2, 6 neighbours) change some roles, the channels to untick by one or two at most.
+
 **The host** (`host_roles`): only with electrode positions (the file's, else the standard 10-05 position of the name) and more
 than `HD_CHANNEL_THRESHOLD` healthy electrodes; a **healthy** electrode (`healthy_channels`) is in no pair over 20 % of the
 epochs and is not noisy or nearly flat against the median channel (a neighbour partly carrying a group's signal made a member
@@ -2952,10 +2960,14 @@ near it look like the host). For each member: own = the median distance of the g
 (`HOST_NEIGHBOURS`); the **baseline** = the same for a healthy electrode and its own nearest. **host**: own within 1.3 times
 the best member (`HOST_MARGIN`) or under the baseline (two bridged neighbours both record their own site), the best within 1.5
 times the baseline (`HOST_BASELINE`); **carried**: the others, whose neighbours match the group worse than the baseline;
-**undecided**: every member is a host, or none matches; **unknown**: no positions, or a PSG. `group_reading` says it in one
-sentence, with what to keep: an undecided group is read as *none matches its own neighbours* (every own above the baseline:
-perhaps a mix of the sites, untick every member) or *each matches its own neighbours* (close electrodes, overlapping
-neighbourhoods: they repeat one signal, keep the one whose own is the lowest, named); **a group with several hosts**
+**undecided**: every member is a host, or none matches (the best above 1.5 times the baseline); **unknown**: no positions, or
+too few healthy electrodes (a PSG, or most of the cap in groups). `group_reading` says it in one sentence, with what to keep,
+with the same baseline factor as the roles: an undecided group is read as *none matches its own neighbours* (even the best
+member above the factor times the baseline: perhaps a mix of the sites, untick every member) or *each matches its own
+neighbours* (close electrodes joined, a gel bridge: they repeat one signal, the mean of their sites, a little above the
+baseline; keep the one whose own is the lowest, named). Until 2026-11-30 the reading compared with the baseline itself, so two
+bridged neighbours at 1.1 to 1.3 times the baseline (many in 62-channel naps) were read *none matches* and both unticked;
+MNE's `interpolate_bridged_electrodes` also takes a bridged pair's signal for the one between the two electrodes; **a group with several hosts**
 (neighbours joined, a gel bridge, 2026-11-25 on the user's question: F8 and FC6, 4 cm apart, 2.4 µV², both under the
 baseline, with a far PO8 carried) is read *they record their region but repeat one signal: keep one (named)*, so that two
 hosts are not both kept (they would count twice in the average reference). On the two affected naps: 6 of 10 groups with a
