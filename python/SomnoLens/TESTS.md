@@ -345,9 +345,17 @@ before step 6, another hypnogram shown read only, *Tick all* / *Untick all*, ste
 Tool 0's loading after its measurements: in quick, `test_high_density.py` checks the explorer's signal in float32 (equal to the
 float64 values rounded once, tool 8 still float64), the PSD of a few epochs equal to the PSD of every epoch (raw and with tool 7's
 smoothing), and the clean reference of the detail panel (every clean epoch of the stage on a PSG, 48 spread over the night at 62
-channels, the legend saying `n=48 of 412`). In standard, `test_tool0.py` checks after step 1 that only the epoch shown and its
-reference have a PSD, and `test_brainvision_chain.py` the preprocessed display with a channel unticked (kept aside by step 6 and
-left out of the display, step 6's epochs shown without a copy, the PSD computed on demand equal to a PSD of every epoch).
+channels, the legend saying `n=48 of 412`). In standard, `test_tool0.py` checks after step 1 that only the epoch shown, its
+reference and the next epoch (prepared ahead) have a PSD, and `test_brainvision_chain.py` the preprocessed display with a channel
+unticked (kept aside by step 6 and left out of the display, step 6's epochs shown without a copy, the PSD computed on demand equal
+to a PSD of every epoch).
+The faster explorer (`plan_explorer_refresh`), in standard, `test_brainvision_chain.py`: a montage setting changes the montage's
+image and leaves the navigator's and the detail panel's as they were; an epoch change draws no new navigator and its image (the
+cursor drawn over the kept picture) has the pixels of the navigator drawn whole; the 1/f fits kept for an epoch, the next one's
+prepared ahead, give the values computed without them, after a rescoring too (new thresholds, same fits); a rescoring draws the
+navigator again; no refresh creates a widget. In quick, `test_high_density.py`: above 12 channels the montage draws each trace
+as the minimum and maximum of its groups of samples, in their time order (every extreme kept, far fewer points), and at 12
+channels every sample.
 
 The third visual inspection (phase 5 quater), in quick:
 - `test_ui_lib.py`: a short step of a pipeline bar keeps its whole name in the legend (tool 8's *Figures* and *HTML*), the bar

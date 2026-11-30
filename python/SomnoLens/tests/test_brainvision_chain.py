@@ -393,7 +393,7 @@ def test_tool0_events_menu_preparation_of_tool_6_and_channels_of_step_6(tmp_path
         assert any('chosen here' in note for note in nb.value("STATE['notes']"))
         nb.set("CH6['C3']", False)
         nb.set('dd_channels', 'step6')
-        assert 'Montage error' not in nb.widget_text()
+        assert not nb.value('html_montage_msg.value'), nb.value('html_montage_msg.value')
 
 
 @pytest.mark.tool0
@@ -428,13 +428,63 @@ def test_tool0_explorer_and_step_6_on_a_nap_without_n3(tmp_path):
         # epoch with tool 7's smoothing
         nb.set('dd_signal', 'preproc')
         nb.run('goto_epoch(3)')
-        assert 'Detail error' not in str(nb.value('[str(o) for o in out_detail.outputs]'))
+        assert not nb.value('html_detail_msg.value'), nb.value('html_detail_msg.value')
         assert nb.value("STATE['preproc']['bad_epochs'].ch_names") == ['O2'] and 'O2' not in nb.value("STATE['P']['ch_names']")
         assert nb.value("STATE['P']['epochs'] is STATE['preproc']['epochs']")
         assert nb.value("STATE['P']['data_uV'].dtype.name") == 'float32'
         nb.run("_d = STATE['psd_done']; _f, _all = L.compute_psds(STATE['P']['epochs'], **STATE['psd_cfg'])")
         assert nb.value("int(_d.sum())") >= 1 and nb.value("STATE['psd_cfg']['smoothing']['enabled']")
         assert nb.value("bool(np.allclose(_all[_d], STATE['psds'][_d], rtol=1e-12, atol=0))")
+
+
+@pytest.mark.tool0
+def test_tool0_explorer_redraws_only_what_changed(tmp_path):
+    """plan_explorer_refresh: a montage setting redraws the montage only; an epoch change draws the navigator's cursor over
+    its kept picture (no new drawing of the navigator), the same image as a full drawing; the 1/f fits of an epoch are
+    computed once, the next epoch's ahead, and give the values computed without them, after a rescoring too; a refresh
+    creates no widget."""
+    data, _ = make_nap_study(tmp_path / 'data', {'bv01': entry()}, events=True)
+    with NotebookSession(T0) as nb:
+        nb.pick('fc_data', data)
+        nb.set('dd_part', 'bv01')
+        nb.set('dd_hypno', '_hypno_remapped.txt')
+        nb.click('btn_run1')
+        assert nb.value("STATUS['1']") == 'up_to_date', nb.widget_text()[-2000:]
+        nb.run('import io as _io\nfrom PIL import Image as _PILImage\nfrom ipywidgets.widgets import widget as _wmod\n'
+               '_n_widgets = len(_wmod._instances)\n'
+               '_before = (img_nav.value, img_montage.value, img_detail.value)\n'
+               '_calls = []\n_plot_navigator = plot_navigator\n'
+               'def plot_navigator():\n    _calls.append(1)\n    return _plot_navigator()\n'
+               'def _pixels(png):\n    return np.asarray(_PILImage.open(_io.BytesIO(png)))')
+        # a montage setting: the montage only
+        nb.set("ft_sc['EEG']", 75.0)
+        assert nb.value('img_montage.value != _before[1]')
+        assert nb.value('img_nav.value == _before[0] and img_detail.value == _before[2]')
+        # an epoch change: the cursor drawn over the kept picture, the same pixels as the navigator drawn whole
+        nb.run('goto_epoch(40)')
+        nb.run('goto_epoch(41)')
+        assert nb.value('len(_calls)') == 0
+        nb.run("_blitted = _pixels(img_nav.value)\nrender_navigator()\n_drawn = _pixels(img_nav.value)\n"
+               "STATE['nav']['fig'].canvas.draw()        # the cursors drawn with the figure, as ordinary lines\n"
+               "_whole = np.asarray(STATE['nav']['fig'].canvas.buffer_rgba())")
+        assert nb.value('len(_calls)') == 1
+        assert nb.value('bool(np.array_equal(_blitted, _drawn) and np.array_equal(_drawn, _whole))')
+        # the fits of epoch 41 computed for its detail panel, epoch 42's ahead; the same values as computed without them
+        assert nb.value("sorted(STATE['fits']) == [40, 41, 42] and bool(STATE['psd_done'][42])")
+        same = ("all(np.array_equal(_a[k], _b[k], equal_nan=True) for k in ('ptp', 'grad', 'mae', 'r2')) "
+                "and _a['breached'] == _b['breached'] and _a['thr'] == _b['thr']")
+        values = ("_thr = preview_thresholds()\n"
+                  "_a = L.epoch_channel_values(STATE['P'], 42, STATE['freqs'], STATE['psds'], _thr, fits=STATE['fits'][42])\n"
+                  "_b = L.epoch_channel_values(STATE['P'], 42, STATE['freqs'], STATE['psds'], _thr)")
+        nb.run('goto_epoch(42)\n_fits42 = STATE["fits"][42]\n' + values)
+        assert nb.value(same) and nb.value("_a['thr']['amp']") == 300.0           # N2
+        # a rescoring changes the thresholds, never the fits; the navigator is drawn again (the hypnogram line)
+        nb.set('cb_autoadv', False)
+        nb.run("score_current('W')\n" + values)
+        assert nb.value("STATE['fits'][42] is _fits42") and nb.value(same) and nb.value("_a['thr']['amp']") == 250.0
+        assert nb.value('len(_calls)') == 2
+        assert nb.value('len(_wmod._instances) == _n_widgets')
+        assert not nb.value('html_nav_msg.value + html_montage_msg.value + html_detail_msg.value')
 
 
 @pytest.mark.tool4

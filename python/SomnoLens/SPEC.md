@@ -1150,7 +1150,14 @@ instead of restating them. Only tool-specific deltas are kept inline.
   - **Montage geometry** (`plot_epoch_montage`): `row_in = clip(MONTAGE_MAX_H_IN / n_rows,
     MONTAGE_ROW_MIN_IN, MONTAGE_ROW_IN)`: a no-op up to 26 rows. Label font and trace width follow
     `row_in`. Figure width 12 → 14 in above the threshold, keyed on the montage's **total** channel count
-    so the figure does not resize when the displayed subset changes.
+    so the figure does not resize when the displayed subset changes. **Traces as their extremes above the threshold**
+    (2026-11-30, `plan_explorer_refresh` 3.6, tools 0 and 8): each trace (the window, the current epoch, the context
+    rows) is drawn through `min_max_trace`, the samples that keep the minimum and maximum of each group of consecutive
+    samples, in their time order, with `2 × 100 × figure width` groups across the window (about two per pixel column at
+    the 100 dpi both tools show it at). The same lines to the eye (on a synthetic 64-channel montage, 5 % of the pixels
+    differ, nearly all by one anti-aliasing level), about ten times fewer points at 500 Hz: the Agg drawing of a
+    64-channel cap went from 1.2 to 0.35 s. The trace colours (`_epoch_channel_method`) and the boxed steepest jump are
+    computed on every sample. At or below the threshold `n_groups=None`: every sample, the same plot calls as before.
   - **Channel display filter** (`select_montage_channels` + `plot_epoch_montage(show_channels=…)`):
     `all` / `flagged only` / `flagged + neighbours` / `worst N by p-p` / explicit list, always returned in
     **file order** (never re-sorted by badness, so the spatial reading survives). The title states
@@ -1661,9 +1668,9 @@ channels and the would-be exclusion; shown once step 7 has decided on 30 s epoch
 **rescoring** box (stage buttons, GSSC buttons, save) and the **annotation** box, and the **display settings**
 last (signal, spectrogram channel, channel subset, ± context, context traces, scales). The navigator is drawn
 at the montage's width (12 in, 14 on a dense montage) with its left / right margins (17 % / 84 %); both are
-rendered without a tight bounding box (`fig_to_png(tight=False)`, the montage's bottom margin widened for its
-time axis) and stretched to the page width (`FIG_LAYOUT`, max 1500 px), so the spectrogram and the traces line
-up and the traces get bigger. Content:
+rendered without a tight bounding box (the montage through `fig_to_png(tight=False)`, its bottom margin widened for
+its time axis; the navigator from its kept pixels, *What a change redraws* below) and stretched to the page width
+(max 1500 px), so the spectrogram and the traces line up and the traces get bigger. Content:
 the navigator (tool 0's own: 30 s-window spectrogram of a chosen channel, log guarded with
 `np.where(sxx > 0, sxx, nan)`, coloured with tool 6's rule `quality_lib.spectrogram_colour_scale` (viridis,
 dead columns grey, robust to a data gap) and a colour scale `dB (µV²/Hz)` in the right margin; the hypnogram
@@ -1698,6 +1705,37 @@ scoring): GSSC's hypnogram dashed orange on the navigator (in its legend; **"Sho
 checkbox `cb_gssc_nav`, on by default, in the GSSC row), `GSSC <stage> (p %)` in the status line (green =
 same as the hypnogram in use, red = different), **Next disagreement** (next W/N1/N2/N3/R epoch where they
 differ) and **Use GSSC's stage** (rescores the current epoch with it): the automatic scoring as a suggestion.
+
+**What a change redraws** (2026-11-30, `tools/plan_explorer_refresh.md`; the lag was felt on 64-channel recordings):
+- **One image widget per figure, created once** (`img_nav`, `img_montage`, `img_detail` + `html_detail_table`): a refresh
+  replaces its picture, no widget is created (they piled up in the kernel and the browser) and nothing flickers. A figure
+  that fails is hidden and its error written on a red line under it (`html_nav_msg`, `html_montage_msg`,
+  `html_detail_msg`; the last one also says while the PSD of a stage's reference is computed).
+- **Each change redraws only what it concerns.** An epoch change (`show_epoch`): the montage, the detail panel, the status
+  line and the navigator's cursor only. A scale, *Channels*, `± context` (updated on release, as the epoch slider), *Show
+  EOG/EMG/ECG*, a step-6 box with *Channels: ticked in step 6*: the montage only. *Epoch n° offset*: the montage and the
+  status line. *Hypnogram*, *Show it on the navigator*, a new GSSC scoring: the navigator and the status line.
+  *Spectrogram*: the navigator, its spectrogram computed again. An annotation added or deleted: the navigator, the
+  montage and the list. A rescoring, a signal change, a load, steps 6 and 7: everything (`render_explorer`).
+- **The navigator is drawn once** (`render_navigator`, outside pyplot: `Figure` + `FigureCanvasAgg` at 100 dpi) without
+  its cursor, and its pixels are kept (`STATE['nav']`). An epoch change draws the red cursor over them (matplotlib's
+  blitting: `restore_region`, `draw_artist`) and encodes them with `plt.imsave` (the very PNG `savefig` writes): the same
+  image as the navigator drawn whole, cursor included (checked by a test). A rescoring marks it to be drawn again. Its
+  spectrogram is an `imshow` of the regular grid (30 s windows every 15 s, 1/30 Hz: the cells of the former
+  `pcolormesh`, about five times faster), and REM is one line, a segment per REM bout.
+- **The 1/f fits of an epoch are computed once** (`qc_rejected_epochs_lib.epoch_fits`, given to
+  `epoch_channel_values(fits=)`; `None`, tool 8's call, computes them there as before). They depend only on the epoch's
+  PSD, so a rescoring keeps them; tool 0 keeps those of the current epoch and its two neighbours (`STATE['fits']`, emptied
+  with the PSDs in `build_display`): each fit holds its specparam model, a night of them on a cap would fill the memory.
+- **The next epoch is prepared ahead** (`prefetch_next`): once an epoch is on screen, the PSD and the fits of the next one
+  are computed while it is looked at. A click that comes earlier waits for the rest of it, never longer than the drawing
+  it saves.
+- Measured through the notebook driver on synthetic recordings (the Python side of a refresh, this PC, the old and new
+  page one after the other): an 8-channel PSG night at 256 Hz, next epoch 1.3 → 0.45 s, a montage setting 1.4 → 0.25 s,
+  the hypnogram shown 1.3 → 0.25 s; a 64-channel cap at 500 Hz, next epoch 3.1 → 1.65 s (then 0.8 s prepared ahead), a
+  montage setting 3.0 → 1.2 s, the hypnogram shown 3.4 → 0.15 s. The montage, then the slowest piece on a cap, is drawn
+  with its traces' extremes above 12 channels (*Cross-cutting → High-density montage support*): 1.4 → 0.55 s. Times vary
+  by up to a factor 3 with the PC's load (memory, other programs).
 
 **Inspection report** (`cb_report`, on by default): `<study>/reports_live_explore/<subtree>/` holds
 `{file_id}_inspection_log.tsv` (`file_id, time, step, action, details`, **appended across sessions**: step

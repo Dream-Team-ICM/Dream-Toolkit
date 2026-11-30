@@ -1,7 +1,8 @@
 # Plan: a faster epoch explorer in tool 0
 
-Status: **confirmed (2026-11-30)**, Q1 to Q4 answered (section 8): tool 8 later in its own plan, 3.6 decided after
-phase 3's measure, the prefetch yes, `imshow` yes with the user's side-by-side check.
+Status: **implemented (2026-11-30)**, phases 0 to 5, 3.6 included (Q2 answered yes after phase 3's measure); standard tests
+of tools 0 and 8 pass (122). Waiting for the user's side-by-side check of `imshow` on a real night (Q4) before the plan is
+deleted.
 
 ## 1. The need
 
