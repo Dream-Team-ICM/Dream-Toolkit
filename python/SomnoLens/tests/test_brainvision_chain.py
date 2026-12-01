@@ -14,12 +14,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 import autoreject_lib as AR          # noqa: E402
+import channel_check_lib as CC       # noqa: E402
 import edf_io_lib as EIO             # noqa: E402
+import identical_channels_lib as ICL  # noqa: E402
 import macrostructure_lib as ML      # noqa: E402
 import recording_lib as REC          # noqa: E402
 import study_files_lib as SF         # noqa: E402
 import pipeline                      # noqa: E402
-from brainvision_files import recorder_comment, write_brainvision    # noqa: E402
+from brainvision_files import damage_from, recorder_comment, write_brainvision    # noqa: E402
 from nbdriver import NotebookSession                                 # noqa: E402
 
 T0 = 'tools/0_live_explore_1file_voila.ipynb'
@@ -137,6 +139,41 @@ def test_the_online_reference_is_left_out_only_when_it_stays_flat(tmp_path):
     not_kept['remap'].pop('Cz')
     assert REC.flat_online_reference(path, not_kept) is None                    # not in tool 2's montage
     assert REC.flat_online_reference(tmp_path / 'night.edf', entry(ref_channels=())) is None   # an EDF has none
+
+
+def damaged_recording(folder, name='rec'):
+    """A nap whose samples are not numbers from epoch 40 (0:20:00) on, on every channel (a copy that lost its end)."""
+    path, _ = write_recording(folder, name)
+    damage_from(path, 40 * 30, SFREQ, len(NAMES))
+    return path
+
+
+@pytest.mark.quick
+@pytest.mark.tool0
+@pytest.mark.tool5
+@pytest.mark.tool6bis
+@pytest.mark.tool7
+def test_every_read_of_the_signal_refuses_samples_that_are_not_numbers(tmp_path):
+    """recording_lib.check_finite where a whole signal is read (tools 7 and 0, the context companion, tool 5's Light and
+    SpO2), channel_check_lib on the epochs it reads (the channel checks, page 6bis): the same refusal, said with where."""
+    path = damaged_recording(tmp_path)
+    cfg = entry()
+    # the EEG: Cz, the online reference recreated as zeros, holds numbers
+    with pytest.raises(ValueError, match=r'on 8/9 channel\(s\) \(Fp1, C3, C4, O1, O2, …\), 50.0 % of their samples, '
+                                         r'the first at 0:20:00 from the start'):
+        EIO.read_eeg_raw(path, cfg['remap'])
+    with pytest.raises(ValueError, match=r'on 3/3 channel\(s\) \(IO, EMG, ECG\)'):
+        EIO.read_context_raw(path, cfg['context_channels'], SFREQ, entry(ref_channels=()))
+    for read in (lambda: ML.detect_lights_from_channel(path, 'Respi', 30), lambda: ML.load_spo2_signal(path, 'Respi')):
+        with pytest.raises(ValueError, match='samples that are not numbers'):
+            read()
+    for check in (lambda: CC.channel_quality_warnings(path, cfg, CC.eeg_pool(path, cfg), {'C3': 'electrode'}),
+                  lambda: CC.context_amplitude(path, 'ECG', 'ecg'), lambda: ICL.analyse_recording(path, cfg)):
+        with pytest.raises(ValueError, match='not numbers .* in the epoch starting at 0:20:00: the file is probably'):
+            check()
+    # a recording of numbers reads as before
+    healthy, _ = write_recording(tmp_path, 'healthy')
+    assert REC.nonfinite_text(EIO.read_eeg_raw(healthy, cfg['remap'])) is None
 
 
 @pytest.mark.quick
@@ -289,6 +326,26 @@ def test_tool7_leaves_a_flat_online_reference_out(mixed_ref_study):
     assert 'Cz' in kept.ch_names                                              # re-referenced to TP9
 
 
+@pytest.mark.tool7
+def test_tool7_fails_a_damaged_recording_and_goes_on(tmp_path):
+    """bv01's samples are not numbers from 0:20:00 on: it fails with what was found, bv02 is preprocessed."""
+    data, _ = make_nap_study(tmp_path / 'data', {pid: entry() for pid in ('bv01', 'bv02')}, events=False)
+    damage_from(data / 'bv01.vhdr', 40 * 30, SFREQ, len(NAMES))
+    with NotebookSession(pipeline.T7) as nb:
+        nb.pick('fc_edf', data)
+        nb.click('btn_load')
+        nb.click('btn_run')
+        text = nb.widget_text()
+    assert 'Traceback' not in text, text[-3000:]
+    failed = pd.read_csv(data / 'reports_preproc' / 'preprocessing_failed.tsv', sep='\t', dtype={'file_id': str})
+    assert failed['file_id'].tolist() == ['bv01']
+    assert failed['reason'].iloc[0].startswith('EDF data loading: samples that are not numbers (NaN or infinite)')
+    assert 'the first at 0:20:00 from the start' in failed['reason'].iloc[0]
+    epochs_dir = data / 'derivatives' / 'preproc_epo'
+    assert not (epochs_dir / 'bv01_all-epo.fif').exists() and (epochs_dir / 'bv02_all-epo.fif').exists()
+    assert (epochs_dir / 'bv02_context-epo.fif').exists()
+
+
 @pytest.mark.tool0
 def test_tool0_leaves_the_online_reference_out_like_tools_6_and_7(tmp_path):
     data, _ = make_nap_study(tmp_path / 'data', {'bv01': entry(ref_channels=()), 'bv02': entry()}, events=False)
@@ -336,7 +393,7 @@ def test_tool0_events_menu_preparation_of_tool_6_and_channels_of_step_6(tmp_path
         assert any('chosen here' in note for note in nb.value("STATE['notes']"))
         nb.set("CH6['C3']", False)
         nb.set('dd_channels', 'step6')
-        assert 'Montage error' not in nb.widget_text()
+        assert not nb.value('html_montage_msg.value'), nb.value('html_montage_msg.value')
 
 
 @pytest.mark.tool0
@@ -371,13 +428,63 @@ def test_tool0_explorer_and_step_6_on_a_nap_without_n3(tmp_path):
         # epoch with tool 7's smoothing
         nb.set('dd_signal', 'preproc')
         nb.run('goto_epoch(3)')
-        assert 'Detail error' not in str(nb.value('[str(o) for o in out_detail.outputs]'))
+        assert not nb.value('html_detail_msg.value'), nb.value('html_detail_msg.value')
         assert nb.value("STATE['preproc']['bad_epochs'].ch_names") == ['O2'] and 'O2' not in nb.value("STATE['P']['ch_names']")
         assert nb.value("STATE['P']['epochs'] is STATE['preproc']['epochs']")
         assert nb.value("STATE['P']['data_uV'].dtype.name") == 'float32'
         nb.run("_d = STATE['psd_done']; _f, _all = L.compute_psds(STATE['P']['epochs'], **STATE['psd_cfg'])")
         assert nb.value("int(_d.sum())") >= 1 and nb.value("STATE['psd_cfg']['smoothing']['enabled']")
         assert nb.value("bool(np.allclose(_all[_d], STATE['psds'][_d], rtol=1e-12, atol=0))")
+
+
+@pytest.mark.tool0
+def test_tool0_explorer_redraws_only_what_changed(tmp_path):
+    """plan_explorer_refresh: a montage setting redraws the montage only; an epoch change draws the navigator's cursor over
+    its kept picture (no new drawing of the navigator), the same image as a full drawing; the 1/f fits of an epoch are
+    computed once, the next epoch's ahead, and give the values computed without them, after a rescoring too; a refresh
+    creates no widget."""
+    data, _ = make_nap_study(tmp_path / 'data', {'bv01': entry()}, events=True)
+    with NotebookSession(T0) as nb:
+        nb.pick('fc_data', data)
+        nb.set('dd_part', 'bv01')
+        nb.set('dd_hypno', '_hypno_remapped.txt')
+        nb.click('btn_run1')
+        assert nb.value("STATUS['1']") == 'up_to_date', nb.widget_text()[-2000:]
+        nb.run('import io as _io\nfrom PIL import Image as _PILImage\nfrom ipywidgets.widgets import widget as _wmod\n'
+               '_n_widgets = len(_wmod._instances)\n'
+               '_before = (img_nav.value, img_montage.value, img_detail.value)\n'
+               '_calls = []\n_plot_navigator = plot_navigator\n'
+               'def plot_navigator():\n    _calls.append(1)\n    return _plot_navigator()\n'
+               'def _pixels(png):\n    return np.asarray(_PILImage.open(_io.BytesIO(png)))')
+        # a montage setting: the montage only
+        nb.set("ft_sc['EEG']", 75.0)
+        assert nb.value('img_montage.value != _before[1]')
+        assert nb.value('img_nav.value == _before[0] and img_detail.value == _before[2]')
+        # an epoch change: the cursor drawn over the kept picture, the same pixels as the navigator drawn whole
+        nb.run('goto_epoch(40)')
+        nb.run('goto_epoch(41)')
+        assert nb.value('len(_calls)') == 0
+        nb.run("_blitted = _pixels(img_nav.value)\nrender_navigator()\n_drawn = _pixels(img_nav.value)\n"
+               "STATE['nav']['fig'].canvas.draw()        # the cursors drawn with the figure, as ordinary lines\n"
+               "_whole = np.asarray(STATE['nav']['fig'].canvas.buffer_rgba())")
+        assert nb.value('len(_calls)') == 1
+        assert nb.value('bool(np.array_equal(_blitted, _drawn) and np.array_equal(_drawn, _whole))')
+        # the fits of epoch 41 computed for its detail panel, epoch 42's ahead; the same values as computed without them
+        assert nb.value("sorted(STATE['fits']) == [40, 41, 42] and bool(STATE['psd_done'][42])")
+        same = ("all(np.array_equal(_a[k], _b[k], equal_nan=True) for k in ('ptp', 'grad', 'mae', 'r2')) "
+                "and _a['breached'] == _b['breached'] and _a['thr'] == _b['thr']")
+        values = ("_thr = preview_thresholds()\n"
+                  "_a = L.epoch_channel_values(STATE['P'], 42, STATE['freqs'], STATE['psds'], _thr, fits=STATE['fits'][42])\n"
+                  "_b = L.epoch_channel_values(STATE['P'], 42, STATE['freqs'], STATE['psds'], _thr)")
+        nb.run('goto_epoch(42)\n_fits42 = STATE["fits"][42]\n' + values)
+        assert nb.value(same) and nb.value("_a['thr']['amp']") == 300.0           # N2
+        # a rescoring changes the thresholds, never the fits; the navigator is drawn again (the hypnogram line)
+        nb.set('cb_autoadv', False)
+        nb.run("score_current('W')\n" + values)
+        assert nb.value("STATE['fits'][42] is _fits42") and nb.value(same) and nb.value("_a['thr']['amp']") == 250.0
+        assert nb.value('len(_calls)') == 2
+        assert nb.value('len(_wmod._instances) == _n_widgets')
+        assert not nb.value('html_nav_msg.value + html_montage_msg.value + html_detail_msg.value')
 
 
 @pytest.mark.tool4

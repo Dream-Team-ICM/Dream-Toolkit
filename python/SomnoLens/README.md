@@ -28,6 +28,7 @@ Each tool is one app in `tools/`. Run them in this order (tool 0 and the "bis" t
 | 5 | `5_compute_sleep_macrostructure_voila.ipynb` | The classical PSG report per recording: TIB, SOL, TST, WASO, sleep efficiency, stage latencies and durations, AHI, PLM and arousal indices, optionally ODI and T90 |
 | 5bis | `5bis_exclude_sleep_macrostructure_voila.ipynb` | Shows each metric's distribution across the database and excludes participants on criteria (e.g. AHI > 15) |
 | 6 | `6_quality_overview_voila.ipynb` | Signal-quality overview per channel: amplitude distribution, flat or clipped signal, line noise, hypnospectrogram |
+| 6bis | `6bis_identical_channels_voila.ipynb` | Finds the EEG channels that record the same signal (an electrode bridge, a short, an electrode picking up another site), which electrode of each group records its own site, and the channels that recur across the recordings |
 | 7 | `7_preprocessing_voila.ipynb` | Filtering, re-referencing, epoching, and flagging of artefacted epochs per channel (amplitude, gradient, flat signal, 1/f fit quality, scored events) |
 | 8 | `8_reject_manually_voila.ipynb` | Reviews the flagged epochs one by one and decides which to reject (batch report: `8_reject_manually_batch.py`) |
 | 8bis | `8bis_reject_automatically_voila.ipynb` | The automatic alternative to tool 8: drops the globally bad channels first, then rejects the epochs |

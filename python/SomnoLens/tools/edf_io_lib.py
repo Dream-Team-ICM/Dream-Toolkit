@@ -189,17 +189,21 @@ KNOWN_EEG_CHANNEL_RE = (
     r'|\bP2\b|\bP4\b|\bP6\b|\bP8\b|\bPO7\b|\bPO5\b|\bPO3\b|\bPOz\b|\bPO4\b|\bPO6\b|\bPO8\b|\bO1\b'
     r'|\bOz\b|\bO2\b|\bM1\b|\bM2\b|\bA1\b|\bA2\b|\bT3\b|\bT4\b|\bT5\b|\bT6\b|EEG'
 )
+# A bipolar EOG recorded on one channel, one pair of electrodes: horizontal (the two outer canthi) or vertical (above
+# and below one eye). hEOG, HEOG, H-EOG, EOG-H, and HEO / VEO, the names of a Neuroscan amplifier's bipolar inputs.
+HEOG_NAME_RE = r'^(H[-_ ]?EOG?|EOG[-_ ]?H)$'
+VEOG_NAME_RE = r'^(V[-_ ]?EOG?|EOG[-_ ]?V)$'
 
 
 def detect_channel_types(channels, transducers):
     """Classify each channel as EEG / EOG / EMG / ECG / other from name + transducer type.
-    EOG: transducer~EOG or name~eog. EMG: transducer~EMG or name~emg|chin|menton.
+    EOG: transducer~EOG or name~eog (or the bipolar HEO / VEO). EMG: transducer~EMG or name~emg|chin|menton.
     ECG: transducer~ECG or name~ecg. EEG: known 10-10 name or transducer EEG/AGAGCL,
     excluding anything already matched as eog/ecg/emg. Returns dict name -> type."""
     types = {}
     for ch, td in zip(channels, transducers):
         td = td or ''
-        is_eog = bool(re.search(r'EOG', td, re.I)) or bool(re.search(r'eog', ch, re.I))
+        is_eog = bool(re.search(r'EOG', td, re.I)) or bool(re.search(r'eog|^[HV]EO$', ch.strip(), re.I))
         is_emg = bool(re.search(r'EMG', td, re.I)) or bool(re.search(r'emg|chin|menton', ch, re.I))
         is_ecg = bool(re.search(r'ECG|EKG', td, re.I)) or bool(re.search(r'ecg|ekg', ch, re.I))
         is_eeg = (bool(re.search(r'\bEEG\b|\bAGAGCL ELECTRODE\b', td, re.I))
@@ -218,10 +222,10 @@ def detect_channel_types(channels, transducers):
 
 
 def detect_context_channels(df_sub):
-    """Guess EOG-left/right, EMG and ECG channels from the scanned header dataframe of one
-    configuration's participants. Follows the toolkit convention 'transducer type OR channel
+    """Guess EOG-left/right, horizontal / vertical bipolar EOG, EMG and ECG channels from the scanned header dataframe of
+    one configuration's participants. Follows the toolkit convention 'transducer type OR channel
     name' but works on the header scan (tool 2 never loads signal). Tolerant of a missing
-    'transducer_type' column so the generated Curry twin keeps working (name-only there)."""
+    'transducer_type' column (name-only then)."""
     chans = list(dict.fromkeys(df_sub['channel'].tolist()))
     if 'transducer_type' in df_sub.columns:
         trans = dict(zip(df_sub['channel'], df_sub['transducer_type'].astype(str)))
@@ -229,9 +233,12 @@ def detect_context_channels(df_sub):
         trans = {}
     def td(ch):
         return trans.get(ch, '') or ''
-    eog = [c for c in chans
-           if re.search(r'\bEOG\b', td(c), re.I)
-           or re.search(r'LOC|ROC|\bE1\b|\bE2\b|eog', c, re.I)]
+    eog_h = next((c for c in chans if re.search(HEOG_NAME_RE, c.strip(), re.I)), None)
+    eog_v = next((c for c in chans if re.search(VEOG_NAME_RE, c.strip(), re.I)), None)
+    # a bipolar EOG is never taken for one eye: hEOG and vEOG would otherwise fill EOG left / right in file order
+    eog = [c for c in chans if c not in (eog_h, eog_v)
+           and (re.search(r'\bEOG\b', td(c), re.I)
+                or re.search(r'LOC|ROC|\bE1\b|\bE2\b|eog', c, re.I))]
     eog_left  = next((c for c in eog if re.search(r'E1|LOC|left|gauche', c, re.I)), None)
     eog_right = next((c for c in eog if re.search(r'E2|ROC|right|droit', c, re.I)), None)
     for c in eog:
@@ -247,7 +254,8 @@ def detect_context_channels(df_sub):
     ecg = next((c for c in chans
                 if re.search(r'\bE[CK]G\b', td(c), re.I)
                 or re.search(r'ecg|ekg', c, re.I)), None)
-    return {'eog_left': eog_left, 'eog_right': eog_right, 'emg': emg, 'ecg': ecg}
+    return {'eog_left': eog_left, 'eog_right': eog_right, 'eog_horizontal': eog_h, 'eog_vertical': eog_v,
+            'emg': emg, 'ecg': ecg}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -354,6 +362,7 @@ def read_eeg_raw(edf_path, remap):
     if not_eeg:
         raw.set_channel_types(not_eeg, on_unit_change='ignore', verbose=False)
     raw.load_data()
+    recording_lib.check_finite(raw)   # samples that are not numbers (NaN, infinite): a damaged file, raises
     return raw
 
 
@@ -663,9 +672,12 @@ def load_event_remap(path):
 # ---------------------------------------------------------------------------------------------------------
 # Context channels (7_preprocessing_voila, block [H]: the EOG / EMG / ECG companion of the EEG epochs)
 # ---------------------------------------------------------------------------------------------------------
-CONTEXT_ROLES = ('eog_left', 'eog_right', 'emg', 'ecg')
-CONTEXT_ROLE_TYPE = {'eog_left': 'eog', 'eog_right': 'eog', 'emg': 'emg', 'ecg': 'ecg'}
-CONTEXT_ROLE_LABEL = {'eog_left': 'EOG-L', 'eog_right': 'EOG-R', 'emg': 'EMG', 'ecg': 'ECG'}
+# eog_left / eog_right: one electrode per eye; eog_horizontal / eog_vertical: one bipolar channel per pair (tool 2)
+CONTEXT_ROLES = ('eog_left', 'eog_right', 'eog_horizontal', 'eog_vertical', 'emg', 'ecg')
+CONTEXT_ROLE_TYPE = {'eog_left': 'eog', 'eog_right': 'eog', 'eog_horizontal': 'eog', 'eog_vertical': 'eog',
+                     'emg': 'emg', 'ecg': 'ecg'}
+CONTEXT_ROLE_LABEL = {'eog_left': 'EOG-L', 'eog_right': 'EOG-R', 'eog_horizontal': 'hEOG', 'eog_vertical': 'vEOG',
+                      'emg': 'EMG', 'ecg': 'ECG'}
 
 
 def context_gain(cfg_entry):
@@ -694,12 +706,13 @@ def context_divisors(cfg_entry):
 
 def read_context_raw(edf_path, ctx_map, eeg_sfreq, cfg_entry=None):
     """The declared context channels ({role: original EDF name}, tool 2's `context_channels` block), read
-    like tool 7 does: include= at read time, renamed to their role labels (EOG-L / EOG-R / EMG / ECG),
-    resampled to the EEG rate, then filtered for DISPLAY per role (AASM-like: EOG band-pass 0.3-35 Hz,
+    like tool 7 does: include= at read time, renamed to their role labels (EOG-L / EOG-R / hEOG / vEOG / EMG /
+    ECG), resampled to the EEG rate, then filtered for DISPLAY per role (AASM-like: EOG band-pass 0.3-35 Hz,
     EMG high-pass 10 Hz, ECG band-pass 0.5-40 Hz). Returns the Raw, or None when no declared channel is
     in the file. Any format; given tool 2's entry `cfg_entry`, a channel is first divided by tool 2's factor
-    (context_gain), and an EOG recorded against a BrainVision online reference gets tool 2's reference, like
-    the EEG it is shown under (recording_lib.eog_reference)."""
+    (context_gain), and an EOG of one eye recorded against a BrainVision online reference gets tool 2's reference,
+    like the EEG it is shown under (recording_lib.eog_reference). A bipolar hEOG / vEOG holds no reference term: as
+    recorded."""
     import recording_lib   # here, not at the top: recording_lib imports this module
     orig_to_role = {}
     for _role in CONTEXT_ROLES:
@@ -719,6 +732,7 @@ def read_context_raw(edf_path, ctx_map, eeg_sfreq, cfg_entry=None):
         return None
     ctx_raw = ctx_probe.pick(present + [o for o in ref_orig if o in ctx_probe.ch_names and o not in present])
     ctx_raw.load_data()
+    recording_lib.check_finite(ctx_raw)   # samples that are not numbers (NaN, infinite): a damaged file, raises
     for orig, value in context_divisors(cfg_entry).items():
         if orig in present:
             ctx_raw.apply_function(lambda x, value=value: x / value, picks=[orig], channel_wise=True)
@@ -737,7 +751,7 @@ def read_context_raw(edf_path, ctx_map, eeg_sfreq, cfg_entry=None):
     if not np.isclose(ctx_raw.info['sfreq'], eeg_sfreq):
         ctx_raw.resample(eeg_sfreq, npad='auto', verbose=False)
     _nyq = ctx_raw.info['sfreq'] / 2.0
-    _eog = [CONTEXT_ROLE_LABEL[orig_to_role[o]] for o in present if orig_to_role[o] in ('eog_left', 'eog_right')]
+    _eog = [CONTEXT_ROLE_LABEL[orig_to_role[o]] for o in present if CONTEXT_ROLE_TYPE[orig_to_role[o]] == 'eog']
     _emg = [CONTEXT_ROLE_LABEL[orig_to_role[o]] for o in present if orig_to_role[o] == 'emg']
     _ecg = [CONTEXT_ROLE_LABEL[orig_to_role[o]] for o in present if orig_to_role[o] == 'ecg']
     if _eog:

@@ -102,6 +102,10 @@ def test_tool_2_proposes_the_factor_and_never_sets_it(tmp_path):
     measured = CC.context_amplitude(path, 'ECG', 'ecg')
     assert CC.decade(measured['ecg_mV']) == 100 and 60 < measured['rate'] < 80
     assert CC.context_amplitude(path, 'absent', 'ecg') is None
+    # tool 2's check reads the ECG and the chin EMG of a recording in one opening: the same measures
+    both = CC.context_amplitudes(path, {'ecg': 'ECG', 'emg': 'EMG'})
+    assert both == {'ecg': measured, 'emg': CC.context_amplitude(path, 'EMG', 'emg')}
+    assert CC.context_amplitudes(path, {'ecg': 'absent', 'emg': 'EMG'})['ecg'] is None
     ecg = [{'ecg_mV': 59.4, 'rate': 70}, {'ecg_mV': 124.0, 'rate': 65}, None]
     kind, text = CC.context_gain_advice('ecg', 'ECG', 'ECG', ecg)
     assert kind == 'warn' and 'R waves of 59.4-124 mV in 2/2 recording(s), about 100 times the usual 1 mV' in text
@@ -158,6 +162,8 @@ def test_tool2_checks_the_amplitude_and_saves_the_factor(tmp_path):
         label = nb.value('list(STATE.ui["context_gain"])')[0]
         field = f'STATE.ui["context_gain"][{label!r}]'
         advice = f'STATE.ui["context_advice"][{label!r}].value'
+        unread = nb.value(advice)               # the scan reads no signal: the other sections never wait for the check
+        nb.click_labelled('Check amplitude')
         before = nb.value(advice)
         nb.set(f'{field}["ecg"]', 100.0)
         nb.set(f'{field}["emg"]', 100.0)
@@ -169,6 +175,7 @@ def test_tool2_checks_the_amplitude_and_saves_the_factor(tmp_path):
         nb.click_labelled('Save re-reference')
         nb.click_labelled('Preview & Save')
         saved = json.loads(Path(nb.value('STATE.json_path')).read_text(encoding='utf-8'))
+    assert 'ECG (ECG): amplitude not checked yet' in unread and 'R waves' not in unread, unread
     assert 'about 100 times the usual 1 mV' in before and 'Set Divide by to 100?' in before, before
     assert 'about 100 times the usual 5 uV' in before
     assert 'ECG (ECG) divided by 100: R waves of' in after and 'Set Divide by' not in after, after
@@ -183,6 +190,7 @@ def test_tool2_writes_no_factor_left_at_1(tmp_path):
         nb.pick('chooser', tmp_path)
         nb.click('run_button')
         label = nb.value('list(STATE.ui["context_gain"])')[0]
+        nb.click_labelled('Check amplitude')
         advice = nb.value(f'STATE.ui["context_advice"][{label!r}].value')
         for button in ('Save context selection', 'Save selection', 'Save remapping', 'Save re-reference', 'Preview & Save'):
             nb.click_labelled(button)

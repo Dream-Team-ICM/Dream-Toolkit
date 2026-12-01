@@ -910,16 +910,14 @@ def epoch_metadata(mask_dict, hypno_epochs, event_type_masks, n_epochs):
 # ---------------------------------------------------------------------------------------------------------
 def recorded_channels(sidecar, start):
     """The editor's {channel: keep} for a participant already processed, from its params sidecar, in the order of
-    `start` (tool 6's flags or the config). A channel it names is kept or not as it says. One it does not name keeps its
-    value in `start`: a mastoid used as reference has left the epochs, and unticked it would no longer be the reference."""
+    `start` (tool 2's montage, pre-ticked from tool 6's flags). A channel it names is kept or not as it says. One it does
+    not name keeps its value in `start`: a mastoid used as reference has left the epochs, and unticked it would no longer
+    be the reference. One it names outside `start` has left tool 2's montage: it is left out."""
     kept = sidecar.get('channels') or []
     if not kept:
         return dict(start)
     bad = list(sidecar.get('bad_channels') or [])
-    state = {ch: (ch in kept if ch in kept or ch in bad else keep) for ch, keep in start.items()}
-    for ch in kept + bad:
-        state.setdefault(ch, ch in kept)
-    return state
+    return {ch: (ch in kept if ch in kept or ch in bad else keep) for ch, keep in start.items()}
 
 
 def psd_smoothing_label(block):
@@ -952,7 +950,10 @@ def settings_differences(sidecar, current):
     (absent = off), the epoch length (absent = 30 s), the band-pass phase (absent = zero-double) and tool 2's correction
     of the context channels (`context_gain`, absent = none). A threshold counts only if its method ran on both sides. The event method varies with each file's
     annotations: the events are compared through the types asked for. Among the channels, only those the sidecar names:
-    a reference channel has left the epochs before it is written."""
+    a reference channel has left the epochs before it is written. With `current['montage']` (the editor's channels =
+    tool 2's montage), a channel the sidecar names outside it has left the montage, and a montage channel it does not
+    name, other than the reference, was added since (only when the sidecar records `bad_channels`: before, a deselected
+    channel was dropped without being named)."""
     rows = []
 
     def compare(setting, recorded, now):
@@ -1027,6 +1028,17 @@ def settings_differences(sidecar, current):
         named = set(sidecar['channels']) | set(sidecar.get('bad_channels') or [])
         compare('channels kept', ', '.join(sorted(sidecar['channels'])),
                 ', '.join(sorted(set(current['channels']) & named)))
+        if current.get('montage') is not None:
+            montage = set(current['montage'])
+            gone = named - montage
+            if gone:
+                rows.append(('channels no longer in the montage', ', '.join(sorted(gone)), 'left out'))
+            if 'bad_channels' in sidecar:
+                ref_channels = current.get('reference')
+                ref_channels = set(ref_channels) if isinstance(ref_channels, list) else set()
+                added = montage - named - ref_channels
+                if added:
+                    rows.append(('channels added to the montage', 'not processed', ', '.join(sorted(added))))
     if 'reference' in sidecar:
         compare('reference', reference(sidecar['reference']), reference(current['reference']))
     if 'hypnogram_file' in sidecar and (os.path.normcase(sidecar['hypnogram_file'])

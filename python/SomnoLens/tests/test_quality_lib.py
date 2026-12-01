@@ -91,11 +91,37 @@ def test_a_channel_is_compared_with_the_median_channel_apart_from_the_flags():
     by_channel = {row['channel']: row for row in rows}
     assert by_channel['C3']['noisy_vs_median_pct'] == 100 and by_channel['C3']['comparison_alert'].startswith('noisy on 100%')
     assert by_channel['O1']['noisy_vs_median_pct'] == 0 and by_channel['O1']['comparison_alert'] == ''
+    assert by_channel['C3']['vs_median_epochs'] == 10 and QL.comparison_epochs_note(rows, raw, 100.0) == ''
     assert not any('median' in reason for reason in flags['C3'])
     assert 'median' not in str(by_channel['C3']['suspect_reason'])
     raw.pick(['C3', 'O1'])
     rows = QL.compute_channel_metrics(raw, 100.0, 'p', THRESHOLDS, None, [], {}, {})[2]
     assert np.isnan(rows[0]['noisy_vs_median_pct']) and rows[0]['comparison_alert'] == ''
+    assert np.isnan(rows[0]['vs_median_epochs']) and QL.comparison_epochs_note(rows, raw, 100.0) == ''
+
+
+def test_the_epochs_without_signal_are_left_out_of_the_comparison():
+    """The last minute of the night at numerical zero on every channel (electrodes removed before the recording stops):
+    the shares are counted over the 8 epochs holding a signal, and the report says it. A night without any signal: no
+    comparison, no alert."""
+    names = ['Fp1', 'C3', 'C4', 'O1', 'O2']
+    data = np.random.default_rng(1).normal(0, 20, (len(names), 100 * 300)) * 1e-6
+    data[1] *= 10
+    data[:, 100 * 240:] = np.random.default_rng(2).normal(0, 1e-26, (len(names), 100 * 60))     # 1e-20 uV
+    raw = mne.io.RawArray(data, mne.create_info(names, 100.0, 'eeg'), verbose='ERROR')
+    rows = QL.compute_channel_metrics(raw, 100.0, 'p', THRESHOLDS, None, [], {}, {})[2]
+    by_channel = {row['channel']: row for row in rows}
+    assert all(row['vs_median_epochs'] == 8 for row in rows)
+    assert by_channel['C3']['noisy_vs_median_pct'] == 100 and by_channel['O1']['noisy_vs_median_pct'] == 0
+    assert by_channel['C3']['comparison_alert'] == ('noisy on 100% of the 8 epochs holding a signal (over 3 times the '
+                                                    'median channel)')
+    assert QL.comparison_epochs_note(rows, raw, 100.0) == ('Compared with the other channels on 8 of 10 epochs: 2 hold no '
+                                                           'signal (median channel under 1 µV), left out.')
+    raw = mne.io.RawArray(np.zeros_like(data), mne.create_info(names, 100.0, 'eeg'), verbose='ERROR')
+    rows = QL.compute_channel_metrics(raw, 100.0, 'p', THRESHOLDS, None, [], {}, {})[2]
+    assert all(np.isnan(row['noisy_vs_median_pct']) and row['comparison_alert'] == '' and row['vs_median_epochs'] == 0
+               for row in rows)
+    assert QL.comparison_epochs_note(rows, raw, 100.0).startswith('Compared with the other channels on 0 of 10 epochs')
 
 
 def test_display_limits_cap_only_when_asked():

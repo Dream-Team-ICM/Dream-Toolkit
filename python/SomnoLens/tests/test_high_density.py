@@ -208,6 +208,31 @@ def test_the_detail_table_lists_every_channel_and_scrolls():
 
 
 @pytest.mark.quick
+@pytest.mark.tool8
+@pytest.mark.tool0
+def test_the_montage_of_a_dense_cap_keeps_the_extremes_of_each_trace():
+    """plan_explorer_refresh 3.6: above 12 channels each trace is drawn as the minimum and maximum of its groups of samples
+    (about two per pixel column), in their time order: far fewer points, every extreme kept; at 12 channels or fewer every
+    sample, as before."""
+    x = np.arange(1000) / 100
+    y = np.random.default_rng(2).normal(0, 20, 1000)
+    xs, ys = L.min_max_trace(x, y, 100)
+    assert len(ys) == 200 and np.all(np.diff(xs) >= 0)                  # 100 groups of 10 samples, in time order
+    groups = y.reshape(100, 10)
+    np.testing.assert_array_equal(np.sort(ys.reshape(100, 2), axis=1), np.column_stack([groups.min(1), groups.max(1)]))
+    assert L.min_max_trace(x, y, None)[1] is y
+
+    def trace_points(n_ch):
+        P = L.participant_from_epochs(make_epochs(EEG62[:n_ch]))
+        fig = L.plot_epoch_montage(P, 1, L.DEFAULT_THRESHOLDS, context=1, title_method='none')
+        points = sorted({len(line.get_xdata()) for line in fig.axes[0].get_lines() if len(line.get_xdata()) > 100})
+        plt.close(fig)
+        return points
+    assert trace_points(12) == [30 * SFREQ, 90 * SFREQ]       # every sample of the epoch and of its ± 1 epoch window
+    assert max(trace_points(62)) < 90 * SFREQ / 2
+
+
+@pytest.mark.quick
 @pytest.mark.tool6
 @pytest.mark.tool0
 def test_tool6_flags_a_channel_far_from_the_others_above_12_channels():

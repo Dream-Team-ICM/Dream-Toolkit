@@ -28,7 +28,8 @@ def test_mid_recording_question_marks_of_tool3():
 def test_context_channels_guess_of_tool2():
     df = pd.DataFrame({'channel': ['C3', 'E2', 'E1', 'Menton', 'ECG'],
                        'transducer_type': ['', '', '', '', '']})
-    assert EIO.detect_context_channels(df) == {'eog_left': 'E1', 'eog_right': 'E2', 'emg': 'Menton', 'ecg': 'ECG'}
+    assert EIO.detect_context_channels(df) == {'eog_left': 'E1', 'eog_right': 'E2', 'eog_horizontal': None,
+                                               'eog_vertical': None, 'emg': 'Menton', 'ecg': 'ECG'}
     # no transducer column (Curry): names only
     assert EIO.detect_context_channels(df[['channel']])['emg'] == 'Menton'
 

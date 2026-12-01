@@ -79,3 +79,12 @@ def write_brainvision(folder, name, stored, ch_names, sfreq=500, resolutions=Non
             f'DataFile={name}.eeg', '', '[Marker Infos]'] + marks + ['']
     (folder / f'{name}.vmrk').write_bytes('\n'.join(vmrk).encode(vhdr_encoding))
     return folder / f'{name}.vhdr'
+
+
+def damage_from(vhdr, seconds, sfreq, n_channels):
+    """Samples that are not numbers (NaN) on every channel from `seconds` on, as in a copy that lost its end. For a
+    recording of write_brainvision's default layout (float32, multiplexed)."""
+    eeg = Path(vhdr).with_suffix('.eeg')
+    data = np.fromfile(eeg, dtype=FORMATS['IEEE_FLOAT_32']).reshape(-1, n_channels)
+    data[int(seconds * sfreq):] = np.nan
+    data.tofile(eeg)

@@ -104,6 +104,11 @@ measure is rounding noise, which changes with the computing libraries, and these
 real reference run was taken again in the new environment (the former one kept aside), after checking that it
 differed on these flat epochs only.
 
+On 2026-11-24 the epochs without signal were left out of tool 6's comparison with the median channel. The synthetic
+reference still matched (its nights have no flat end; the new column `vs_median_epochs` is an addition). On the real
+nights only tool 6's two comparison shares moved, on the 4 nights (7 epochs of 934 left out), with one alert reworded, and
+nothing in tools 7, 8bis, 8 and 9: the real reference run was taken again (the former one kept aside until confirmed).
+
 ### 3. A deselected channel is referenced like the others
 
 Tool 7 now keeps a channel you deselect (for example a dead C3 found by tool 6), marked "bad", so that its
@@ -256,7 +261,12 @@ case, on a light copy of the test chain's outputs. It checks, for each of the fo
   as a full computation.
 
 Tool 7's editor is checked too: a channel unticked by hand comes back unticked, and the reference channel stays ticked, without
-which a reprocessing would change the reference.
+which a reprocessing would change the reference. The editor lists tool 2's montage (2026-12-01, found on a study where tool 2
+moved two EOG channels from the EEG to the context channels): a channel removed from the remap is no longer listed although
+tool 6's table and the sidecar still name it, the Scan says so and the run asks (*channels no longer in the montage*); a
+channel added to the remap after tool 6 ran is listed ticked with a warning; a channel added after tool 7 ran makes the run
+ask (*channels added to the montage*). `test_preprocessing_lib.py` (quick) checks the two rows on small examples: the
+reference is never an added channel, and a sidecar written before `bad_channels` existed reports none.
 
 A study processed before tool 7's band-pass became one zero-phase pass (2026-11-19) has sidecars without a phase: the run asks
 (*0.1-50 Hz, zero-double → 0.1-50 Hz, zero*), *Use the recorded settings* says the former phase is no longer offered, and the
@@ -291,7 +301,10 @@ every data format, and a `[Comment]` that is missing, cut short or written diffe
   recorded against Cz gets the reference of the EEG (IO minus TP9), while an EOG of an auxiliary input, an EDF, or the left-minus-right
   derivation of two EOG are used as recorded. Each signal is checked value by value against what was written;
 - **Channel checks**: a noisy electrode, a dead mastoid and a noisy EOG are said (a clean recording says nothing); an ECG 100 times
-  too large, a chin EMG dominated by the mains, and a noise on the ECG input are said too. Nothing is changed;
+  too large, a chin EMG dominated by the mains, and a noise on the ECG input are said too. Nothing is changed. The epochs without
+  signal (the end of a night at zero, or at a rounding noise one channel 25 times another) are left out of the comparison with
+  the median channel: the noisy electrode is counted over the epochs holding a signal, and a recording at zero on every channel
+  is said flat, with no comparison;
 - **Tool 3bis** scores two BrainVision recordings with GSSC and YASA: the hypnograms are written beside the `.vhdr`, the parameters
   file names the derivations and the EOG reference, and holds the channel warnings only when there is something to say.
 
@@ -337,9 +350,17 @@ before step 6, another hypnogram shown read only, *Tick all* / *Untick all*, ste
 Tool 0's loading after its measurements: in quick, `test_high_density.py` checks the explorer's signal in float32 (equal to the
 float64 values rounded once, tool 8 still float64), the PSD of a few epochs equal to the PSD of every epoch (raw and with tool 7's
 smoothing), and the clean reference of the detail panel (every clean epoch of the stage on a PSG, 48 spread over the night at 62
-channels, the legend saying `n=48 of 412`). In standard, `test_tool0.py` checks after step 1 that only the epoch shown and its
-reference have a PSD, and `test_brainvision_chain.py` the preprocessed display with a channel unticked (kept aside by step 6 and
-left out of the display, step 6's epochs shown without a copy, the PSD computed on demand equal to a PSD of every epoch).
+channels, the legend saying `n=48 of 412`). In standard, `test_tool0.py` checks after step 1 that only the epoch shown, its
+reference and the next epoch (prepared ahead) have a PSD, and `test_brainvision_chain.py` the preprocessed display with a channel
+unticked (kept aside by step 6 and left out of the display, step 6's epochs shown without a copy, the PSD computed on demand equal
+to a PSD of every epoch).
+The faster explorer (`plan_explorer_refresh`), in standard, `test_brainvision_chain.py`: a montage setting changes the montage's
+image and leaves the navigator's and the detail panel's as they were; an epoch change draws no new navigator and its image (the
+cursor drawn over the kept picture) has the pixels of the navigator drawn whole; the 1/f fits kept for an epoch, the next one's
+prepared ahead, give the values computed without them, after a rescoring too (new thresholds, same fits); a rescoring draws the
+navigator again; no refresh creates a widget. In quick, `test_high_density.py`: above 12 channels the montage draws each trace
+as the minimum and maximum of its groups of samples, in their time order (every extreme kept, far fewer points), and at 12
+channels every sample.
 
 The third visual inspection (phase 5 quater), in quick:
 - `test_ui_lib.py`: a short step of a pipeline bar keeps its whole name in the legend (tool 8's *Figures* and *HTML*), the bar
@@ -359,21 +380,71 @@ In standard, `test_exclusion_tools.py` builds tool 8's report and checks it ends
 - **The reading**: the models' EOG, chin EMG and ECG, and the context channels of tools 7 and 0, are divided before the EOG gets
   the reference of the EEG; the channel checks judge the divided signal and say so; a factor of 1, a negative number or a text
   is no correction;
-- **Tool 2** measures the ECG and the chin EMG of the first recordings, proposes 100 without ever filling the field, and saves
-  the factor in the channel configuration, only when it is not 1 (a configuration without a correction stays the same);
+- **Tool 2** measures the ECG and the chin EMG of the first recordings only when **Check amplitude** is clicked (after the scan
+  the lines say *not checked yet*: no section waits for the check), in one opening per recording (the same numbers as one
+  reading per channel), proposes 100 without ever filling the field, and saves the factor in the channel configuration, only
+  when it is not 1 (a configuration without a correction stays the same);
 - **Tools 3bis, 7 and 0** on two recordings of the same signal, the second 100 times too large on its ECG and EMG and corrected
   in tool 2: YASA gives the same hypnogram, tool 7's companion and tool 0's traces are the same, and the parameters files say
   what was divided;
 - **Skip** in tools 3bis and 7 counts the factor as a setting (`test_preprocessing_lib.py` for tool 7).
 
+`test_bipolar_eog.py` checks the **horizontal and vertical bipolar EOG** of tool 2 (`eog_horizontal`, `eog_vertical`, shown
+hEOG / vEOG):
+
+- **The detection**: hEOG / vEOG (and HEO / VEO, typed EOG by every tool) go to their own roles, never to EOG left / right;
+  one electrode of a pair is not taken for a bipolar channel;
+- **The reading, on EDF, BrainVision and Curry**: tool 3bis's GSSC (modes *Horizontal (hEOG)*, *Vertical (vEOG)*), YASA's and
+  SleepFM's read, tool 7's companion and tool 0's traces take the channel as recorded (never referenced), divided by tool 2's
+  factor, labelled hEOG / vEOG and typed EOG; the channel checks take them like any EOG;
+- **Tool 3bis's menus**: with only a hEOG / vEOG declared, GSSC and YASA get the hEOG by default (never the vEOG), SleepFM the
+  hEOG as EOG1; a left + right pair keeps the former defaults;
+- **Tool 2** (standard, a Curry recording) saves the two roles in the channel configuration.
+
 Tool 6's comparison of each channel with the median channel of the same epoch (`test_quality_lib.py`): a channel 10 times larger
-than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. Its flat measure counts only what
+than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. A night whose last minute is at
+numerical zero on every channel is compared over the epochs holding a signal (`vs_median_epochs`), and the report's line says how
+many were left out; a night without any signal gets no comparison and no alert. Its flat measure counts only what
 holds still for 50 ms: a quiet channel at a high sampling rate is not flat, a 6-s flat stretch is, at any rate. Since this changed
 the flat values on purpose, `test_pipeline.py` compared tool 6 with the former reference run on everything else (only the flat
 values and that one reason moved, the channels tool 7 unticks stayed the same), until that run was taken again on 2026-11-19.
 
+**A damaged recording** (since 2026-11-30): a copy whose samples are not numbers (NaN) from some point on, as found on a real
+BrainVision study whose file had lost its end:
+
+- **The reader** (`test_brainvision_lib.py`, quick) names the channels hit, the share of their samples and the time of the first
+  one, whether the recording is read in memory or from the disk; a single bad sample in an hour is still found; a recording of
+  numbers passes, and the check never loads a recording that was only opened;
+- **Every read of the signal refuses it** (`test_brainvision_chain.py` and `test_autoscoring_formats.py`, quick): tools 7 and 0
+  (EEG and context channels), tool 5's Light and SpO2 channels, the reads of the three scoring models, the channel checks and
+  page 6bis (which say the first damaged epoch they meet). A healthy recording reads as before;
+- **One participant's failure stops nothing** (standard): tool 6 and tool 7 put the damaged participant in their failed table with
+  that message and process the next one; in tool 6, an error forced in the analysis of one participant also costs that
+  participant only (the run used to stop there).
+
 These tests do not replace a look at real data: at each phase the tools were also run on real recordings, which never enter the
 repository.
+
+### 13. Near-identical channels (page 6bis)
+
+`test_identical_channels.py` checks the search for channels that record the same signal, on signals and BrainVision naps written
+by the test (no real recording):
+
+- **The distance**: a channel copied from another with 0.3 µV of noise is at about 0.05 µV², two independent channels at about
+  470 µV²; the flat end of a night is left out; only the EEG channels are compared (never an EMG, an EOG, an ECG or a belt);
+- **The groups**: a chain of pairs is one group; a channel partly near-identical to another is not used as a neighbour;
+- **The host**: on a 33-electrode cap, a far electrode that carries another's signal is named *carried* and the other *host*;
+  two bridged neighbours are both hosts; two electrodes carrying the mean of their sites are *undecided*; without positions, or
+  with 12 electrodes or fewer, no host is named;
+- **The page's library**: a nap read once, its distances kept and read back equal, a stricter cutoff applied without reading the
+  nap again, tool 2's names followed and its EOG left out, the report written; over three naps the summary counts the channels
+  and pairs that recur;
+- **The page** (standard level), on two naps: the tables, the reports and the study summary, PO8 named carried by F8; then a
+  stricter cutoff and Run with *Skip* ticked: the naps are not read again (their distances unchanged on disk) and the tables
+  follow the new cutoff.
+
+The thresholds themselves were set on local recordings (three 62-channel naps, two 32-channel nights, twelve PSG nights), which
+never enter the repository.
 
 ## Smaller checks
 

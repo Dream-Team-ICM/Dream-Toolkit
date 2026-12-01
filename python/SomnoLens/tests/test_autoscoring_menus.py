@@ -22,7 +22,8 @@ CONFIGS = {'p1': entry(eog_right='IO', emg='EMG'), 'p2': entry(eog_right='IO', e
 
 def test_an_eog_menu_offers_only_what_tool_2_declares():
     counts = A.eog_counts(CONFIGS, A.GSSC_EOG_ROLES)
-    assert counts == {'L − R bipolar': 0, 'L and R separately': 0, 'Left only': 0, 'Right only': 3, 'None': 3}
+    assert counts == {'L − R bipolar': 0, 'L and R separately': 0, 'Left only': 0, 'Right only': 3,
+                      'Horizontal (hEOG)': 0, 'Vertical (vEOG)': 0, 'None': 3}
     assert A.menu_options(counts, 3) == [('Right only', 'Right only'), ('None', 'None')]
     # the former default (bipolar) is no longer offered: the first choice every recording allows
     assert A.menu_default(counts, 3, 'L − R bipolar', A.GSSC_EOG_PREFERRED) == 'Right only'

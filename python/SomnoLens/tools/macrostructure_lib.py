@@ -421,8 +421,10 @@ def load_lights_from_summary_txt(path, col='Luminosité'):
 
 def detect_lights_from_channel(edf_path, ch_name, epoch_s):
     """Per-epoch light state from a step channel of the recording (Compumedics 'Light': 1 = ON, 0 = OFF).
-    Only that channel is read (`include=` at read time). Returns a boolean array (True = ON)."""
+    Only that channel is read (`include=` at read time). Returns a boolean array (True = ON). Raises when the channel
+    holds samples that are not numbers (a damaged file): the next lights source is tried."""
     raw = RL.read_raw(edf_path, include=[ch_name], add_online_reference=False, preload=True)
+    RL.check_finite(raw)
     x = raw.get_data()[0]
     sf = raw.info['sfreq']
     n_per_epoch = int(round(epoch_s * sf))
@@ -825,13 +827,14 @@ def compute_odi(events_df, remap, tst_min, threshold_pct, xml_path, cls, off_idx
 # ---------------------------------------------------------------------------
 def load_spo2_signal(edf_path, ch_name):
     """Read ONE channel (`include=` at read time) -> (values in %, sfreq). A channel stored as a
-    fraction (max <= 1) is rescaled to %, which the caller reports."""
+    fraction (max <= 1) is rescaled to %, which the caller reports. Raises when the channel holds samples
+    that are not numbers (a damaged file, whose other values are not trustworthy either): T90 is not computed."""
     raw = RL.read_raw(edf_path, include=[ch_name], add_online_reference=False, preload=True)
+    RL.check_finite(raw)
     x = raw.get_data()[0].astype(float)
     sf = float(raw.info['sfreq'])
     rescaled = False
-    finite = x[np.isfinite(x)]
-    if len(finite) and np.nanmax(finite) <= 1.0:
+    if len(x) and np.max(x) <= 1.0:
         x = x * 100.0
         rescaled = True
     return x, sf, rescaled

@@ -2,7 +2,7 @@
 
 ## Project overview
 
-**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, preprocessing with epoch flagging and rejection, spectral features. The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
+**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, near-identical channels, preprocessing with epoch flagging and rejection, spectral features. The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
 
 **Name**: SomnoLens since 2026-10-29, formerly `Inspect_EDF` (the name of its first tool; the tool-1 files `1_inspect_edf_*` keep it). The conda environment was renamed `inspect_edf` → `somnolens` at the same time. Always write "SomnoLens" next to "EEG" or "sleep": "somnolens" is a common word (sleepiness in Danish, Swedish, Norwegian). Reports written before the rename keep the former absolute paths.
 
@@ -32,7 +32,8 @@ SomnoLens/
 │   ├── brainvision_lib.py                       # BrainVision reading (.vhdr + .vmrk + .eeg), in the shape of the EDF header: every tool that reads a recording (tools/plan_brainvision.md)
 │   ├── curry_lib.py                             # Curry 9 reading (.cdt + .cdt.dpo), in the shape of the EDF header (formerly tools_curry/curry_header.py + curry_io.py)
 │   ├── recording_lib.py                         # One way to read a recording, EDF, BrainVision or Curry: header, channel table, start, acquisition, signal, online reference, EOG reference: tools 0-7 and the libraries (edf_io_lib imports it at call time)
-│   ├── channel_check_lib.py                     # Checks of the channels given to a tool (noisy / dead electrode, mastoid, EOG; ECG and chin EMG amplitude): warnings only, tools 0, 3bis, 6 (comparison columns), 7 (log)
+│   ├── channel_check_lib.py                     # Checks of the channels given to a tool (noisy / dead electrode, mastoid, EOG; ECG and chin EMG amplitude; near-identical channels): warnings only, tools 0, 3bis, 6 (comparison columns), 6bis, 7 (log)
+│   ├── identical_channels_lib.py                # Page 6bis: a recording read once, its distances kept (.npz), the thresholds applied, tables, figures, reports, study summary
 │   ├── study_files_lib.py                       # Names registry (config_param/file_names.json), choice of the companion suffixes, where each input is found: tools 0, 2, 3, 3bis, 4, 5, 5bis, 6, 7 (no EDF reading)
 │   ├── autoscoring_lib.py                       # Tool 3bis step 1 (GSSC, YASA, SleepFM scoring + figures), shared with tool 0
 │   ├── sleepfm_lib.py                           # SleepFM-Clinical for tool 3bis: model download/locate, montage, inference
@@ -54,6 +55,7 @@ SomnoLens/
 │   ├── 5_compute_sleep_macrostructure_voila.ipynb   # Sleep macrostructure metrics: TIB/SOL/TST/WASO/SE, latencies, AHI, PLM, ODI, T90 (Voila GUI)
 │   ├── 5bis_exclude_sleep_macrostructure_voila.ipynb # Participant selection on macrostructure criteria, live distributions (Voila GUI)
 │   ├── 6_quality_overview_voila.ipynb           # Quality overview (Voila GUI)
+│   ├── 6bis_identical_channels_voila.ipynb      # Near-identical channels: electrode bridges, shorts, an electrode picking up another site (Voila GUI)
 │   ├── 7_preprocessing_voila.ipynb             # Preprocessing + epoch rejection, incl. optional PSD smoothing before the 1/f fit (Voila GUI)
 │   ├── 8_reject_manually_voila.ipynb           # Manually reject flagged epochs, Phase 2b (Voila GUI)
 │   ├── 8_reject_manually_batch.py              # Manually reject flagged epochs, database-level batch report
@@ -172,8 +174,8 @@ did, and a late jump of several versions costs more than following them). **Refr
 numpy 2.5, pandas 2.3 (pandas 3: its own task), scipy 1.18, mne-base 1.13, matplotlib-base 3.11, YASA 0.8, statsmodels
 0.15, scikit-learn 1.9, torch 2.14. Measured against the former environment: no flag, decision, exclusion or
 macrostructure metric changes, on the synthetic and on the real nights; a float noise in tool 9 (up to 2e-7 dB) and on
-the flat end of the real nights (rounding noise, every epoch rejected: *Flat epochs in the comparison with the median
-channel*, *Planned modules*); tool 3bis's stages identical (night 100: YASA 0.8.1 = 0.6.5, GSSC and SleepFM the same
+the flat end of the real nights (rounding noise, every epoch rejected; left out of the comparison with the median channel
+since 2026-11-24, §6 *Epochs without signal*); tool 3bis's stages identical (night 100: YASA 0.8.1 = 0.6.5, GSSC and SleepFM the same
 941 stages); the images redrawn. Code adapted: YASA 0.8 (§3bis), `np.trapz` → `np.trapezoid` (numpy 2.5),
 `boxplot(tick_labels=)` and `with_extremes(bad=)` (matplotlib 3.11). The real goldens were taken again.
 
@@ -245,12 +247,13 @@ my_study/                               <- pick this folder in every tool
 ├── derivatives/
 │   ├── autoscoring_gssc/data/          (tool 3bis)
 │   ├── features_macrostructure/data/   (tool 5)
+│   ├── identical_channels/data/        (page 6bis)
 │   ├── preproc_epo/data/                   (tool 7)
 │   ├── rejection_manual/data/          (tool 8)
 │   ├── rejection_auto/data/            (tool 8bis)
 │   └── features_spectral/data/         (tool 9)
 ├── reports_inspection/                 <- tool 1
-└── reports_<step>/data/                <- one per tool (3bis, 5, 6, 7, 8, 8bis, 9)
+└── reports_<step>/data/                <- one per tool (3bis, 5, 6, 6bis, 7, 8, 8bis, 9)
 ```
 
 - **Pick the study folder, never `data/`**, in every tool. Tools 1, 2, 3, 3bis, 4 and 6 have no separate
@@ -308,6 +311,7 @@ voila tools/4_remap_events_edf_voila.ipynb
 voila tools/5_compute_sleep_macrostructure_voila.ipynb
 voila tools/5bis_exclude_sleep_macrostructure_voila.ipynb
 voila tools/6_quality_overview_voila.ipynb
+voila tools/6bis_identical_channels_voila.ipynb
 voila tools/7_preprocessing_voila.ipynb
 voila tools/8_reject_manually_voila.ipynb
 voila tools/8bis_reject_automatically_voila.ipynb
@@ -358,15 +362,16 @@ a test is added or changed).
 **Which level to run.** At each implementation the level is proposed to the user with a recommendation (a
 change that only adds tests or touches no tool: quick; a change to a tool: standard on that tool and its
 downstream ones; before a merge or after a change to a shared module: full). **Tool markers** `tool0`, `tool1`,
-`tool3`, `tool3bis`, `tool4`, `tool5`, `tool5bis`, `tool6`, `tool7`, `tool8`, `tool8bis`, `tool9` select the tests of the
-tools concerned. Selection rule: the modified tool + every tool downstream in the chain
+`tool3`, `tool3bis`, `tool4`, `tool5`, `tool5bis`, `tool6`, `tool6bis`, `tool7`, `tool8`, `tool8bis`, `tool9` select the tests
+of the tools concerned. Selection rule: the modified tool + every tool downstream in the chain
 (5 → 5bis → 6 → 7 → 8bis → 8 → 9) + every tool importing a modified shared module
 (`participant_selection_lib` → 5 to 9, `qc_rejected_epochs_lib` → 0, 8, 8bis, 9, `edf_io_lib` → 0, 1, 1bis, 3, 3bis,
 5 to 9 (every library imports it: custom stages, the hypnogram), `recording_lib` / `brainvision_lib` / `curry_lib` → every tool
 that reads a recording (0 to 7, `test_brainvision_*.py`, `test_curry_*.py`),
 `autoscoring_lib` → 0, 3bis, `sleepfm_lib` / `autoscoring_compare_lib` → 3bis, `macrostructure_lib` → 0, 5, 5bis, `quality_lib` → 0, 5, 6,
 `preprocessing_lib` → 0, 7, 8, 8bis (the last two through `qc_rejected_epochs_lib`), `autoreject_lib` → 0, 8bis,
-`spectral_lib` → 0, 9; `chaincache.TOOL_DEPS` lists them for tools 5 to 9). Tool 0 mirrors the
+`spectral_lib` → 0, 9, `channel_check_lib` → 0, 3bis, 6, 6bis, 7, `identical_channels_lib` → 6bis; `chaincache.TOOL_DEPS`
+lists them for tools 5 to 9, page 6bis is outside the chain). Tool 0 mirrors the
 batch tools, so a change to a tool it mirrors also runs `tool0` (`test_tool0.py` compares them).
 
 **Chain reuse** (`tests/chaincache.py`): the chain fixture does not rerun the whole chain each session. It
@@ -390,12 +395,21 @@ test must point it at a copied `preproc_epo`.
   a silent signal, every epoch with ≥ 1 s of burst flagged on Fp1 and no other. Tool 9: alpha W > N2 on O1
   and O1 > Fp1 in W, the N2 spindle peak on C3 (12–14 Hz above 9–11 and 16–20 Hz, dropped channels skipped),
   aperiodic exponent N3 > W. Thresholds sit well under the measured margins (commented in the file).
+- `test_identical_channels.py` (quick + 1 standard, marker `tool6bis`, signals and BrainVision naps written by the test with
+  `tests/brainvision_files.py`, positions from the standard names): `channel_check_lib`'s near-identical functions (the
+  distance of a noisy copy and of independent channels, the epochs without signal left out, EEG only, a chain = one group, the
+  healthy neighbours, the positions, the host on a 33-electrode cap: carried, two bridged neighbours both hosts, a mixture
+  undecided, no positions or a PSG unknown), `identical_channels_lib` (a nap read once, kept, its thresholds applied, tool 2's
+  names, the report; the study summary over three naps), then the page on two naps (standard): tables, reports, summary, and a
+  stricter cutoff with Skip ticked that reads nothing again.
 - `test_brainvision_lib.py` (quick, recordings written by hand, `tests/brainvision_files.py`): the reader. `test_brainvision_tools.py`
   (standard, markers `tool1`, `tool2`, `tool3`, `tool6`): the tools on BrainVision. Tool 1: filters, resolution, impedances, the
   checks *not applicable*, Section 1.3, a recording whose `.eeg` is gone goes to the failed list and the others are read, a pause.
   Tool 2: the whole page with its default choices (scan, online reference, context menus, *Preview & Save*, Section 7) and a
   recording it cannot read. Tool 3: hypnograms beside `.vhdr`. Tool 6: the same two nights in EDF and in BrainVision give the same
-  metrics and flags; the high-pass of a DC-coupled recording. They write their recordings themselves, **never `synthetic.py`**:
+  metrics and flags; the high-pass of a DC-coupled recording; a damaged recording (samples that are not numbers,
+  `brainvision_files.damage_from`) and an error forced in one participant's analysis each fail that participant only (*Recording
+  formats → Samples that are not numbers*). They write their recordings themselves, **never `synthetic.py`**:
   it belongs to `BASE_DEPS`, and changing it would rerun the chain. `test_autoscoring_formats.py` (quick + 2 standard, markers
   `tool3bis`, `tool0`): the reading of `autoscoring_lib` (TP9 / TP10, the online reference recreated only when needed, the EOG
   reference, each signal against what was written), `channel_check_lib`'s checks, tool 3bis on BrainVision (GSSC + YASA), the
@@ -735,6 +749,7 @@ instead of restating them. Only tool-specific deltas are kept inline.
   | `autoscoring_compare_lib` | tool 3bis step 2 (Score_EDF's alignment, recalibrations, agreement, figures) | 3bis |
   | `macrostructure_lib` | tool 5 (`METRICS` registry, `compute_recording`, night report) | 0, 5, 5bis |
   | `quality_lib` | tool 6 (channel metrics, flags, hypnospectrogram colour rule, figures) | 0, 6 |
+  | `identical_channels_lib` | page 6bis (a recording read once, its distances kept, the thresholds applied, tables, figures, reports, study summary; the rule is `channel_check_lib`'s) | 6bis |
   | `preprocessing_lib` | tool 7 (preprocessing, flagging methods, tables, heatmap) | 0, 7, `qc_rejected_epochs_lib` |
   | `autoreject_lib` | tool 8bis (channel-first then epoch rule, decision tables) | 0, 8bis |
   | `spectral_lib` | tool 9 (PSD, specparam fit, band measures, aggregates, report pieces) | 0, 9 |
@@ -853,7 +868,7 @@ instead of restating them. Only tool-specific deltas are kept inline.
   (`preproc_epo_v2` with its decisions in `rejection_auto`): the run is recognised, its new decisions go to
   `rejection_auto_v2`, the former ones stay reachable with *Choose another…*, their registry rows stay the first run's.
   Nothing is migrated.
-- **Participant selector (`ParticipantSelector`, tools 5, 6, 7, 8bis, 9)**: replaces the one-checkbox-per-
+- **Participant selector (`ParticipantSelector`, tools 5, 6, 6bis, 7, 8bis, 9)**: replaces the one-checkbox-per-
   participant lists (unreadable on a large database). Mode **All participants** / **Subset only**; in
   subset mode an **add box** (`Combobox`, autocompletion offering only the participants not selected yet,
   validated on Enter) feeds a **tag box** (`TagsInput`: shows the subset, `x` removes; an unknown typed id is
@@ -1102,7 +1117,8 @@ instead of restating them. Only tool-specific deltas are kept inline.
   `multiple` is **cyan** (clearly outside the six method hues, it used to be a dark red confusable with
   `amplitude`). Six categories cannot reach the normal-vision ΔE floor of 15, so identity is **never carried
   by colour alone**: every plot ships a legend and/or method-coloured channel labels. `CTX_COLOR`
-  (EOG/EMG/ECG context traces) deliberately sits **outside** the method hues (teal / olive / sienna) so a
+  (EOG/EMG/ECG context traces; `hEOG` / `vEOG` in the EOG teal, a label holding `EOG` is drawn at the EOG scale) deliberately
+  sits **outside** the method hues (teal / olive / sienna) so a
   context trace never impersonates a rejection method. Changing the palette changes rendered PNGs (not
   byte-neutral).
 - **Fixed clinical display scales for per-epoch montages (`DISPLAY_SCALE_UV`)**: the tool-8 per-epoch
@@ -1135,7 +1151,14 @@ instead of restating them. Only tool-specific deltas are kept inline.
   - **Montage geometry** (`plot_epoch_montage`): `row_in = clip(MONTAGE_MAX_H_IN / n_rows,
     MONTAGE_ROW_MIN_IN, MONTAGE_ROW_IN)`: a no-op up to 26 rows. Label font and trace width follow
     `row_in`. Figure width 12 → 14 in above the threshold, keyed on the montage's **total** channel count
-    so the figure does not resize when the displayed subset changes.
+    so the figure does not resize when the displayed subset changes. **Traces as their extremes above the threshold**
+    (2026-11-30, `plan_explorer_refresh` 3.6, tools 0 and 8): each trace (the window, the current epoch, the context
+    rows) is drawn through `min_max_trace`, the samples that keep the minimum and maximum of each group of consecutive
+    samples, in their time order, with `2 × 100 × figure width` groups across the window (about two per pixel column at
+    the 100 dpi both tools show it at). The same lines to the eye (on a synthetic 64-channel montage, 5 % of the pixels
+    differ, nearly all by one anti-aliasing level), about ten times fewer points at 500 Hz: the Agg drawing of a
+    64-channel cap went from 1.2 to 0.35 s. The trace colours (`_epoch_channel_method`) and the boxed steepest jump are
+    computed on every sample. At or below the threshold `n_groups=None`: every sample, the same plot calls as before.
   - **Channel display filter** (`select_montage_channels` + `plot_epoch_montage(show_channels=…)`):
     `all` / `flagged only` / `flagged + neighbours` / `worst N by p-p` / explicit list, always returned in
     **file order** (never re-sorted by badness, so the spatial reading survives). The title states
@@ -1314,12 +1337,43 @@ instead of restating them. Only tool-specific deltas are kept inline.
     than 3 EEG, only *flat* (under 1 µV on more than 20 % of the epochs). A movement that disturbs every channel does not count.
     The EOG, unlike the EEG because of the eye movements: *noisy* when its median standard deviation exceeds 100 µV, *flat*
     under 1 µV. A bad mastoid matters most: C3-M2 = C3 - M2, so its noise enters every derivation that uses it, unseen.
+  - **Epochs without signal (2026-11-24, `tools/plan_flat_epochs_median.md`)**: `compared_with_median(stds, pool)` leaves out an
+    epoch whose median channel is under `FLAT_UV` (1 µV, the library's *flat*; no EEG, EOG or EMG is that small) and returns
+    `(noisy share, dead share, number of epochs compared)`, the shares counted over the epochs holding a signal (NaN when none
+    does). At the flat end of a night (electrodes removed before the recording stops) every channel sits at numerical zero, or
+    on one bit of the converter: the ratio of two rounding noises counted noisy or dead epochs at random, and the count moved
+    with the numerical libraries (Fp1 of the real night 731: 0 % with MKL, 0.54 % with OpenBLAS). When epochs are left out,
+    the warnings say over how many epochs they count (`noisy on 100% of the 17 epochs holding a signal, of 20 spread over the
+    recording`); otherwise every text is unchanged. No epoch holding a signal = no comparison, and the *flat* line speaks, as
+    with fewer than 3 EEG. Tool 6 follows (§6 *Epochs without signal*).
+  - **Samples that are not numbers (2026-11-30)**: the checks read only their epochs (lazily), so instead of
+    `recording_lib.check_finite` (a pass over the whole recording) each epoch they read goes through
+    `_raise_if_not_numbers`: a NaN or infinite sample raises `ValueError('samples that are not numbers (NaN or infinite) in
+    the epoch starting at h:mm:ss: the file is probably damaged, copy it again from its source')`, for the first such epoch
+    met. `epoch_std_uV` (the EEG / EOG checks, tool 6's comparison), `context_amplitude` (ECG / EMG) and
+    `epoch_distances_uV2` (page 6bis, every epoch) do it. Their callers already treat a raise as *check not done* (tools 3bis,
+    7, 0: a warning) or as the failure of the recording (page 6bis). *Recording formats → Samples that are not numbers*.
+  - **Near-identical channels (2026-11-24, `tools/plan_identical_channels.md`, page 6bis, §6bis)**: two EEG electrodes that
+    record the same signal, by their **electrical distance** (the variance of their difference, µV², Tenke & Kayser 2001; the
+    reference cancels in a difference). `eeg_channel_names` (EEG by `detect_channel_types`, never EOG, EMG, ECG: a leg or chin
+    EMG is nearly empty on the band, two of them look close without being identical), `epoch_distances_uV2(raw, picks, epochs,
+    progress)` (each 30-s epoch filtered 0.5-30 Hz, `IDENTICAL_BAND_HZ`, cut into 2-s epochs, `SEGMENT_S`, as MNE's
+    `compute_bridged_electrodes`; the epoch's value = the median of its 15 distances; read epoch by epoch, since MNE's function
+    loads the whole night: about 7 GB for 64 channels over 8 h at 500 Hz), `near_identical_shares` and `shares_by_third` (the
+    epochs without signal left out, as `compared_with_median`), `median_distances`, `square`, `identical_groups` (a chain is one
+    group), `healthy_channels`, `channel_positions` (the file's, else `colin27_1005` by name: MNE 1.13's name of
+    `standard_1005`), `host_roles`. Near-identical = under `IDENTICAL_UV2` (3 µV²) on more than `IDENTICAL_SHARE` (50 %) of the
+    epochs holding a signal. The calibration and the host rule: §6bis. Warns only: page 6bis decides nothing.
   - `context_amplitude_warnings(path, cfg_entry, roles)`: 30 epochs. ECG: R waves (found on 5-30 Hz, measured on 1-40 Hz)
     outside 0.1-5 mV, or no heart rate in 30-120 per minute (*does not look like an ECG*). Chin EMG: RMS 10-100 Hz with the mains
     notched over 100 µV. Both: the mains (50 or 60 Hz, ±1 Hz) holding more than half of the 1-100 Hz power. An amplitude out of
     range comes with its factor to the typical value (1 mV, 5 µV) rounded to a power of ten (`decade`): an order of magnitude,
     to confirm on the hardware (an auxiliary input with its own gain). The measures themselves are `context_amplitude(path,
     orig, role, divide_by)` (None for a channel absent from the recording), which tool 2's `context_gain_advice` also uses.
+    `context_amplitudes(path, {role: orig}, divisors)` measures several of them with **one opening** of a BrainVision or
+    Curry recording (opening a Curry recording loads its whole file), an EDF once per channel (its channels may have
+    different rates, which one read would bring to the fastest): the same numbers. `context_amplitude` and
+    `context_amplitude_warnings` go through it (2026-11-30): tool 7's and tool 3bis's checks open a Curry night once, not twice.
   - **After tool 2's correction (2026-11-13)**: a context channel (EOG, ECG, chin EMG) with a factor in tool 2's `context_gain`
     is judged divided by it, and its warning says so (`… after the correction set in tool 2 (divided by 100)`, `divided_text`).
     Without a factor every text is unchanged.
@@ -1456,11 +1510,13 @@ instead of restating them. Only tool-specific deltas are kept inline.
   pre-filled as an editable selection so the user can correct misses.
 - **Context-channel detection (`detect_context_channels`, tool 2)**: a **header-scan** variant of the same
   *transducer-type OR name* convention, used by `2_select&remap_channels_edf*` Section 3 to declare
-  per-configuration EOG-Left/EOG-Right/EMG/ECG "context" channels. Unlike `detect_channel_types` (which
+  per-configuration EOG-Left/EOG-Right/hEOG/vEOG/EMG/ECG "context" channels. Unlike `detect_channel_types` (which
   reads an MNE `Raw`), this one operates on the scanned header dataframe (`df_full`) because tool 2 never
   loads signal, and it **tolerates a missing `transducer_type` column** so a header without that field
-  still works by channel name alone. EOG-side heuristics: `E1|LOC|left|gauche` → left, `E2|ROC|right|droit` →
-  right (any unsided EOG fills the first empty L/R slot, user can swap).
+  still works by channel name alone. One copy, in `edf_io_lib` (tools 2 and 0 import it). The bipolar EOG first, by name
+  (`HEOG_NAME_RE`, `VEOG_NAME_RE`: hEOG / HEO / H-EOG / EOG-H, the same with V); then, among the other EOG, the sides:
+  `E1|LOC|left|gauche` → left, `E2|ROC|right|droit` → right (any unsided EOG fills the first empty L/R slot, user can swap;
+  a bipolar EOG never does). `detect_channel_types` types `HEO` / `VEO` EOG by name too.
 - **ipywidgets `Box` stray per-row scrollbars**: jupyter-widgets ships
   `.widget-box { box-sizing: border-box; overflow: auto; }`, so any bordered + padded `HBox`/`VBox` row
   whose children overflow the content box by even 1–2 px renders a per-row ▲▼ vertical scrollbar the user
@@ -1619,9 +1675,9 @@ channels and the would-be exclusion; shown once step 7 has decided on 30 s epoch
 **rescoring** box (stage buttons, GSSC buttons, save) and the **annotation** box, and the **display settings**
 last (signal, spectrogram channel, channel subset, ± context, context traces, scales). The navigator is drawn
 at the montage's width (12 in, 14 on a dense montage) with its left / right margins (17 % / 84 %); both are
-rendered without a tight bounding box (`fig_to_png(tight=False)`, the montage's bottom margin widened for its
-time axis) and stretched to the page width (`FIG_LAYOUT`, max 1500 px), so the spectrogram and the traces line
-up and the traces get bigger. Content:
+rendered without a tight bounding box (the montage through `fig_to_png(tight=False)`, its bottom margin widened for
+its time axis; the navigator from its kept pixels, *What a change redraws* below) and stretched to the page width
+(max 1500 px), so the spectrogram and the traces line up and the traces get bigger. Content:
 the navigator (tool 0's own: 30 s-window spectrogram of a chosen channel, log guarded with
 `np.where(sxx > 0, sxx, nan)`, coloured with tool 6's rule `quality_lib.spectrogram_colour_scale` (viridis,
 dead columns grey, robust to a data gap) and a colour scale `dB (µV²/Hz)` in the right margin; the hypnogram
@@ -1656,6 +1712,37 @@ scoring): GSSC's hypnogram dashed orange on the navigator (in its legend; **"Sho
 checkbox `cb_gssc_nav`, on by default, in the GSSC row), `GSSC <stage> (p %)` in the status line (green =
 same as the hypnogram in use, red = different), **Next disagreement** (next W/N1/N2/N3/R epoch where they
 differ) and **Use GSSC's stage** (rescores the current epoch with it): the automatic scoring as a suggestion.
+
+**What a change redraws** (2026-11-30, `tools/plan_explorer_refresh.md`; the lag was felt on 64-channel recordings):
+- **One image widget per figure, created once** (`img_nav`, `img_montage`, `img_detail` + `html_detail_table`): a refresh
+  replaces its picture, no widget is created (they piled up in the kernel and the browser) and nothing flickers. A figure
+  that fails is hidden and its error written on a red line under it (`html_nav_msg`, `html_montage_msg`,
+  `html_detail_msg`; the last one also says while the PSD of a stage's reference is computed).
+- **Each change redraws only what it concerns.** An epoch change (`show_epoch`): the montage, the detail panel, the status
+  line and the navigator's cursor only. A scale, *Channels*, `± context` (updated on release, as the epoch slider), *Show
+  EOG/EMG/ECG*, a step-6 box with *Channels: ticked in step 6*: the montage only. *Epoch n° offset*: the montage and the
+  status line. *Hypnogram*, *Show it on the navigator*, a new GSSC scoring: the navigator and the status line.
+  *Spectrogram*: the navigator, its spectrogram computed again. An annotation added or deleted: the navigator, the
+  montage and the list. A rescoring, a signal change, a load, steps 6 and 7: everything (`render_explorer`).
+- **The navigator is drawn once** (`render_navigator`, outside pyplot: `Figure` + `FigureCanvasAgg` at 100 dpi) without
+  its cursor, and its pixels are kept (`STATE['nav']`). An epoch change draws the red cursor over them (matplotlib's
+  blitting: `restore_region`, `draw_artist`) and encodes them with `plt.imsave` (the very PNG `savefig` writes): the same
+  image as the navigator drawn whole, cursor included (checked by a test). A rescoring marks it to be drawn again. Its
+  spectrogram is an `imshow` of the regular grid (30 s windows every 15 s, 1/30 Hz: the cells of the former
+  `pcolormesh`, about five times faster), and REM is one line, a segment per REM bout.
+- **The 1/f fits of an epoch are computed once** (`qc_rejected_epochs_lib.epoch_fits`, given to
+  `epoch_channel_values(fits=)`; `None`, tool 8's call, computes them there as before). They depend only on the epoch's
+  PSD, so a rescoring keeps them; tool 0 keeps those of the current epoch and its two neighbours (`STATE['fits']`, emptied
+  with the PSDs in `build_display`): each fit holds its specparam model, a night of them on a cap would fill the memory.
+- **The next epoch is prepared ahead** (`prefetch_next`): once an epoch is on screen, the PSD and the fits of the next one
+  are computed while it is looked at. A click that comes earlier waits for the rest of it, never longer than the drawing
+  it saves.
+- Measured through the notebook driver on synthetic recordings (the Python side of a refresh, this PC, the old and new
+  page one after the other): an 8-channel PSG night at 256 Hz, next epoch 1.3 → 0.45 s, a montage setting 1.4 → 0.25 s,
+  the hypnogram shown 1.3 → 0.25 s; a 64-channel cap at 500 Hz, next epoch 3.1 → 1.65 s (then 0.8 s prepared ahead), a
+  montage setting 3.0 → 1.2 s, the hypnogram shown 3.4 → 0.15 s. The montage, then the slowest piece on a cap, is drawn
+  with its traces' extremes above 12 channels (*Cross-cutting → High-density montage support*): 1.4 → 0.55 s. Times vary
+  by up to a factor 3 with the PC's load (memory, other programs).
 
 **Inspection report** (`cb_report`, on by default): `<study>/reports_live_explore/<subtree>/` holds
 `{file_id}_inspection_log.tsv` (`file_id, time, step, action, details`, **appended across sessions**: step
@@ -1795,11 +1882,12 @@ Condition 3 is required for EDFs exported by `mne.export.export_raw()`, which wr
 
 **Section 5: Define the re-reference method**: Section 5 groups configurations by their post-remap canonical channel set (the channels resulting from the Section 4 harmonization), so a re-reference method is defined **once per unique harmonised montage** rather than once per raw configuration. Original configurations that become identical after remapping share a single panel (its title lists the original configs it covers, e.g. `config. 1 (n=26) + config. 3 (n=4)`). On save, the chosen method is fanned out to every original configuration in the group, so `reref_plan_by_config` stays keyed by the original config label and Sections 6/7 are unaffected.
 
-**Section 3: Identify context channels (EOG L/R, EMG, ECG)**: an **optional** step that declares, **per
-channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`, `emg`, `ecg`) so any
-downstream tool can pull them in on demand without re-detecting them ad hoc. The scan builds one accordion
-panel per configuration, each with four editable `Dropdown`s auto-filled by
-`detect_context_channels` (see *Cross-cutting procedures*, pick `(none)` if a channel is absent). "Save
+**Section 3: Identify context channels (EOG, EMG, ECG)**: an **optional** step that declares, **per
+channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`, `eog_horizontal`, `eog_vertical`, `emg`,
+`ecg`) so any downstream tool can pull them in on demand without re-detecting them ad hoc. The scan builds one accordion
+panel per configuration, each with six editable `Dropdown`s auto-filled by
+`edf_io_lib.detect_context_channels` (see *Cross-cutting procedures*, pick `(none)` if a channel is absent; tool 2's own
+copy is gone since 2026-11-30, tool 0 already imported it). "Save
 context selection" stores the choices in `context_by_config`, keyed by config label, which Section 6 fans out
 to each participant like `remap`/`ref_channels`. The result is an **additive, backward-compatible**
 `context_channels` block appended to each participant entry, its **keys the original EDF channel names** (so a
@@ -1810,7 +1898,25 @@ downstream tool can pass them straight to `include=` at read time):
 ```
 The block is **omitted entirely when no context channel is selected**, so channel configuration files
 produced without using Section 3 stay byte-identical. Absent/`null` entries mean "not declared" and every
-consumer must treat that as non-fatal. Tool 3bis (the EOG / EMG inputs of its models) and tool 7 (the context
+consumer must treat that as non-fatal.
+
+**Two kinds of EOG (2026-11-30, `tools/plan_context_eog.md`)**: *EOG Left* / *EOG Right* (`eog_left`, `eog_right`) hold one
+electrode per eye (E1 / E2, LOC / ROC, an IO); *hEOG* / *vEOG* (`eog_horizontal`, `eog_vertical`) hold one **bipolar** channel
+per pair of electrodes, horizontal (the two outer canthi) or vertical (above and below one eye), as many amplifiers record
+them (`hEOG` / `vEOG` in a Curry study, `HEO` / `VEO` on a Neuroscan amplifier). One kind or both, any format (EDF,
+BrainVision, Curry), picked by hand when the detection misses them. Additive keys, written after the EOG of one eye, so a JSON
+without them stays byte-identical:
+```json
+"y_S005": { "config": "config. 1", "remap": {…}, "ref_channels": [],
+            "context_channels": {"eog_horizontal": "hEOG", "eog_vertical": "vEOG", "emg": "EMG", "ecg": "ECG"} }
+```
+A bipolar channel holds no reference term: no tool references it (`recording_lib.eog_reference` concerns the EOG of one eye
+only); it is divided by its *Divide by* like any context channel. The detection (`HEOG_NAME_RE` / `VEOG_NAME_RE` of
+`edf_io_lib`: `hEOG`, `HEOG`, `H-EOG`, `EOG-H`, `HEO`, the same with V) never puts them in *EOG Left* / *EOG Right*: they used
+to fill those two menus in file order (on a Curry study: *EOG Left* = vEOG, *EOG Right* = hEOG, so tool 3bis's `L − R bipolar`
+gave GSSC vEOG − hEOG). `HEO` / `VEO` are typed EOG by name everywhere (`brainvision_lib.EOG_NAME_RE`, the BrainVision and Curry
+readers; `recording_lib.EOG_NAME_RE`, never an EEG electrode in tool 3bis; `detect_channel_types`, tool 1). One electrode of
+a pair (`HEOL`, `VEOU`…) is declared by hand. Tool 3bis (the EOG / EMG inputs of its models) and tool 7 (the context
 companion shown under each epoch in tool 8) read it; the other tools ignore it (they read only the `remap` keys).
 
 **Divide by: an input gain the file does not declare (2026-11-13, phase 4 ter of `tools/plan_brainvision.md`)**. A context
@@ -1819,8 +1925,16 @@ BrainVision study of the plan, the ECG and the chin EMG go through a BIP2AUX ada
 that the Recorder workspace does not compensate. Beside each context menu, a **Divide by** field (`BoundedFloatText`, 1 by
 default = as recorded, 0.001-10 000), per configuration and fanned out like the menus. Under the menus, a line per ECG / chin
 EMG (`channel_check_lib.context_gain_advice`) gives their amplitude on the **first 3 recordings** of the configuration
-(`AMPLITUDE_CHECK_RECORDINGS`, `context_amplitude`, the one channel read, measured once per recording and channel), divided
-by the field: green within the usual range (R waves 0.1-5 mV, RMS up to 100 µV), amber outside it with the factor that brings
+(`AMPLITUDE_CHECK_RECORDINGS`), divided by the field. **Read on demand** (2026-11-30): the scan reads no signal and the lines
+say *amplitude not checked yet*; the **Check amplitude** button (role `read`, beside *Save context selection*, a progress bar
+over the recordings and the name of the one being read) reads the ECG and chin EMG chosen in the menus with
+`context_amplitudes`, **one opening per recording** for both (an EDF once per channel: its channels may have different
+rates, which one read would bring to the fastest), and keeps what it read: a *Divide by* change updates the line without a
+read, a menu set to a channel not read yet says *not checked yet*, a second click reads only what is missing, an unreadable
+recording gives its line a warning and the others go on. Why: the check ran inside the *Scan* callback, and opening a Curry
+recording loads its whole file (about 40 s for a 7.6 GB night), so *Save selection* (Section 2) waited minutes for its turn
+(the kernel runs one click at a time) and the page looked frozen. The line: green within the usual range (R waves 0.1-5 mV,
+RMS up to 100 µV), amber outside it with the factor that brings
 the median recording to the usual value, rounded to a power of ten (*… about 100 times the usual 1 mV: its input may have a
 gain the file does not declare (an adapter such as BIP2AUX amplifies by 100). Set Divide by to 100?*). It proposes, it never
 fills the field. The EOG fields have no amplitude line (tools 3bis and 7 check the EOG). Saved as an **additive, optional**
@@ -1911,16 +2025,18 @@ their names (`derivatives/autoscoring_gssc/`, `reports_autoscoring_gssc/`).
 outputs), `cb_yasa`, `cb_sleepfm` (disabled when the model's packages are missing: `GSSC_OK`, `YASA_OK`,
 `sleepfm_lib.SLEEPFM_DEPS_OK`). Each model reads only the channels it needs, from tool 2's configuration:
 - **GSSC**: unchanged (below), EOG modes `L − R bipolar` (default), `L and R separately`, `Left only`,
-  `Right only`, `None` (the single-side modes reproduce Score_EDF, which gave GSSC one EOG channel).
+  `Right only`, `Horizontal (hEOG)`, `Vertical (vEOG)`, `None` (the single-side modes reproduce Score_EDF, which gave GSSC one
+  EOG channel; the last two: tool 2's bipolar EOG, below).
 - **YASA** (`score_night_yasa`, Score_EDF's `infer_yasa`): one EEG (`dd_yasa_eeg`, C4 by default, else C3, YASA's
-  preference), one EOG (`dd_yasa_eog`: `Left` default, YASA's recommendation, `Right`, `None`) and one chin EMG
+  preference), one EOG (`dd_yasa_eog`: `Left` default, YASA's recommendation, `Right`, `Horizontal`, `Vertical`, `None`) and one chin EMG
   (`dd_yasa_emg`: `Chin EMG declared in tool 2` = `context_channels.emg`, default; `None`; or an EDF channel picked
   by hand, the list filled at scan with every channel name of the recordings, EMG / chin / menton names first,
   read from the headers; the same name for every recording, a recording without it scored without EMG, noted;
   recorded as `emg_choice` / `emg_used`), unfiltered (YASA filters itself and says not to filter before), the
   recording scored whole from t = 0 (epoch i = expert line i). No demographics.
 - **SleepFM** (`score_night_sleepfm`): the AASM derivations present among F3, F4, C3, C4, O1, O2 (else up to 3
-  other electrodes under generic BAS names), both EOG (`EOG1` = left, `EOG2` = right), chin EMG and ECG from
+  other electrodes under generic BAS names), both EOG (`EOG1` = left, `EOG2` = right; without an EOG of one eye, tool 2's
+  hEOG as `EOG1`, `sleepfm_eog_roles`), chin EMG and ECG from
   `context_channels`, the respiratory channels found by name with Score_EDF's aliases (`sleepfm_lib.RESP_ALIASES`:
   Thoracic, Abdominal, Flux/Airflow, SpO2, Pulse). At least one channel per modality (BAS, RESP, EKG, EMG), else
   the night is not scored (message). Score_EDF's montage: EEG/EOG band-passed 0.3-35 Hz, EMG 10-100 Hz, then
@@ -1933,13 +2049,40 @@ outputs), `cb_yasa`, `cb_sleepfm` (disabled when the model's packages are missin
   spatial information and leave its training. The run log names what it reads, one line per set of channels
   (`sleepfm_channels_text`).
 
+**Bipolar hEOG / vEOG (2026-11-30, `tools/plan_context_eog.md`)**: tool 2's `eog_horizontal` / `eog_vertical` (§2), one
+bipolar channel each, reach the models **as recorded** (never `eog_reference`), divided by tool 2's factor
+(`MODEL_CONTEXT_ROLES`). GSSC: `load_eog` with `SINGLE_EOG_MODES` (labels `hEOG` / `vEOG`, recorded as `eog_used`, shown with
+the declared channel in the report); the hEOG is the signal of `L − R bipolar` on one channel, and GSSC learnt its EOG in both
+polarities (`FLIP_` copies in `gssc/model_prepare.py`), so the sense of the derivation does not matter. YASA: `score_night_yasa`
+reads it like an EOG of one eye but without a reference, with a note (*YASA learnt a left EOG against the mastoid (LOC-M2)*).
+SleepFM: the hEOG as `EOG1` when no EOG of one eye is declared (noted), never the vEOG. The vEOG sees blinks more than the
+eye movements of sleep: offered in the menus of GSSC and YASA, never chosen by default.
+**Measured before choosing the defaults** (2026-11-30, a scratch script scoring like `score_night_yasa` /
+`score_night_sleepfm`, Cohen's kappa against the expert, one EDF night of ICEBERG (117: `EOG G` / `EOG D` as recorded, EEG
+C3-M2 for YASA, C3 / F3 / O1 for SleepFM, the electrodes tool 2 keeps in that study) and one Curry night of MemoAge (y_S005:
+`hEOG` / `vEOG` bipolar, C4-M1 for YASA, the six AASM derivations for SleepFM):
+
+| Night | Model | EOG of one eye (left / both) | hEOG | vEOG | no EOG |
+|---|---|---|---|---|---|
+| 117 (EDF) | YASA | 0.774 (left) | 0.780 (built `EOG G − EOG D`) | | 0.730 |
+| 117 (EDF) | SleepFM | 0.834 (both) | 0.827 (built) | | 0.843 |
+| y_S005 (Curry) | YASA | | 0.788 | 0.795 | 0.769 |
+| y_S005 (Curry, first 11.25 h) | SleepFM | | 0.593 (hEOG + vEOG: 0.605) | | 0.592 |
+
+The script reproduces tool 3bis (YASA on 117: 0.774, the kappa of the hypnogram 3bis wrote). For YASA the hEOG did better than
+no EOG on both nights (+0.050, +0.019; no stage F1 lost more than 0.01), hence `YASA_EOG_PREFERRED` = left, right, **hEOG**.
+SleepFM changes little with or without an EOG (within 0.02 on both nights): the hEOG as `EOG1` is neutral, kept as the
+user asked. SleepFM had to be cut to 11.25 h on y_S005 (11.8 h, see the TODO *Tool 3bis: follow-ups*). One night per format: an indication, to re-check on
+more nights with Section 4 (hEOG vs `None`). AASM E1 / E2 sit 1 cm below / above the outer canthi, so the built `EOG G − EOG D`
+also holds a vertical part, unlike a true hEOG.
+
 **The menus offer only what tool 2 declares (2026-11-17, phase 5 ter of `tools/plan_brainvision.md`)**: the EOG menus
 (GSSC's modes, YASA's side) list only the choices the context channels allow (`eog_counts` with `GSSC_EOG_ROLES` /
 `YASA_EOG_ROLES`, `menu_options`): a study whose single EOG is declared on the right gets *Right only* / *None* and *Right* /
 *None*, where *L − R bipolar* and *Left* were the defaults. A choice that not every recording allows is marked `(n/N)`; so are
 the EEG electrodes (`eeg_counts`) and YASA's chin EMG (the declared one, and each channel of the files). After a scan a menu
 keeps its choice when every recording allows it, else takes the first that every recording allows (GSSC: L − R bipolar,
-left, right; YASA: left, right), else the one most recordings allow (`menu_default`). A line under the models
+hEOG, left, right; YASA: left, right, hEOG; never the vEOG), else the one most recordings allow (`menu_default`). A line under the models
 (`channels_info`, `missing_channel_lines`, also written in the run log) names the recordings lacking a chosen channel and
 what they get, by the rules the models already follow (one-electrode GSSC and YASA's electrode: not scored; GSSC consensus:
 without it; an EOG side missing: with the EOG declared, or EEG only; YASA's EOG or EMG missing: without it). A study without
@@ -2464,7 +2607,11 @@ depth value is counted regardless of the threshold and reported. **T90** (`cb_t9
 channel (auto-detected `spo2|sao2`, editable) is read for the in-bed window. Samples ≤ 0 or below the
 `Artefact floor (%)` (default 50) are discarded (`spo2_artifact_pct`, warning above 10 %). `t90_min` =
 time < `SpO2 threshold (%)` (default 90), `t90_pct_tst = 100·t90/TST`, plus `spo2_mean_pct` and
-`spo2_nadir_pct`. A channel stored as a fraction (max ≤ 1) is rescaled to % with a warning. **T88**
+`spo2_nadir_pct`. A channel stored as a fraction (max ≤ 1) is rescaled to % with a warning. A channel holding
+samples that are not numbers (NaN, infinite: a damaged file, *Recording formats → Samples that are not numbers*) is
+not used: T90 is not computed, with a `spo2_channel` warning that says where (until 2026-11-30 those samples were
+dropped and T90 computed on the rest; the Light channel of the lights sources is refused the same way, and the next
+source is tried). **T88**
 (`t88_sleep_min`, same read, no extra cost): time with SpO2 **≤ 88 %** (fixed ICSD-3-TR adult threshold,
 independent of the T90 widget) on the valid samples of the **sleep epochs only** (each sample mapped to its
 epoch through `cls['sleep_mask']`, NaN without sleep): ICSD-3-TR sleep-related hypoxemia (G47.36),
@@ -2689,7 +2836,8 @@ standard deviation) but one. `quality_lib.compare_channels` (called at the end o
 it too) takes every 30-s epoch of the night, filtered 0.3-35 Hz, and compares each channel's standard deviation with the median
 channel of that epoch (`channel_check_lib`, same rule and thresholds as tool 3bis's check: over 3 times on more than 20 % of the
 epochs = noisy, under 0.1 times = nearly flat). Three additive columns of `{file_id}_quality_metrics.tsv` and `quality_summary.tsv`:
-`noisy_vs_median_pct`, `flat_vs_median_pct`, `comparison_alert` (text, empty without alert); NaN with fewer than 3 channels. **Up to
+`noisy_vs_median_pct`, `flat_vs_median_pct`, `comparison_alert` (text, empty without alert; a fourth since 2026-11-24,
+`vs_median_epochs`, *Epochs without signal* below); NaN with fewer than 3 channels. **Up to
 12 channels, never a flag**: not in `suspect_reason` / `exclude`, so tool 7 unticks nothing more and the EDF flags are unchanged.
 Shown in the report (an amber *Compared with the other channels* box in the Overview, two rows and a line in each channel's
 metrics) and the log. A participant processed before has blank columns until reprocessed.
@@ -2707,6 +2855,19 @@ differ more from one another) nothing changes. Skip: `settings_differences` runs
 follows (same function). **A box above Run** (`hd_info`) says, as soon as the channel configuration names more than 12 channels,
 that each report details only the flagged channels and that *Per-channel detail for every channel* (Advanced box) details them
 all, and that a channel far from the median channel is flagged (it follows the box's tick).
+
+**Epochs without signal (2026-11-24, `tools/plan_flat_epochs_median.md`)**: an epoch whose median channel is under 1 µV
+(`channel_check_lib.FLAT_UV`) is left out of the comparison (*Cross-cutting → Channel checks*): at the flat end of a night every
+channel sits at numerical zero, and the ratio of two rounding noises counted epochs at random (above 12 channels, a long flat
+stretch could have flagged channels). A fourth additive column, **`vs_median_epochs`**: the 30-s epochs the two shares are counted
+over (NaN with fewer than 3 channels, 0 when no epoch holds a signal, then the shares are NaN: no alert, no flag). Only when epochs
+are left out: the alert says `noisy on 40% of the 868 epochs holding a signal (…)` (else `of the epochs`, unchanged), and one line
+(`quality_lib.comparison_epochs_note`) goes under *Signal preparation* in the Overview, into the log (ℹ️) and into tool 0's step-5
+notes: `Compared with the other channels on 868 of 980 epochs: 112 hold no signal (median channel under 1 µV), left out.`
+`comparison_flag`'s reason keeps its text (built from the stored columns; Skip compares only the criterion names). A table
+written before has `vs_median_epochs` blank until reprocessed. Checked on 2026-11-24: the synthetic nights (no flat end) keep
+every value; on the 4 real test nights, 7 epochs of 934 at the flat end are left out, only the two shares moved (one alert
+of the dead C3 of night 734 reworded, none appears or disappears), and nothing downstream (tools 7, 8bis, 8, 9) changed.
 
 **Reports of a high-density cap (2026-11-12, `tools/plan_brainvision.md` phase 5)**: above `HD_CHANNEL_THRESHOLD` (12)
 channels, measured on a synthetic 62-channel study (19.7 MB and 258 figures per participant report, 61 figures in the
@@ -2843,9 +3004,121 @@ Key metrics shown in plots: `std_uV`, `flat_pct`, `bounds_pct`, `hist_extreme_pc
 - `<study_folder>/reports_quality_overview/quality_summary.tsv`, all numeric metrics for all channels, cumulative across runs (always at root). Columns: `file_id`, `channel`, `mean_uV`, `std_uV`, `kurtosis`, `skewness`, `p99_abs_uV`, `p999_abs_uV`, `flat_pct`, `bounds_pct`, `hist_extreme_pct`, `n_peaks`, `signal_preparation` (see *Recommended first run and recorded preparation*), `suspect_reason`, `exclude` (last two columns). Despite its name, `exclude` is a **flag, not a decision**: tool 7's Section 3 starts these channels unticked and shows their `suspect_reason`, and the user decides there (the intro and Section 3 of tool 6 say so; Section 3 also says in grey that the default thresholds are to be adapted to the dataset's quality). Then `participant_excluded` / `participant_exclude_reason` (exclusion registry, re-read at every rebuild; not to be confused with the per-channel `exclude`). `quality_summary_by_stage.tsv` gains the same two columns. **Regenerated each run from all `*_quality_metrics.tsv` on disk** (`rglob`, sorted by `file_id, channel`) (not an in-memory merge) so a file processed earlier and skipped now is never dropped (interruption-safe).
 - `<study_folder>/reports_quality_overview/dataset_overview.html`: dataset-level statistics and plots (always at root, regenerated each run)
 - `<study_folder>/reports_quality_overview/quality_summary_by_stage.tsv`, key metrics split by sleep stage, one row per `file_id × channel × stage`. Columns: `file_id`, `channel`, `stage`, `mean_uV`, `std_uV`, `flat_pct`, `bounds_pct`, `hist_extreme_pct`, `p99_abs_uV`, `p999_abs_uV`. Populated only for participants with a valid hypnogram. **Regenerated from all `*_quality_by_stage.tsv` on disk** (same rule as `quality_summary.tsv`, sorted by `file_id, channel, stage`).
-- `<study_folder>/reports_quality_overview/failed_files.tsv`: files that could not be read (at root)
+- `<study_folder>/reports_quality_overview/failed_files.tsv`: the participants that failed (at root), `file_id` + `reason`: not in the channel configuration, `<format> loading: …` (the recording could not be read, or holds samples that are not numbers: *Recording formats → Samples that are not numbers*), `analysis: …` (any other error of that participant).
 
-**End-of-run summary** (printed in the notebook output): participants processed, participants with ≥1 flagged channel, total flagged channels, files failed to load, path to `dataset_overview.html`.
+**One participant's failure never stops the run** (since 2026-11-30, as tool 7): the whole body of the per-participant loop sits in a catch-all (`except Exception`), which prints `❌ <id>: analysis failed: …`, writes the participant to `failed_files.tsv` and goes on with the next one. Before, an error out of the analysis (numpy's *autodetected range of [nan, nan] is not finite* on a damaged BrainVision copy) left the loop and stopped the run.
+
+**End-of-run summary** (printed in the notebook output): participants processed, participants with ≥1 flagged channel, total flagged channels, participants failed (`see failed_files.tsv`), path to `dataset_overview.html`.
+
+### 6bis. Near-identical channels (`6bis_identical_channels_voila.ipynb`, `identical_channels_lib.py`)
+
+*(2026-11-24, `tools/plan_identical_channels.md`, user request: electrode bridges on high-density caps.)* Finds the EEG channels
+of each recording that record **the same signal**: a gel bridge, a short in the cap or its cables, a wet pillow linking
+electrodes, an electrode that picks up another site. Their amplitude and their impedance can be normal, so tool 6's flags and
+its comparison with the median channel miss them, yet such a channel spoils every result tied to its site (tool 9's
+topographies, the average reference). **It decides nothing** and knows nothing of exclusions (like tool 5): the channels to keep
+are chosen in tool 7's channel editor.
+
+**Why.** On the local high-density data (two of three BrainVision naps, 62 EEG), groups of channels at a median distance of 0.1
+to 3.6 µV², on 90 to 99 % of the recording, between electrodes 7 to 19 cm apart in the file's own coordinates, at 1 to 5 kΩ:
+invisible to every other check. In most groups one electrode matches its own neighbours and the others, far from it, carry its
+signal; in one group the merge appears during the nap (the two mastoids, 25 then 0.2 µV²). Not a reader bug (the distance is
+never 0, the third nap is clean with the same code), not a classic gel bridge (too far apart, the electrodes between them
+untouched), not neighbouring connector pins (the channel numbers do not follow, but for the mastoids). The cause is open: a wet
+pillowcase linking electrodes outside the scalp, a hardware short (a wet cap, a cable, a connector), an electrode in a wrong
+holder bridged to its real neighbour.
+
+**The measure** (`channel_check_lib`, *Cross-cutting → Channel checks*): the electrical distance of every pair of EEG channels
+in every 30-s epoch (the median of its 15 epochs of 2 s, 0.5-30 Hz), the epochs whose median channel is under 1 µV left out. A
+pair is **near-identical** under the **cutoff** (3 µV²) on more than the **share** (50 %) of the epochs; a chain of pairs is one
+**group**; a pair over the cutoff on more than 20 % (`SHARE`) only is **partly** near-identical (shown, never a group: a link
+building up, or weaker). The share per third of the recording is shown, never used to decide (a third alone alerted healthy
+neighbours). Calibration (2-s shares, then the 30-s medians with the library, 2026-11-24; three BrainVision naps of 62 EEG, two
+Curry nights of 32 EEG, twelve local PSG EDF):
+
+| Cutoff | Worst healthy pair (share of the epochs) | False alerts | Suspect channels found |
+|---|---|---|---|
+| 16 µV² (MNE's cutoff, fixed) | 80 % | many | all |
+| 5 µV² (EEGLAB) | 48-51 % (two adjacent electrodes 3 cm apart, a nap) | 0 to 1, thin margin | all |
+| **3 µV²** | 18 % (naps), 1 % (Curry nights), 0 % (PSG EEG) | 0 | all but one partial member |
+
+On the PSG the lowest EEG pair is at a median of 16.6 µV², and the injected defects (dead channel, flat segment, clipping, drift,
+line noise, bursts, quantization) give no alert; the only close pairs are EMG, hence EEG only. MNE's adaptive local minimum
+(not used) fell at 1.4 and 2.8 µV² on the two affected naps.
+
+**Re-checked 2026-11-30** on two more studies, from the distances the page kept (five BrainVision naps of 62 EEG, six Curry
+nights of 32 EEG): the near-identical pairs sit at the amplifier's noise (about 0.2 µV² per epoch), the healthy neighbours
+(under 4 cm) at a median of 4.1 µV² and more in the naps (a small EEG, 6 to 9 µV per channel), 5.2 µV² in the nights. They
+stay under 3 µV² on at most 18 % (naps) and 4 % (nights) of the epochs, under 5 µV² on up to 80 % and 45 %: the defaults hold,
+a higher cutoff would alert on healthy neighbours of a nap. Every nap holds groups (15 to 55 of 62 channels, mostly
+neighbours, the same positions from one participant to the next), no night does. Other host settings (margin 1.2 or 1.5,
+factor 2, 6 neighbours) change some roles, the channels to untick by one or two at most.
+
+**The host** (`host_roles`): only with electrode positions (the file's, else the standard 10-05 position of the name) and more
+than `HD_CHANNEL_THRESHOLD` healthy electrodes; a **healthy** electrode (`healthy_channels`) is in no pair over 20 % of the
+epochs and is not noisy or nearly flat against the median channel (a neighbour partly carrying a group's signal made a member
+near it look like the host). For each member: own = the median distance of the group to its 4 nearest healthy electrodes
+(`HOST_NEIGHBOURS`); the **baseline** = the same for a healthy electrode and its own nearest. **host**: own within 1.3 times
+the best member (`HOST_MARGIN`) or under the baseline (two bridged neighbours both record their own site), the best within 1.5
+times the baseline (`HOST_BASELINE`); **carried**: the others, whose neighbours match the group worse than the baseline;
+**undecided**: every member is a host, or none matches (the best above 1.5 times the baseline); **unknown**: no positions, or
+too few healthy electrodes (a PSG, or most of the cap in groups). `group_reading` says it in one sentence, with what to keep,
+with the same baseline factor as the roles: an undecided group is read as *none matches its own neighbours* (even the best
+member above the factor times the baseline: perhaps a mix of the sites, untick every member) or *each matches its own
+neighbours* (close electrodes joined, a gel bridge: they repeat one signal, the mean of their sites, a little above the
+baseline; keep the one whose own is the lowest, named). Until 2026-11-30 the reading compared with the baseline itself, so two
+bridged neighbours at 1.1 to 1.3 times the baseline (many in 62-channel naps) were read *none matches* and both unticked;
+MNE's `interpolate_bridged_electrodes` also takes a bridged pair's signal for the one between the two electrodes; **a group with several hosts**
+(neighbours joined, a gel bridge, 2026-11-25 on the user's question: F8 and FC6, 4 cm apart, 2.4 µV², both under the
+baseline, with a far PO8 carried) is read *they record their region but repeat one signal: keep one (named)*, so that two
+hosts are not both kept (they would count twice in the average reference). On the two affected naps: 6 of 10 groups with a
+host and carried members, as a manual analysis found them, 4 undecided.
+
+**The page.** 1. **Study folder**: the picker and *Recent studies*; *Inputs found*: tool 2's channel configuration (optional:
+the entry of a participant, by `file_id`, gives tool 2's names and leaves its context channels out; without it, each file's EEG
+under its own names) and the hypnogram suffix menu (optional, `pick_hypno_suffix` intent `expert`: drawn above the distances);
+**Scan** (headers only) lists per recording the EEG compared, the channels not compared, whose names, the hypnogram, processed.
+2. **Thresholds**: cutoff, share, host neighbours, margin, baseline factor (`identical_channels_lib.DEFAULTS`), *Reset to
+defaults*, a line naming the ones changed. 3. **Participants**: the shared selector, a help line under Skip. 4. **Run**: a
+participants bar and a `Recording:` phase bar (Read, Tables, Report; `epoch_distances_uV2` moves it). Then *Outputs: where to
+look* and the References (Tenke & Kayser 2001, Greischar et al. 2004, Alschuler et al. 2014, MNE).
+
+**Skip.** Processed = the `.npz` and the report on disk (the `.npz` written first). **With Skip ticked, a recording already
+processed is not read again: the thresholds of the page are applied to its `.npz`** (tables and report rebuilt, a few
+seconds), so there is no separate *Apply the thresholds again* button and no *other settings* question: the `.npz` depends on
+nothing the page sets (the band, the epoch lengths and the floor are fixed, and recorded in it). Unticked: read again. An
+unreadable `.npz` is read again, with a ⚠. The thresholds are recorded in every row of `_identical_channels.tsv`, and the
+summary warns when the recordings were not all read with the same.
+
+**Outputs.**
+- `derivatives/identical_channels/<subtree>/{file_id}_identical_channels.npz`: `names`, `originals`, `distances` (epochs ×
+  pairs, float32, `np.triu_indices` order), `stds` (0.3-35 Hz), `positions` (NaN without one), `sfreq`, `n_epochs`,
+  `left_out`, and what it was computed with (`format_version`, `band_hz`, `segment_s`, `epoch_s`). About 8 MB for 64 channels
+  over a night.
+- `…/{file_id}_identical_pairs.tsv`: the pairs near-identical or partly (`channel_a`, `channel_b`, `status`, `group`,
+  `distance_cm`, `median_ed_uV2`, `share_pct`, `share_third1_pct` … `share_third3_pct`).
+- `…/{file_id}_identical_channels.tsv`: every EEG channel compared (`group`, `role`, `near_identical_to`, `partly_to`,
+  `own_neighbours_uV2`, `baseline_uV2`, `noisy_or_flat_vs_median`, `reading`, `epochs_compared`, the five thresholds).
+- `reports_identical_channels/<subtree>/{file_id}_identical_channels_report.html`: the summary, the groups and what to do in
+  tool 7, the electrodes seen from above (MNE's `make_eeg_layout`: a line per pair, coloured by role), each group's distance
+  over the recording under the hypnogram (log scale, the cutoff dashed, `TIMELINE_GROUPS_SHOWN` = 12 groups; in grey behind
+  each panel, for comparison, the closest healthy neighbours: each healthy electrode with its nearest healthy one,
+  `reference_pairs`, every healthy pair without positions, their median and 10-90 % band per epoch; 2026-11-25, user
+  request), the host's numbers with how to read them, the matrix of every pair (fixed colour scale 0.3-1000 µV²,
+  near-identical framed in red; about 10 px per channel, 910 × 770 px for 62 channels, so that it fits on a screen:
+  2026-11-30, user request), the pairs with how to read them (`pairs_legend_html`: the share of the epochs is a
+  **time**, the median distance a **resemblance**, the thirds in time order, the distance on the head), the method. The
+  tables are spaced and centred (`TABLE_STYLE`), their titles in words (`PAIR_TITLES`, `HOST_TITLES`); the TSV files keep
+  their column names.
+- `reports_identical_channels/identical_channels_summary.tsv` / `_recurrence.tsv` / `identical_pairs_recurrence.tsv` and
+  `identical_channels_summary.html` (rebuilt by globbing the per-recording tables): per recording the groups and roles; per
+  channel and per pair, in how many recordings (a channel or a pair that recurs points to the cap or the hardware); the
+  recordings with a link to their report. `identical_channels_failed.tsv`: the recordings that failed and why.
+
+**Time**: about 25 s for a 62-channel nap and 2 min for a 32-channel night at 1024 Hz (reading included).
+
+**Not done (phase 3 of the plan)**: tool 6's alert, tool 0's step 5 and an amber line in tool 7's channel editor, decided after
+the page has run on the user's large dataset (*Planned modules*).
 
 ### 7. Preprocessing + epoch rejection (`7_preprocessing_voila.ipynb`)
 
@@ -2923,8 +3196,9 @@ LOWESS-only smoothing, events on). **Edit the library, never the notebook**.
 **participant selector** (*Cross-cutting → Participant selector*; done = report + `_epoch_channel_rejection.tsv`
 on disk; `skip_existing` is the selector's tick, no longer a Section-1 widget) and a **per-participant editor**
 instead of one block of checkboxes per participant: a `dd_edit` dropdown shows the chosen participant's
-**channel checkboxes** (pre-filled from `quality_summary.tsv`'s `exclude`, or, for a participant already processed in the
-run chosen, from its params sidecar: see *Skip and the settings* below; state kept in
+**channel checkboxes** (**the EEG montage of tool 2**, its remap values, pre-ticked from `quality_summary.tsv`'s `exclude`, or,
+for a participant already processed in the run chosen, from its params sidecar: see *Skip and the settings* below and *The
+editor follows tool 2's montage* just after; state kept in
 `participant_channels`, *Tick all* / *Untick all* for the participant shown, `Reset channels to defaults`
 restores the loaded state of every participant) and an **`Exclude this
 participant`** checkbox + reason + *Save exclusion decision* (writes / removes the registry's `7_manual` row
@@ -2935,6 +3209,23 @@ in the tool-6 reports and re-ticks the ones judged good. A summary table (`html_
 only the participants with a deselected channel or an exclusion. Participants absent from the JSON config are
 listed but never run (reported at Run). *Count affected epochs* counts over the chosen participants. When
 nobody is left to process, the run still rebuilds the database tables (so they pick up a registry change).
+
+**The editor follows tool 2's montage (2026-12-01, `tools/plan_tool7_montage_channels.md`)**: for a participant in the
+channel configuration, the checkboxes are exactly its remap values (minus the flat online reference, see above). Tool 6's
+table and the run's sidecar only pre-tick them. Found on MemoAge: tool 2 run again with hEOG / vEOG declared as context
+channels (`eog_horizontal` / `eog_vertical`) and out of the remap, the editor still listed them unticked, taken from the
+sidecar of the former run (`recorded_channels` added every channel a sidecar named). The outputs were right (the Run reads
+only the remap channels), the editor and the summary table were not. Now:
+- a channel tool 6's table or the sidecar names outside the montage is left out, and the Scan says so (info, `ℹ️ Channels no
+  longer in tool 2's montage, left out: id (hEOG, vEOG)`), the flat online reference keeping its own line;
+- a montage channel tool 6's table does not name (added to the remap after tool 6 ran) is listed **ticked**, after the
+  others, and the Scan warns (`⚠️ Channels of tool 2's montage missing from tool 6's table (ticked, not checked by tool 6: run
+  tool 6 again on them): id (Fz)`). It used to be dropped at Run without a word. The BrainVision online reference is not
+  counted (tool 6 always leaves it out of its table);
+- tool 6's reasons (`participant_flag_reason`) are kept for the montage channels only;
+- the Section 3 help says the list is tool 2's EEG montage (a context channel is not in it).
+When tool 6's table, the sidecar and the montage agree (the usual case, the test chain), nothing changes: same list, same
+order (tool 6's), same outputs.
 - *(optional, for event-based rejection)* `config_param/event_remap.json` from `4_remap_events_edf` and the per-EDF scored-event companions (`*_event_xml.csv` / `*.edf.XML`), plus (**only when `cb_manual_events` is ticked, off by default**) the tool-8 manual annotations `*_manual_events.tsv` sitting beside them (see *Cross-cutting → Event sourcing → Manual annotations*: they are **appended** to the source that won the priority chain, so the default run stays byte-identical). Section 1 has an explicit `event_remap.json` `FileChooser` (auto-pointed at `<edf_folder>/config_param/` when present) and an editable **`Event CSV suffix:`** field auto-detected from the `.csv` companions next to the EDFs (most frequent suffix, shortest on ties, colour-coded info line), mirroring the suffix auto-detection of tools 4 / 6.
 
 **Channel-name handling when loading EDF data from notebook outputs** (critical):
@@ -3153,10 +3444,18 @@ sides (the 1/f ones, the fit range and the smoothing with the 1/f method; amplit
 stage declared later does not concern this participant), `manual_events`, the channels kept (only those the sidecar names:
 a reference channel has left the epochs before it is written), `reference` and `hypnogram_file` (absent in an older sidecar = not
 compared). `run_settings` is built once before the loop: the question compares it, the sidecar writes it.
+**Tool 2's montage** (2026-12-01): `find_other_settings` also passes `montage` = the editor's channels of the participant (tool
+2's remap values). A channel the sidecar names, kept or deselected, outside it gives the row *channels no longer in the
+montage* (`hEOG, vEOG` → `left out`); a montage channel the sidecar does not name, other than the reference channels (a list
+`reference`: they leave the epochs before the sidecar is written), gives *channels added to the montage* (`not processed` →
+`Fz`), only when the sidecar holds `bad_channels` (before the bads policy a deselected channel was dropped without being
+named, it would look added). A kept channel that leaves the montage gives both *channels kept* and *channels no longer in the
+montage*. `montage` absent from `current` = not compared.
 **The editor starts from the sidecar** of a participant already processed in the run chosen (`start_channels`,
 `recorded_channels`), the others from tool 6's flags, and *Reset channels to defaults* goes back to that state. A channel the
 sidecar does not name keeps its value (`M2`, the reference, must stay ticked: unticked, it would no longer be the
-reference, `preprocess_raw`). Accepted limits: a new flag of tool 6 no longer unticks anything for a participant already
+reference, `preprocess_raw`). A channel it names outside the montage is left out (since 2026-12-01: it used to be added, see
+*The editor follows tool 2's montage*). Accepted limits: a new flag of tool 6 no longer unticks anything for a participant already
 processed; unticking by hand a reference channel of a participant already processed is not detected; with a sidecar without
 `bad_channels`, a channel unticked by hand comes back ticked if tool 6 does not flag it. *Use the recorded settings*
 (`recorded_settings`, `put_back_recorded_settings`) puts back all of Section 2 and the hypnogram suffix, and names what it cannot:
@@ -3171,7 +3470,7 @@ chosen only (a run `_v2` raised a false alert), without those about to be made a
   *Why `preproc_epo`*: these epochs are **preprocessed** (re-referenced, notch, band-pass, optional resampling) and all kept: nothing is rejected in them (the decisions are tables in `rejection_manual/` / `rejection_auto/`). The folder was called `raw_epo/` ("before rejection") when tools 8/8bis still wrote `clean-epo.fif` files; the reports folder was `reports_preprocessing/`.
 
   *Migration notes*: (1) at Run, when `derivatives/raw_epo/` exists and `derivatives/preproc_epo/` does not, tool 7 **renames the folder once** (`ℹ` line in the run log; a failure is a `⚠` and the run goes on into `preproc_epo/`), so a study never has its participants split across two folders. When both exist, the stale same-id copies in `raw_epo/<subtree>/` are deleted at reprocessing, like below. The former `reports_preprocessing/` is **not** migrated: its participants count as not processed (Skip finds no report in `reports_preproc/`) and are reprocessed; the old folder can be deleted by hand. (2) Even earlier tool-7 versions wrote the `.fif`/sidecar/context directly under `derivatives/<edf_subtree>/`. When reprocessing such a file, tool 7 deletes the stale same-id copies at that old location so tools 8/8bis (which discover participants by recursively globbing `*_all-epo.fif`) never see the id twice. Tools 8/8bis compute `<subtree>/` relative to the folder the user picked, so the folder name itself never matters to them.
-- `{file_id}_context-epo.fif`: **optional** EOG/EMG/ECG "context" companion (block `[H]`), written **only** when the participant's `sub_config` carries a tool-2 `context_channels` block. Tool 7 reads just those declared channels from the raw EDF **with `include=` at read time** (exactly like the EEG read, otherwise MNE upsamples every channel in the file to its file-wide max rate, which raised a `bad allocation` on mixed-rate montages), renames them to role labels (`EOG-L`/`EOG-R`/`EMG`/`ECG`), sets MNE channel types, then **unifies the sampling rate to the EEG working rate** (`epochs.info['sfreq']`, native, or the explicit resample target: a single `.fif` requires one rate for all channels, so EOG/EMG/ECG at different native rates are brought to the EEG's rate, display companion only), **display-filters per role** (AASM-like: EOG band-pass 0.3–35 Hz, EMG high-pass 10 Hz, ECG band-pass 0.5–40 Hz, so the tool-8 epoch montage is readable), and epochs them **identically to the EEG** (`make_fixed_length_epochs`, duration 30 s from t=0 → same epoch count regardless of sfreq, so 1:1 index alignment with `{file_id}_all-epo.fif`). Non-fatal: when no context is declared no companion is written and all other outputs stay byte-identical. Read on demand by **tool 8**'s per-epoch view (`load_context_epochs`).
+- `{file_id}_context-epo.fif`: **optional** EOG/EMG/ECG "context" companion (block `[H]`), written **only** when the participant's `sub_config` carries a tool-2 `context_channels` block. Tool 7 reads just those declared channels from the raw EDF **with `include=` at read time** (exactly like the EEG read, otherwise MNE upsamples every channel in the file to its file-wide max rate, which raised a `bad allocation` on mixed-rate montages), renames them to role labels (`EOG-L`/`EOG-R`/`hEOG`/`vEOG`/`EMG`/`ECG`, `edf_io_lib.CONTEXT_ROLE_LABEL`; a bipolar hEOG / vEOG is never referenced), sets MNE channel types, then **unifies the sampling rate to the EEG working rate** (`epochs.info['sfreq']`, native, or the explicit resample target: a single `.fif` requires one rate for all channels, so EOG/EMG/ECG at different native rates are brought to the EEG's rate, display companion only), **display-filters per role** (AASM-like: EOG band-pass 0.3–35 Hz, EMG high-pass 10 Hz, ECG band-pass 0.5–40 Hz, so the tool-8 epoch montage is readable), and epochs them **identically to the EEG** (`make_fixed_length_epochs`, duration 30 s from t=0 → same epoch count regardless of sfreq, so 1:1 index alignment with `{file_id}_all-epo.fif`). Non-fatal: when no context is declared no companion is written and all other outputs stay byte-identical. Read on demand by **tool 8**'s per-epoch view (`load_context_epochs`).
 - `{file_id}_epoch_rejection.tsv`, per-epoch flagging table (columns: `file_id`, `epoch_idx`, `stage`, `reject_flag`, one `flag_<method>` bool per method, incl. `flag_event` when event flagging ran). Unchanged (epoch-level "any channel" mirror of the `.fif` decision), kept for human/downstream convenience.
 - `{file_id}_epoch_channel_rejection.tsv`: **per-(epoch, channel)** flagging table = the fine-grained **source of truth** for the decision tool. Dense (one row per (epoch, channel) pair, **epoch-major**: all channels of epoch 0, then epoch 1, …), columns: `file_id`, `epoch_idx`, `stage`, `channel`, one `flag_<method>` bool per method (incl. `flag_event` when event flagging ran, **replicated across all channels** of a flagged epoch, since `mask_dict['event']` is tiled), and `reject_any` (OR over the methods present). Self-sufficient: all channels appear for every epoch, so channel list and denominators are derivable without loading the `.fif`. Built by `build_epoch_channel_rejection_log()` (vectorised from the `(n_epochs, n_channels)` masks), written non-fatally before the report. **Per-file only**: no global concatenation (volume). It **also gates the skip check** (see below).
 - `{file_id}_event_epoch_flags.tsv`: **optional, additive** per-epoch event-type flag table, written **only when event flagging ran on a file that has events**. One row per epoch, columns `file_id`, `epoch_idx`, `stage`, then one `evt_<canonical>` 0/1 per canonical event type selected for flagging (from the in-memory `event_type_masks`). Persists which event **type** flagged which epoch (the `_epoch_channel_rejection.tsv` only keeps the OR'd `flag_event`) so **tool 8bis** can re-select a subset of event types without reloading the raw events. Built by `build_event_epoch_flags()`. Absent → tool 8bis falls back to the OR'd `flag_event` (no sub-selection).
@@ -3183,7 +3482,7 @@ chosen only (a run `_v2` raised a false alert), without those about to be made a
 **Global output** (always at the `<output_folder>/reports_preproc/` **root**, not in a subfolder):
 - `global_epoch_rejection.tsv`, concatenation of all `{file_id}_epoch_rejection.tsv` across participants (+ `participant_excluded` / `participant_exclude_reason` from the registry: every row kept, flagged), **regenerated by recursively globbing them from disk each run** (`rglob`, so the per-file tables in the `<edf_subtree>/` subfolders are all found, excluding the global file itself, which shares the `_epoch_rejection.tsv` suffix), not an in-memory merge, so an interrupted-then-skipped participant is never dropped (see *Skip + cumulative-merge*)
 - `global_rejection_by_stage.tsv`: concatenation of all `{file_id}_rejection_summary.tsv` across participants (also `rglob`-ed from disk each run), **pooled over the non-excluded participants only** (a database-level statistic, *Cross-cutting → Rejected-data policy*), with the additive `n_participants_excluded` column; the per-file summaries of the excluded participants stay on disk, so an exclusion can be revisited at the next run. Counts are **pair-based** (inherited from the per-file summaries: `build_global_summary_table` sums `n_total`/`n_rejected` and recomputes the pooled `pct`). Each method also gets an additive **`n_part_{m}`** column = the number of participants that actually ran method `m`. It is a **canary, not a correction**: `pct_rej_{m}` keeps the pooled denominator `n_total` (summed over **all** participants), so when a method was run on only part of the database `pct_rej_{m}` is **diluted** and `n_part_{m} < n_participants` makes that visible. On a uniformly-processed database `n_part_{m} == n_participants` (constant column, no interpretation change). The mixed-method start-of-run warning above is meant to keep it that way.
-- `preprocessing_failed.tsv`: participants that could not be processed (EDF not found, config missing, hypno mismatch, etc.)
+- `preprocessing_failed.tsv`: participants that could not be processed (EDF not found, config missing, hypno mismatch, samples that are not numbers in the loaded data (`EDF data loading: samples that are not numbers …`, whatever the format: *Recording formats → Samples that are not numbers*), etc.)
 
 ### 8. Manually reject flagged epochs: Phase 2b (`8_reject_manually_voila.ipynb`, `8_reject_manually_curry_voila.ipynb`, `8_reject_manually_batch.py`, `qc_rejected_epochs_lib.py`)
 
@@ -3620,6 +3919,12 @@ tables), and `{file_id}_spectral_stage_third.tsv` when the thirds option is on (
 same three decision columns; thirds switched off, a former table is deleted), plus `{file_id}_psd_epoch.npz` (above) and the
 additive `{file_id}_spectral_settings.json` (what the aggregates were made with, written before the skip marker, non-fatal).
 
+**Epochs without signal (known behaviour, noted on 2026-11-24)**: at the flat end of a night (every channel at numerical zero),
+the per-epoch tables hold the measures of rounding noise (power near -270 dB, a 1/f fit of that noise). These epochs are flagged
+by tool 7 and rejected (all of them on the real test nights), so nothing reaches the aggregates. Writing NaN there instead is a
+separate choice, left open (tools 3bis / 6 / 7 leave them out of the comparison with the median channel, §6 *Epochs without
+signal*).
+
 **Outputs (reports → `reports_features_spectral/<subtree>/{file_id}_spectral_report.html`)**, drawn from the
 kept epochs of the kept channels (an excluded participant's report opens with the red banner; the parameters
 name the dropped channels and the rejected / out-of-scope counts, and, only when it applies, a
@@ -3704,6 +4009,41 @@ reference stated → recreated, left out when it would stay flat.
 | Signal | `read_raw_edf(include=)` + the `-0`/`-1` suffix helpers | `read_raw_brainvision`, markers removed | `read_raw_curry`, the `.ceo` markers removed, `include` in the order of the file |
 | Positions | none | `[Coordinates]` | `SENSORS` of the `.dpo` (EEG group), kept into the `.fif` (tool 8's topomaps) |
 
+**Samples that are not numbers** (2026-11-30, `tools/plan_nonfinite_samples.md`, deleted at the end, in the git history).
+An amplifier records no NaN nor infinite value, and BrainVision Recorder writes none. A float format (BrainVision
+`IEEE_FLOAT_32`, Curry) holds them when the file is damaged or another program wrote them, an EDF when its header is broken
+(digital min = max: the scaling divides by zero). Found on a BrainVision study (2026-11-30): the copy of one nap was clean
+for 26 min, then every channel NaN for 22 s, then no EEG (mostly exact zeros, values under 1e-6 µV or above 10 mV, NaN on
+every channel), the break at a 4-KiB boundary of the file in the middle of a sample: a damaged copy, to copy again from its
+source (size and SHA-256 compared). Left alone, such samples pass silently: a filter spreads a NaN over the channel, `NaN >
+threshold` is False so no flag of tool 7 catches the epoch, the models of 3bis score what they get, tool 5 reads a NaN Light
+as OFF; only tool 6 stopped, with numpy's *autodetected range of [nan, nan] is not finite*.
+- `recording_lib.nonfinite_text(raw)`: None when every sample is a number, else one sentence: *samples that are not numbers
+  (NaN or infinite) on 8/9 channel(s) (Fp1, C3, C4, O1, O2, …), 50.0 % of their samples, the first at 0:20:00 from the start:
+  the file is probably damaged, copy it again from its source* (the first five channels named, `under 0.1 %` for a few
+  samples). `check_finite(raw)` raises `ValueError` with it. The Raw is read by blocks of `FINITE_CHECK_BLOCK_S` (60 s) of
+  every channel: in memory when loaded (3.6 s for 64 channels × 2.7 h on this PC), one more pass over the file otherwise.
+  Every format (the rule comes from the data): on finite data nothing else changes, every output stays byte-identical.
+- Called **right after a tool has loaded its data**, so its existing fatal handling applies:
+
+  | Tool | Where | Samples that are not numbers |
+  |---|---|---|
+  | 6 | in the loading `try`, after `RL.read_raw(…, preload=True)` | participant failed (`<format> loading: …` in `failed_files.tsv`), the run goes on |
+  | 7 | after `raw.load_data()` | participant failed (`EDF data loading: …` in `preprocessing_failed.tsv`), the run goes on |
+  | 7, 0 | `edf_io_lib.read_context_raw` | no context companion, ⚠ (optional: tool 7's block `[H]`; tool 0 shows the night without them) |
+  | 0 | `edf_io_lib.read_eeg_raw` (tool 2's montage), or after `raw.load_data()` (the channels ticked by hand) | the load stops with the message |
+  | 3bis, 0 | `autoscoring_lib`: `_load_channels` (GSSC's EEG), `load_eog`, `read_signals` (YASA, SleepFM) | that model fails for the participant (`failed_autoscoring.tsv`), the others go on |
+  | 5, 0 | `macrostructure_lib.detect_lights_from_channel`, `load_spo2_signal` | Light: the next lights source is tried; SpO2: T90 not computed, warning (§5) |
+  | 2 | the re-reference test (data preloaded) | ⚠ line naming the participant (tool 2 configures, it fails nobody) |
+
+  The channel checks and page 6bis read epoch by epoch: each epoch read is checked instead (*Cross-cutting → Channel
+  checks*), page 6bis failing the recording. Not checked: tools 1, 1bis, 3, 4 (headers, hypnograms, events), tools 8, 8bis
+  and 9 (they read tool 7's `.fif`, refused upstream), the read of the channel names alone (SleepFM's respiratory aliases).
+- Tests: `test_brainvision_lib.py` (the function, lazy and loaded), `test_brainvision_chain.py` (every library read on a
+  damaged nap; tool 7 fails it and preprocesses the next one), `test_autoscoring_formats.py` (the models' reads, the channel
+  checks), `test_brainvision_tools.py` (tool 6 fails it and goes on; the catch-all of tool 6's loop), all on recordings
+  written by hand and damaged by `brainvision_files.damage_from`.
+
 **Curry 9 in detail** (`tools/curry_lib.py`, formerly `tools_curry/curry_header.py` + `curry_io.py`). A recording is a
 set of sibling files sharing one stem: `{stem}.cdt` (float32, one sample of every channel after the other, multi-GB),
 `{stem}.cdt.dpo` (plain text of named blocks: `NAME START` … `NAME END` for `key = value` pairs, `NAME START_LIST` …
@@ -3740,38 +4080,38 @@ What can silently give a wrong result comes first, then what forces a full repro
 a section below. Update this list when an item is done.
 
 1. *Slow-wave and spindle extraction*. The licence waits for it.
-2. Features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
+2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then *Code
+   review of 2026-10-24: silent cases left* (same reason), then features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
    hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*. *Recordings exported with derived channels*
-   before the first study that has some (one case is silently wrong in tool 3bis).
-3. Between larger jobs: *Flat epochs in the comparison with the median channel*, *English everywhere*, *Tools 1 to 4:
-   one code cell per section*, *Voila pages: a Stop button and numbered report folders*.
+   before the first study that has some (one case is silently wrong in tool 3bis). *Near-identical channels in tools 6, 0
+   and 7* once page 6bis has run on the user's large dataset (the user decides whether to keep it).
+3. Between larger jobs: *English everywhere*, *Tools 1 to 4: one code cell per section*, *Voila pages: a Stop button and
+   numbered report folders*.
 4. After the extraction: *Clean-up before distribution*, *Distribution and licensing*, the installation tutorial.
 5. Long term: *Tool 0: interactive canvas for the epoch explorer*, *Event-epoch visualizer (Phase B)*, tool 8's
    per-(epoch, channel) override. (*EDF reading of tools 2, 4, 6, 7 through `edf_io_lib`* and *A Curry twin of tool 0*
    were closed by phase 6 of `tools/plan_brainvision.md`: *Recording formats*. The *Code review of 2026-10-24* was
    closed on 2026-11-19: #10 in *Cross-cutting → Event sourcing*, #20 in §5, #8 / #16 = tool 4 reads its text export
-   with `Path.read_bytes()`, #11 needed no change. *Tool 7: band-pass phase* and *Lighter conda environments* were
+   with `Path.read_bytes()`, #11 needed no change (read again on 2026-12-01: *Code review of 2026-10-24: silent cases
+   left*). *Tool 7: band-pass phase* and *Lighter conda environments* were
    closed on 2026-11-20 by `tools/plan_bandpass_and_envs.md`: §7 *The band-pass phase* and *Conda environment*. The
    item *Comparison outputs in the SomnoLens layout* of *Tool 3bis: follow-ups* was closed on 2026-11-23 by
-   `tools/plan_3bis_comparison.md`: §3bis *Section 4's outputs in the SomnoLens layout*.)
+   `tools/plan_3bis_comparison.md`: §3bis *Section 4's outputs in the SomnoLens layout*. *Flat epochs in the comparison
+   with the median channel* was closed on 2026-11-24 by `tools/plan_flat_epochs_median.md`: *Cross-cutting → Channel
+   checks* and §6 *Epochs without signal*, tool 9's side noted in §9.)
 
 Still to check by hand, not covered by the tests: a real participant table through tools 5 and 9.
 
-### Flat epochs in the comparison with the median channel (TODO, asked on 2026-11-20)
+### Near-identical channels in tools 6, 0 and 7 (TODO, phase 3 of `tools/plan_identical_channels.md`)
 
-Found with the version refresh (phase 2 of `tools/plan_bandpass_and_envs.md`): at the flat end of a real night (the
-signal at numerical zero, the median channel's standard deviation 4e-20 µV), `channel_check_lib.compared_with_median`
-divides one rounding noise by another. `noisy_vs_median_pct` / `flat_vs_median_pct` then count epochs that hold no
-signal, and the count moves with the numerical libraries (Fp1 of the test night 731: 0 % with MKL, 0.54 % with
-OpenBLAS). Up to 12 channels it is a comparison column only, but above 12 tool 6 flags a channel from it
-(`quality_lib.comparison_flag`): a long flat stretch (electrodes removed before the recording stops) could flag channels.
-Planned: an epoch whose median channel is under a floor far below any EEG (to choose, e.g. 1e-3 µV) is left out of the
-comparison, the shares counted over the epochs that hold a signal. Both callers follow (tool 6's `compare_channels`, the
-channel checks of tool 3bis). Tool 9 has the same noise on these epochs (power near -270 dB, a 1/f fit of rounding
-noise), but they are flagged and rejected (all of them on the test nights), so nothing reaches its aggregates: writing
-NaN there is a separate choice.
-Changes tool 6's outputs on the recordings with a flat stretch (reprocess them).
+Page 6bis (§6bis) exists; whether its check also enters the chain is decided after it has run on the user's large dataset
+(2026-11-24). If kept: tool 6's alert through `compare_channels` (every montage, EEG only, never a flag: additive columns
+`near_identical_to`, `identical_alert`, the recorded setting `identical_cutoff_uV2`, a field of its Advanced box counted by
+`settings_differences` and put back by `recorded_settings`, the text saying the choice is made in tool 7 and page 6bis names
+the host), tool 0's step 5 through the same function, and an amber line above tool 7's channel editor (nothing unticked on its
+own). The host stays on the page: it needs its head map and neighbourhood table to be checked, and a PSG has none. The plan
+holds the details.
 
 ### Interpolation of the dropped channels (TODO, asked on 2026-11-17)
 
@@ -3799,6 +4139,84 @@ read on the original names; a channel no reference can be subtracted from is use
 offers a bipolar or ipsilateral derivation, after the contralateral-mastoid ones, tagged and warned. Every referential
 study stays byte-identical. Left for a real clinical file: its channel names, tool 7's µV thresholds on short bipolar
 derivations, the models' scoring on bipolar chains.
+
+### Skip: see what changed upstream, not only the page's settings (TODO, asked on 2026-12-01)
+
+Found on 2026-12-01 on a Curry study (MemoAge): tool 2's context channels declared again (hEOG / vEOG instead of EOG left /
+right, `tools/plan_context_eog.md`), tool 7 with *Skip* ticked would have kept every `_context-epo.fif` written with the former
+declaration, without a word: its comparison counts tool 2's `context_gain`, not which channel fills each role. Wanted first:
+**the declared context channels in the comparison** of the tools that use them, asked like any other difference
+(`ask_other_settings`): tool 7 (the `[H]` companion; record `context_channels` additively in the params sidecar, compare it in
+`settings_differences`, absent = not compared), tool 3bis (`eog_declared` is already in GSSC's `_scoring_params.json` but not
+compared; YASA and SleepFM record the channel used), page 6bis and tool 0 for what they leave out of the EEG.
+
+**Audit of 2026-12-01: what each *Skip* sees of a change made upstream**, read from the code (`settings_differences`,
+`stored_scoring_settings`, `preproc_fingerprint`, `aggregation_differences`, `tables_out_of_date`). ask = the run stops and
+asks (*Cross-cutting → Skip + cumulative-merge*); warn = a ⚠, the participant is still skipped (tool 3bis's `made with other
+settings`, tool 8's badge); **no** = skipped without a word; – = the tool does not use it.
+
+| Change upstream | 3bis | 5 | 6 | 6bis | 7 | 8bis | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|
+| Tool 2: the channel filling a context role (same EOG mode) | **no** | – | – | **no** | **no** | – | – | – |
+| Tool 2: `context_gain` (*Divide by*) | warn | – | – | – | ask | – | – | – |
+| Tool 2: an EEG channel removed from the remap | warn (its electrodes) | – | **no** | **no** | ask (kept or deselected, since 2026-12-01) | ask (fingerprint) | warn | ask (fingerprint) |
+| Tool 2: an EEG channel added to the remap | warn if a model takes it | – | **no** | **no** | ask (since 2026-12-01) | **no** | **no** | **no** |
+| Tool 2: another original channel behind the same harmonized name | **no** | – | **no** | **no** | **no** | **no** | **no** | **no** |
+| Tool 2: the reference (`ref_channels`) | **no** with *As declared in tool 2* (the default, contralateral, does not use it) | – | – | – | ask | ask (fingerprint) | warn | ask (fingerprint) |
+| Recording replaced under the same name (re-export, repaired copy) | **no** | **no** | **no** | **no** | **no** | **no** | **no** | **no** |
+| Hypnogram changed under the same name (tool 3 again, corrections) | **no** | **no** | **no** | – | **no** | **no** | **no** | **no** |
+| Hypnogram suffix changed | warn | **no** | **no** | – | ask | ask (fingerprint) | warn | ask (fingerprint) |
+| Events: tool 4's `event_remap.json`, the declared event files, a new export | – | **no** | – | – | **no** (only the types asked for) | **no** | – | – |
+| Manual annotations edited (`{id}_manual_events.tsv`) | – | – | – | – | **no** (only on / off) | **no** | – | – |
+| Custom stages (`custom_stages.json`) | – | **no** | **no** | – | **no** (in the sidecar, not compared) | **no** (outside the fingerprint) | **no** | **no** |
+| Lights source, participant table (tool 5) | – | **no** | – | – | – | – | – | – |
+| Participant exclusions registry | – | – | warn at Scan | – | warn at Scan | warn at Scan | – | warn at Scan |
+| Tool 7 run again with other settings | – | – | – | – | – | ask | warn | ask |
+| A decision of tool 8 / 8bis changed | – | – | – | – | – | – | – | ask (its content) |
+
+*(fingerprint)*: tools 8, 8bis and 9 see a change of tool 2 only once tool 7 has run again (they compare its params
+sidecar, `SF.preproc_fingerprint`): until then, nothing. Tool 5 and page 6bis compare nothing: their skip gate is the presence of their per-item data and report. The preparation
+tools skip by presence too: tool 1 (a report), tool 2 (a participant in the channel configuration: a recording whose
+channels changed is not scanned again), tool 3 (a remapped file, off by default), tool 4 (a label already mapped).
+A *warn at Scan* of the registry is carried by Run with *Skip* ticked (the tables are rebuilt), as intended.
+
+To decide, one by one, in its own plan: what is worth an *ask*, a *warn*, or stays the user's responsibility (untick
+*Skip*). Leads: the context roles first (above); the remap as `{original: harmonized}` in tool 7's comparison (the channels
+removed from or added to the montage are compared since 2026-12-01, §7 *Skip and the settings*); the size and date of the recording and of the hypnogram recorded beside the outputs, compared at Run (a
+checksum of a 7 GB Curry night costs a full read); tool 5 recording its sources (hypnogram, event files, event remap,
+custom stages, lights source) and comparing them; `custom_stages` in tool 7's comparison and in `PREPROC_SETTINGS` (moves
+every fingerprint once: decide with the user). Every new record stays additive (absent = not compared, *No record to
+compare is no difference*).
+
+### Code review of 2026-10-24: silent cases left (TODO, asked on 2026-12-01)
+
+The review was closed on 2026-11-19 (*Order of the TODOs*). Read again on 2026-12-01 against the code, three cases are
+left, none covered by a test:
+- **A recording start erased by an anonymization** (the reviewer's reservation on #11). An EDF anonymized by another
+  program may carry the EDF+ placeholder of an unknown start, `01.01.85 00.00.00`. `recording_lib.read_start_datetime`
+  returns it as a real start at midnight, so `load_events` (tools 0, 4, 5, 7) places the clock times of the `.txt` export
+  on it, silently wrong (an event at 23:30 lands 23.5 h into the recording). Tool 5 reads the start through its own
+  `read_edf_header_info` (lights from the participant table, the clock columns), as wrong. Only tool 3bis treats the
+  placeholder as unknown (`autoscoring_lib.recording_start`). Lead: the same rule in `recording_lib.read_start_datetime`
+  and in tool 5's header read (None: the `.txt` skipped with `load_events`' existing line, the CSV / XML read instead,
+  tool 5's clock times left empty), then check what shows a clock from it (tool 5, tool 8's `meas_date`, tool 0). Tool
+  1bis keeps the date and time, so the files it writes are not concerned.
+- **Tool 5's lights overview** (`macrostructure_lib.plot_lights_overview`): `_clock_to_hours` puts every clock time
+  before noon after midnight, and its `rec_start_hour` parameter (marked *FIX #11*) is never passed. A time in bed that
+  crosses noon (a nap from 11:00 to 13:30, lights on after 12:00) is drawn as a backwards bar. Display only: the metrics
+  convert clock times from the recording start. Lead: lights on placed after lights off (+24 h when earlier), the unused
+  parameter removed. Changes that figure only where such a case exists.
+- **Failures that leave no trace** (in the spirit of #10):
+  - a PSD smoothing that fails on one (epoch, channel) keeps the raw spectrum without a word (`smooth_psd_median` /
+    `smooth_psd_lowess` of `preprocessing_lib` and their copies in `spectral_lib`, the fallback of
+    `qc_rejected_epochs_lib.compute_psds`): tool 7's 1/f fit, tool 8's recomputation or tool 9's specparam then work on
+    another spectrum than the one `psd_smoothing` records. Lead: count them and give the count (run log, additive column).
+  - a tool-7 params sidecar present but unreadable is taken as absent (`qc_rejected_epochs_lib.load_params`,
+    `spectral_lib.load_sidecar`): tool 8 says there is none and falls back to `DEFAULT_THRESHOLDS`, some of them perhaps
+    already replaced by the file's. Lead: *unreadable* said apart from *absent*, the thresholds taken whole or not at all.
+
+  The other `except Exception: pass` of the libraries are deliberate and commented (a BrainVision impedance comment, the
+  montage clock, the file dialog, duplicated manual annotations).
 
 ### Voila pages: a Stop button and numbered report folders (TODO, asked on 2026-11-17)
 
@@ -3875,11 +4293,11 @@ the start (user decision, 2026-10-29: kept out of the display harmonization, wor
 Prove the split output-neutral (`tests/refactor_check.py`, `tests/outside_chain.py
 1 3`, `test_tools_1_3_4.py`). Best done after the display harmonization.
 
-### Tool 2: richer context channels (vertical EOG, several EMG, ECG) (TODO)
+### Tool 2: richer context channels (several EMG, ECG) (TODO)
 
-Tool 2's context-channel section (*Section 3*, §2) declares four slots per channel configuration: `eog_left`,
-`eog_right`, `emg`, `ecg`. Wanted (user request, 2026-10-29, its own task):
-- a **vertical EOG** slot (vEOG), with `(none)` when absent;
+Tool 2's context-channel section (*Section 3*, §2) declares six slots per channel configuration: `eog_left`,
+`eog_right`, `eog_horizontal`, `eog_vertical` (the bipolar hEOG / vEOG, done on 2026-11-30, `tools/plan_context_eog.md`),
+`emg`, `ecg`. Still wanted (user request, 2026-10-29, its own task):
 - **EMG by site**: chin, arm, leg, with the possibility to add more EMG channels, and `(none)` for each absent one;
 - **ECG**: a similar mechanism if the usual set-ups need it (check the classical montages: one lead or several).
 
@@ -3887,7 +4305,7 @@ Constraints: the `context_channels` block of tool 2's channel configuration stay
 compatible** (an existing `emg` is read as the chin EMG; JSONs without the new keys stay byte-identical);
 `detect_context_channels` needs site rules (e.g. `chin|menton` → chin, `leg|jambe|tib|LAT|RAT` → leg,
 `arm|bras` → arm), checked on real exports; every consumer is reviewed: tool 7's `[H]` companion (role labels
-`EOG-L` / `EOG-R` / `EMG` / `ECG`, per-role display filters), tool 8's context traces (`DISPLAY_SCALE_UV`,
+`EOG-L` / `EOG-R` / `hEOG` / `vEOG` / `EMG` / `ECG`, per-role display filters), tool 8's context traces (`DISPLAY_SCALE_UV`,
 `CTX_COLOR`), tool 3bis (its models take the chin EMG), tool 0's explorer.
 
 ### English everywhere: harmonize the language of every tool (TODO)
@@ -4020,6 +4438,10 @@ Left out of the port of 2026-10-27 (`tools/plan_score_edf_fixes.md`, deleted onc
   database has respiratory names it does not recognise: optional RESP menus in tool 2's `context_channels`
   (additive block, omitted when empty). EOG / EMG / ECG must keep coming from tool 2, never from SleepFM's own name
   list (it files `Pleth` among the EMG).
+- **SleepFM on a night longer than 11.4 h** (found on 2026-11-30): its staging head takes at most 8196 steps of 5 s, so a
+  whole night above 8196 × 5 s fails (`RuntimeError: The size of tensor a (8460) must match the size of tensor b (8196)` on
+  the 11.8-h Curry night y_S005), and tool 3bis does not score it. To decide: score the night in overlapping windows of at
+  most 11 h, or limit it to the expert's scored window, said in the report.
 - **Tool 0's step 3**: offers GSSC only; YASA and SleepFM could be added (same `autoscoring_lib` functions).
 - **Standalone Score_EDF** (autoscoring without the SomnoLens pipeline): draft plan `tools/plan_score_edf_standalone.md`
   (rebuild it on 3bis's libraries, raw hypnograms, channel aliases, one-click install).

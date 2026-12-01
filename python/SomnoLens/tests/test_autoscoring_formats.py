@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 import autoscoring_lib as A          # noqa: E402
 import channel_check_lib as CC       # noqa: E402
 import minidb                        # noqa: E402
-from brainvision_files import recorder_comment, write_brainvision    # noqa: E402
+from brainvision_files import damage_from, recorder_comment, write_brainvision    # noqa: E402
 from nbdriver import NotebookSession                                 # noqa: E402
 
 T3BIS = 'tools/3bis_autoscoring_voila.ipynb'
@@ -137,6 +137,25 @@ def test_an_eog_on_an_eeg_input_gets_the_reference_of_the_eeg(tmp_path):
 @pytest.mark.quick
 @pytest.mark.tool3bis
 @pytest.mark.tool0
+def test_every_read_of_the_models_refuses_samples_that_are_not_numbers(tmp_path):
+    """A copy whose samples are not numbers from 0:05:00 on: each model fails for this participant (its read raises), the
+    channel checks say they could not be done."""
+    path, uv = recording(tmp_path)
+    damage_from(path, 300, SFREQ, len(NAMES))
+    for read in (lambda: A.load_eeg_contralateral(path, entry(), ['C3']),
+                 lambda: A.load_eeg(path, entry(['TP9', 'TP10']), ['C3']),
+                 lambda: A.load_eog(path, entry(), SFREQ, uv.shape[1], 'Right only', A.REFERENCE_CONTRALATERAL),
+                 lambda: A.read_signals(path, entry(), ['C4'], A.REFERENCE_CONTRALATERAL, {'emg': 'EMG'})):
+        with pytest.raises(ValueError, match='samples that are not numbers .* the first at 0:05:00 from the start'):
+            read()
+    warnings = A.channel_checks(path, entry(), {'C3': ['TP10']}, {})
+    assert len(warnings) == 1 and warnings[0].startswith('channel check not done (samples that are not numbers')
+    assert 'in the epoch starting at 0:05:00' in warnings[0]
+
+
+@pytest.mark.quick
+@pytest.mark.tool3bis
+@pytest.mark.tool0
 def test_an_eog_is_left_as_recorded_when_nothing_says_it_is_against_the_online_reference(tmp_path):
     path, uv = recording(tmp_path / 'a')
     eog = {'EOG-R': 'IO'}
@@ -172,8 +191,16 @@ def test_the_median_comparison():
     stds = np.ones((10, 5)) * 20
     stds[:, 1] = 200          # noisy
     stds[:3, 2] = 0.2         # nearly flat on 30 % of the epochs
-    noisy, dead = CC.compared_with_median(stds, [0, 1, 2, 3, 4])
-    assert noisy.tolist() == [0, 1, 0, 0, 0] and dead.tolist() == [0, 0, 0.3, 0, 0]
+    noisy, dead, n = CC.compared_with_median(stds, [0, 1, 2, 3, 4])
+    assert noisy.tolist() == [0, 1, 0, 0, 0] and dead.tolist() == [0, 0, 0.3, 0, 0] and n == 10
+    # the flat end of a night: every channel at numerical zero (rounding noise, or exactly 0), left out of the comparison,
+    # though one rounding noise is 25 times another
+    ended = np.vstack([stds, np.full((4, 5), 4e-20), np.zeros((1, 5))])
+    ended[10:12, 3] = 1e-18
+    noisy, dead, n = CC.compared_with_median(ended, [0, 1, 2, 3, 4])
+    assert noisy.tolist() == [0, 1, 0, 0, 0] and dead.tolist() == [0, 0, 0.3, 0, 0] and n == 10
+    noisy, dead, n = CC.compared_with_median(np.full((5, 5), 4e-20), [0, 1, 2, 3, 4])   # no epoch holds a signal
+    assert np.isnan(noisy).all() and np.isnan(dead).all() and n == 0
     assert CC.compared_with_median(stds[:, :2], [0, 1]) is None          # no median with 2 channels
     assert [CC.decade(v) for v in (72, 124, 59.4, 0.03)] == [100, 100, 100, 0.01]
 
@@ -190,6 +217,23 @@ def test_a_noisy_electrode_a_dead_mastoid_and_a_noisy_eog_are_said(tmp_path):
     assert warnings[2].startswith('EOG-R (IO): median standard deviation of')
     path, _ = recording(tmp_path / 'good')
     assert A.channel_checks(path, entry(), {'C3': ['TP10'], 'C4': ['TP9']}, {'EOG-R': 'IO'}) == []
+
+
+@pytest.mark.quick
+@pytest.mark.tool3bis
+@pytest.mark.tool0
+def test_the_epochs_without_signal_are_left_out_of_the_comparison(tmp_path):
+    """The last 90 s at zero on every EEG channel (electrodes removed before the recording stops): the noisy C3 is
+    counted over the 17 epochs holding a signal. Every channel at zero: no comparison, the flat line says it."""
+    rng = np.random.default_rng(5)
+    ended = {ch: np.r_[rng.normal(0, 20, 510 * SFREQ), np.zeros(90 * SFREQ)] for ch in NAMES[:6]}
+    path, _ = recording(tmp_path / 'end', rows=ended, scale={'C3': 10})
+    warnings = A.channel_checks(path, entry(), {'C3': ['TP10']}, {})
+    assert warnings == ['C3 (electrode): noisy on 100% of the 17 epochs holding a signal, of 20 spread over the recording '
+                        '(standard deviation over 3 times the median EEG channel)'], warnings
+    path, _ = recording(tmp_path / 'none', rows={ch: np.zeros(600 * SFREQ) for ch in NAMES[:6]})
+    warnings = A.channel_checks(path, entry(), {'C3': ['TP10']}, {})
+    assert len(warnings) == 2 and all('flat on 100% of 20 epochs' in w for w in warnings), warnings
 
 
 def ecg_like(duration_s, amplitude_uv, rate=70):

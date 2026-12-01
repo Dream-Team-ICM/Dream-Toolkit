@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 import minidb
-from brainvision_files import recorder_comment, write_brainvision
+from brainvision_files import damage_from, recorder_comment, write_brainvision
 from nbdriver import NotebookSession
 
 T1 = 'tools/1_inspect_edf_voila.ipynb'
@@ -303,3 +303,53 @@ def test_tool6_ticks_the_high_pass_of_a_dc_coupled_recording(tmp_path, dc_couple
     metrics = pd.read_csv(tmp_path / 'reports_quality_overview' / 'bv01_quality_metrics.tsv', sep='\t')
     assert sorted(metrics['channel']) == ['C3', 'Fp1', 'M1', 'M2']
     assert set(metrics['signal_preparation']) == ({'high-pass 0.1 Hz'} if dc_coupled else {'none'})
+
+
+def two_participants(folder):
+    """bv01 then bv02, 120 s each, with their hypnograms and tool 2's file: the first one is made to fail."""
+    for pid in ('bv01', 'bv02'):
+        write_small(folder, pid, seed=int(pid[-1]))
+        (folder / f'{pid}_hypno_remapped.txt').write_text('\n'.join(['W'] * 4) + '\n', encoding='utf-8')
+    write_config(folder, ['bv01', 'bv02'], 'average')
+    return folder / 'bv01.vhdr'
+
+
+def assert_bv01_failed_and_bv02_done(folder, text, reason):
+    reports = folder / 'reports_quality_overview'
+    failed = pd.read_csv(reports / 'failed_files.tsv', sep='\t', dtype={'file_id': str})
+    assert failed['file_id'].tolist() == ['bv01']
+    assert reason in failed['reason'].iloc[0], failed['reason'].iloc[0]
+    assert not (reports / 'bv01_quality_metrics.tsv').exists()
+    assert (reports / 'bv02_quality_metrics.tsv').exists() and (reports / 'bv02_quality_overview.html').exists()
+    assert pd.read_csv(reports / 'quality_summary.tsv', sep='\t')['file_id'].unique().tolist() == ['bv02']
+    assert 'Unexpected error' not in text and 'Participants failed        : 1' in text
+
+
+@pytest.mark.tool6
+def test_tool6_fails_a_damaged_recording_and_goes_on(tmp_path):
+    """A copy whose samples are not numbers from 0:01:00 on fails with what was found, the next participant is done."""
+    damage_from(two_participants(tmp_path), 60, SFREQ, len(NAMES))
+    with NotebookSession(T6) as nb:
+        nb.pick('fc_folder', tmp_path)
+        nb.click('btn_run')
+        text = nb.widget_text()
+    assert_bv01_failed_and_bv02_done(
+        tmp_path, text, 'BrainVision loading: samples that are not numbers (NaN or infinite) on 4/4 channel(s) '
+                        '(Fp1, C3, TP9, TP10), 50.0 % of their samples, the first at 0:01:00 from the start')
+
+
+@pytest.mark.tool6
+def test_tool6_goes_on_after_any_failure_of_a_participant(tmp_path):
+    """The catch-all of the loop: an error in the analysis of bv01 (forced here) costs bv01 only."""
+    two_participants(tmp_path)
+    with NotebookSession(T6) as nb:
+        nb.run('_dtk_metrics = compute_channel_metrics\n'
+               'def compute_channel_metrics(raw, sf, file_id, *args, **kwargs):\n'
+               "    if file_id == 'bv01':\n"
+               "        raise RuntimeError('forced for the test')\n"
+               '    return _dtk_metrics(raw, sf, file_id, *args, **kwargs)\n')
+        nb.pick('fc_folder', tmp_path)
+        nb.click('btn_run')
+        text = nb.widget_text()
+    assert 'bv01: analysis failed: forced for the test' in text
+    assert_bv01_failed_and_bv02_done(tmp_path, text, 'analysis: forced for the test')

@@ -28,7 +28,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   can correct misses. Tool 1 inspects EEG/EOG/ECG/EMG with the same *transducer-type OR curated
   name-list* convention, **default selection = EEG + EOG** (ECG/EMG opt-in) in the Voila app and both batch scripts.
 - **Context channels declared once in tool 2 (`2_select&remap_channels_edf*`, Section 3)**: identifies,
-  **per channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`, `emg`, `ecg`)
+  **per channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`: one electrode per eye;
+  `eog_horizontal`, `eog_vertical`: one bipolar channel, shown `hEOG` / `vEOG`, **never referenced**, any format; `emg`, `ecg`)
   via a dataframe-based `detect_context_channels(df_sub)` (same *transducer-type OR name* convention, but on
   the header scan, **not** the raw-based `detect_channel_types`). It **must tolerate a missing `transducer_type`
   column** (name-only then). Auto-detected into editable dropdowns
@@ -45,8 +46,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   `phys_bounds_for_remap`, tool 0's step 5); tool 6 imports it.
 - **Shared computation libraries (`tools/*_lib.py`)**: the batch tools' computation lives in libraries that the
   batch notebook and tool 0 both import (`edf_io_lib` = EDF reading + custom stages, `autoscoring_lib` 3bis,
-  `macrostructure_lib` 5, `quality_lib` 6, `preprocessing_lib` 7, `autoreject_lib` 8bis, `spectral_lib` 9,
-  `qc_rejected_epochs_lib` 8): **edit the library, never the notebook**, and tool 0 never re-implements a
+  `macrostructure_lib` 5, `quality_lib` 6, `identical_channels_lib` 6bis, `preprocessing_lib` 7, `autoreject_lib` 8bis,
+  `spectral_lib` 9, `qc_rejected_epochs_lib` 8): **edit the library, never the notebook**, and tool 0 never re-implements a
   computation. Moving code into a library = verbatim, proven output-neutral with `tests/refactor_check.py` (save
   before / compare after: every file of the chain, + `tests/outside_chain.py`). `tests/test_tool0.py` compares
   each tool-0 step with the batch tool it mirrors. The reading blocks of tools 2, 4, 6, 7 import `edf_io_lib` (since
@@ -56,7 +57,9 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   `brainvision_lib`) and Curry 9 (`.cdt` + `.cdt.dpo`, `curry_lib`). Every tool reads a recording through it
   (`read_header`, `read_raw`, `read_start_datetime`, `read_acquisition`), and `study_files_lib.list_recordings` finds
   them. A rule is deduced from the data, never from the format (no declared range → no `bounds_pct`, ±500 µV cap;
-  DC-coupled → tool 6's high-pass ticked). → SPEC *Recording formats*.
+  DC-coupled → tool 6's high-pass ticked). **Every signal a tool loads goes through `RL.check_finite`** right after the load
+  (NaN / infinite = a damaged file → that participant fails, the run goes on; `channel_check_lib` checks the epochs it
+  reads): a new read of the signal does the same. → SPEC *Recording formats* (*Samples that are not numbers*).
 
 **Shared conventions** (→ SPEC *Cross-cutting procedures*)
 - **Rejected data is computed, flagged, left out of the outputs** (→ SPEC *Cross-cutting → Rejected-data
@@ -160,7 +163,9 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   (additive `channel_quality_warnings`), tool 6 shows the comparison in its own columns, **not a flag up to 12 channels**
   (tool 7 unticks nothing more). **The one exception: above 12 channels tool 6 flags it** (`quality_lib.comparison_flag`,
   a cap's median channel is a sound reference and a disconnected electrode clips nothing) → SPEC §6. An EOG recorded against a BrainVision online reference gets the EEG's reference in 3bis (`eog_reference`).
-  → SPEC *Cross-cutting → Channel checks* + §3bis + §6.
+  **Near-identical channels** (page 6bis: electrical distance, EEG only, 3 µV² on > 50 % of the epochs, the host of a group)
+  warn too: the page decides nothing, the choice is made in tool 7.
+  → SPEC *Cross-cutting → Channel checks* + §3bis + §6 + §6bis.
 - **Per-epoch montage scales are FIXED, never autoscaled** (`DISPLAY_SCALE_UV` = EEG 150 / EOG 300 /
   EMG 100 / ECG 1000 µV per row, clinical conventions): window-based autoscaling made the same waveform
   change height between epochs and destroyed visual amplitude criteria. Overflow into the neighbouring row
@@ -295,7 +300,7 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   byte-identical.
 - **Context-channels companion (`7_preprocessing` block `[H]`, → tool 8)**: when the participant's
   `sub_config` carries a tool-2 `context_channels` block, tool 7 reads **only** those declared EOG/EMG/ECG
-  channels from the raw EDF, renames them to role labels (`EOG-L`/`EOG-R`/`EMG`/`ECG`), sets MNE channel
+  channels from the raw EDF, renames them to role labels (`EOG-L`/`EOG-R`/`hEOG`/`vEOG`/`EMG`/`ECG`), sets MNE channel
   types, applies the same optional resample, **display-filters per role** (EOG band-pass 0.3–35 Hz, EMG
   high-pass 10 Hz, ECG band-pass 0.5–40 Hz: it is a display companion, so filtering in place is fine and
   makes the tool-8 epoch montage readable), epochs them **identically to the EEG** (`make_fixed_length_epochs`

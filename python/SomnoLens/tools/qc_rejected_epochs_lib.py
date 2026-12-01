@@ -85,7 +85,8 @@ DISPLAY_SCALE_UV = {'EEG': 150.0, 'EOG': 300.0, 'EMG': 100.0, 'ECG': 1000.0}
 # Context-channel (EOG/EMG/ECG) trace colours for the per-epoch montage (role labels written by tool 7).
 # Kept OUTSIDE the six method hues (teal / olive / sienna) so a context trace never impersonates a
 # rejection-method colour in the montage.
-CTX_COLOR = {'EOG-L': '#0a8f8f', 'EOG-R': '#0a8f8f', 'EMG': '#8a6d1f', 'ECG': '#a0522d'}
+CTX_COLOR = {'EOG-L': '#0a8f8f', 'EOG-R': '#0a8f8f', 'hEOG': '#0a8f8f', 'vEOG': '#0a8f8f', 'EMG': '#8a6d1f',
+             'ECG': '#a0522d'}
 
 # Manual annotations added in tool 8's navigator (an event the scorer missed, e.g. an arousal). Drawn on
 # the montage as a DASHED vertical line in a dark violet kept outside the six method hues and the three
@@ -1192,6 +1193,23 @@ def select_montage_channels(P, ei, thresholds, mode='all', n_worst=16, neighbour
     return sorted(flagged)
 
 
+def min_max_trace(x, y, n_groups):
+    """The samples of a trace (x, y) that keep the minimum and the maximum of each of about `n_groups` groups of
+    consecutive samples, in their time order. Drawn with about two groups per pixel column, it is the same line to the
+    eye with many times fewer points (the dense montages of plot_epoch_montage). n_groups=None: the trace as it is."""
+    step = int(np.ceil(len(y) / n_groups)) if n_groups else 1
+    if step <= 1:
+        return x, y
+    n_bins = int(np.ceil(len(y) / step))
+    # the last group padded with the last sample: it changes neither its minimum nor its maximum
+    groups = np.concatenate([y, np.full(n_bins * step - len(y), y[-1])]).reshape(n_bins, step)
+    i_min, i_max = groups.argmin(axis=1), groups.argmax(axis=1)
+    start = np.arange(n_bins) * step
+    idx = np.column_stack([start + np.minimum(i_min, i_max), start + np.maximum(i_min, i_max)]).ravel()
+    idx = np.minimum(idx, len(y) - 1)
+    return x[idx], y[idx]
+
+
 def plot_epoch_montage(P, ei, thresholds, context=1, ctx=None, onsets=None, title_method=None,
                        scales=None, show_channels=None, number_label=None, manual=None, clock_start=None):
     """Stacked montage of epoch `ei` (± `context` epochs), MNE-raw-plot style. EEG channels on top
@@ -1241,7 +1259,7 @@ def plot_epoch_montage(P, ei, thresholds, context=1, ctx=None, onsets=None, titl
         if cidxs:
             cseg = np.concatenate([cdata[k] for k in cidxs], axis=1)
             for j, cl in enumerate(clabels):
-                ctyp = 'EOG' if str(cl).upper().startswith('EOG') else str(cl).split('-')[0].upper()
+                ctyp = 'EOG' if 'EOG' in str(cl).upper() else str(cl).split('-')[0].upper()   # EOG-L, hEOG, vEOG
                 ctx_rows.append((cl, ctyp, cseg[j], csf))
     n_ctx = len(ctx_rows)
     n_total = n_ch + n_ctx
@@ -1258,6 +1276,11 @@ def plot_epoch_montage(P, ei, thresholds, context=1, ctx=None, onsets=None, titl
     # Width follows the montage DENSITY, not the displayed subset, so the figure does not resize when
     # the user switches between 'all' and 'flagged only'.
     fig_w = 12.0 if n_ch_all <= HD_CHANNEL_THRESHOLD else 14.0
+    # Above the threshold, each trace is drawn as the minimum and maximum of its samples in groups of about half a pixel
+    # column (the montage is shown at 100 dpi: 2 groups per pixel of the figure's width): the same lines, about ten times
+    # fewer points on a 64-channel cap at 500 Hz. The trace colours and the boxed jump are computed on every sample.
+    # At or below the threshold every sample is drawn, as before.
+    n_groups = int(2 * 100 * fig_w) if n_ch_all > HD_CHANNEL_THRESHOLD else None
 
     # FIXED per-type amplitude scale (µV peak-to-peak per row) — deliberately NOT derived from the
     # displayed window, so the same waveform keeps the same height across epochs and visual amplitude
@@ -1276,12 +1299,14 @@ def plot_epoch_montage(P, ei, thresholds, context=1, ctx=None, onsets=None, titl
     methods_here = set()
     for i, cn in enumerate(ch):
         off = off_of(i); base = float(np.median(seg[i]))
-        ax.plot(t, (seg[i] - base) * g_eeg + off, color='0.6', lw=0.5, zorder=2)
+        xs, ys = min_max_trace(t, seg[i], n_groups)
+        ax.plot(xs, (ys - base) * g_eeg + off, color='0.6', lw=0.5, zorder=2)
         m, ptp, grad = _epoch_channel_method(cur[i], stg, thresholds)
         if m is not None:
             methods_here.add(m)
         col = '0.2' if m is None else METHOD_COLOR[m]
-        ax.plot(tt, (cur[i] - base) * g_eeg + off, color=col, lw=trace_lw, zorder=3)
+        xs, ys = min_max_trace(tt, cur[i], None if n_groups is None else n_groups * len(tt) / len(t))
+        ax.plot(xs, (ys - base) * g_eeg + off, color=col, lw=trace_lw, zorder=3)
         if grad > thresholds['gradient_uV_per_sample']:
             j = int(np.argmax(np.abs(np.diff(cur[i]))))
             # Frame the steepest sample-to-sample jump with a hollow box (keeps the trace visible),
@@ -1300,7 +1325,8 @@ def plot_epoch_montage(P, ei, thresholds, context=1, ctx=None, onsets=None, titl
         g = fill * row_h / type_scale[ctyp]
         tc = np.arange(len(series)) / csf
         col = CTX_COLOR.get(cl, '#8e44ad')
-        ax.plot(tc, (series - base) * g + off, color=col, lw=0.6, zorder=2)
+        xs, ys = min_max_trace(tc, series, n_groups)
+        ax.plot(xs, (ys - base) * g + off, color=col, lw=0.6, zorder=2)
         ax.text(-0.008, off, cl, ha='right', va='center', fontsize=lbl_fs, color=col,
                 transform=ax.get_yaxis_transform())
         if ctyp not in ctx_types_present:
@@ -1473,14 +1499,23 @@ def _draw_channel_topomap(ax, P, values, title, cmap='viridis', mask=None, vlim=
         ax.text(0.5, 0.5, f'topomap n/a\n({e})', ha='center', va='center', fontsize=7, color='0.4')
 
 
-def epoch_channel_values(P, ei, freqs, psds_uV2, thresholds, fmin=2.0):
+def epoch_fits(P, ei, freqs, psds_uV2, fmin=2.0):
+    """fit_1f of every channel of epoch `ei`, the 1/f fits of the detail panel. They depend only on the epoch's PSD and
+    `fmin` (not on its stage): tool 0 keeps them for the epochs around the one shown and passes them to
+    epoch_channel_values (`fits`)."""
+    return [fit_1f(freqs, psds_uV2[ei, c], fmin=fmin) for c in range(len(P['ch_names']))]
+
+
+def epoch_channel_values(P, ei, freqs, psds_uV2, thresholds, fmin=2.0, fits=None):
     """The metrics of every channel of epoch `ei` that the detail panel shows, against the thresholds of its stage:
     'ptp', 'grad', 'mae', 'r2' (one value per channel, tool 7's formulas), 'fits' (fit_1f of each channel), 'thr'
     {'amp', 'flat', 'grad', 'mae', 'r2'} and 'breached' {channel index: the metrics over their threshold}. Computed once
-    for the figure (plot_epoch_detail) and the table (epoch_metric_table_html)."""
+    for the figure (plot_epoch_detail) and the table (epoch_metric_table_html). `fits`: epoch_fits of this epoch when
+    already computed, else computed here."""
     n_ch = len(P['ch_names'])
     stg = P['stages'][ei]
-    fits = [fit_1f(freqs, psds_uV2[ei, c], fmin=fmin) for c in range(n_ch)]
+    if fits is None:
+        fits = epoch_fits(P, ei, freqs, psds_uV2, fmin=fmin)
     thr = {'amp': thresholds['amplitude_ptp_uV'].get(stg, 250.0), 'flat': thresholds['flat_ptp_uV'],
            'grad': thresholds['gradient_uV_per_sample'], 'mae': thresholds['1f_mae_max'], 'r2': thresholds['1f_r2_min']}
     cur = P['data_uV'][ei]

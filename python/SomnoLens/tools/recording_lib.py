@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 import mne
+import numpy as np
 import pandas as pd
 
 import brainvision_lib
@@ -82,6 +83,48 @@ def read_raw(path, include=None, add_online_reference=True, preload=False):
     return read_raw_bv(path, include=include, add_online_reference=add_online_reference, preload=preload)
 
 
+# Seconds of every channel read at a time by nonfinite_text: a block, never the whole recording at once
+FINITE_CHECK_BLOCK_S = 60
+
+
+def nonfinite_text(raw):
+    """None when every sample of `raw` is a number, else one sentence for a failure line: the channels holding samples
+    that are not numbers (NaN or infinite), the share of their samples and the time of the first one.
+    An amplifier records no such value. A float format (BrainVision IEEE_FLOAT_32, Curry) holds them when the file is
+    damaged (or another program wrote them), an EDF when its header is broken (digital min = max). Every later step would
+    carry them silently: a filter spreads a NaN over the channel, and NaN > threshold is False, so no flag catches it.
+    Read by blocks of FINITE_CHECK_BLOCK_S: in memory when the data are loaded, one more pass over the file otherwise."""
+    sfreq = raw.info['sfreq']
+    step = max(1, int(FINITE_CHECK_BLOCK_S * sfreq))
+    counts = np.zeros(len(raw.ch_names), dtype=np.int64)
+    first = None
+    for start in range(0, raw.n_times, step):
+        bad = ~np.isfinite(raw.get_data(start=start, stop=min(start + step, raw.n_times)))
+        if bad.any():
+            counts += bad.sum(axis=1)
+            if first is None:
+                first = start + int(np.flatnonzero(bad.any(axis=0))[0])
+    if first is None:
+        return None
+    hit = [ch for ch, n in zip(raw.ch_names, counts) if n]
+    named = ', '.join(hit[:5]) + (', …' if len(hit) > 5 else '')
+    share = 100 * counts.sum() / (len(hit) * raw.n_times)
+    share_text = f'{share:.1f} %' if share >= 0.1 else 'under 0.1 %'
+    seconds = int(first / sfreq)
+    clock = f'{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}'
+    return (f'samples that are not numbers (NaN or infinite) on {len(hit)}/{len(raw.ch_names)} channel(s) ({named}), '
+            f'{share_text} of their samples, the first at {clock} from the start: the file is probably damaged, '
+            'copy it again from its source')
+
+
+def check_finite(raw):
+    """Raise ValueError(nonfinite_text(raw)) when `raw` holds samples that are not numbers: called by the reading step of
+    each tool, right after its data are loaded, so the tool records the participant as failed and goes on."""
+    text = nonfinite_text(raw)
+    if text:
+        raise ValueError(text)
+
+
 def online_reference(path):
     """(online reference, [channels recorded against it]) when the recording says so, else (None, []). Neither an EDF
     header nor a Curry .dpo says which reference the channels were recorded against: (None, []), used as they are."""
@@ -114,7 +157,7 @@ def recreate_online_reference(raw, name):
 # The reference of an EOG
 # ---------------------------------------------------------------------------------------------------------
 # EOG names that tool 2 may have kept in the remap: never an EEG electrode
-EOG_NAME_RE = re.compile(r'(EOG|^LOC$|^ROC$|^E1$|^E2$)', re.IGNORECASE)
+EOG_NAME_RE = re.compile(r'(EOG|^LOC$|^ROC$|^E1$|^E2$|^[HV]EO$)', re.IGNORECASE)
 # 10-20 names of the left mastoid / earlobe, then the 10-10 electrode over the mastoid (a cap without M1 / M2). The
 # first one found is used, so a recording with M1 / M2 never takes TP9 / TP10.
 LEFT_MASTOIDS = ('M1', 'A1', 'TP9')

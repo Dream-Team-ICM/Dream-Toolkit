@@ -18,8 +18,8 @@ from pathlib import Path
 import mne
 
 # Names that say what a channel records, whatever input of the amplifier it uses. IO / SO / LO are the usual names of the
-# electrodes around the eyes (infra-orbital, supra-orbital, outer canthus).
-EOG_NAME_RE = r'eog|^(IO|SO|LO)\d*[LR]?$|^(LOC|ROC)$'
+# electrodes around the eyes (infra-orbital, supra-orbital, outer canthus), HEO / VEO the bipolar EOG of a Neuroscan amplifier.
+EOG_NAME_RE = r'eog|^(IO|SO|LO)\d*[LR]?$|^(LOC|ROC)$|^[HV]EO$'
 EMG_NAME_RE = r'emg|chin|menton'
 ECG_NAME_RE = r'ecg|ekg'
 

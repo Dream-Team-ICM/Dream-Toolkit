@@ -131,7 +131,12 @@ CONSENSUS_RULE = 'loudest_vote'   # GSSC's native rule: the most confident combi
 EOG_NAME_RE, LEFT_MASTOIDS, RIGHT_MASTOIDS = RL.EOG_NAME_RE, RL.LEFT_MASTOIDS, RL.RIGHT_MASTOIDS
 
 ALGORITHMS = ['GSSC', 'YASA', 'SleepFM']
-EOG_MODES = ['L − R bipolar', 'L and R separately', 'Left only', 'Right only', 'None']
+EOG_MODES = ['L − R bipolar', 'L and R separately', 'Left only', 'Right only', 'Horizontal (hEOG)', 'Vertical (vEOG)',
+             'None']
+# The modes that give GSSC one EOG: {mode: (tool 2's context role, label)}. hEOG / vEOG are bipolar channels (tool 2)
+SINGLE_EOG_MODES = {'Left only': ('eog_left', 'EOG-L'), 'Right only': ('eog_right', 'EOG-R'),
+                    'Horizontal (hEOG)': ('eog_horizontal', 'hEOG'), 'Vertical (vEOG)': ('eog_vertical', 'vEOG')}
+BIPOLAR_EOG_MODES = ('Horizontal (hEOG)', 'Vertical (vEOG)')
 # EEG reference given to the models. The three were trained on AASM derivations: each electrode referenced to
 # the mastoid of the OTHER hemisphere (C3-M2, C4-M1...). Tool 2's reference (often linked mastoids or M2 alone)
 # serves the other tools and is not imposed on the models.
@@ -216,6 +221,7 @@ def _load_channels(raw, keep, online):
     """`raw` reduced to the channels `keep` and loaded, the online reference `online` recreated when `keep` names it."""
     raw.pick([ch for ch in keep if ch != online])
     raw.load_data()
+    RL.check_finite(raw)   # samples that are not numbers (NaN, infinite): a damaged file, raises
     if online is not None and online in keep:
         RL.recreate_online_reference(raw, online)
     return raw
@@ -281,22 +287,25 @@ def eog_reference(path, cfg_entry, eog, reference, bipolar_pair=False):
 
 
 def load_eog(edf_path, cfg_entry, sfreq, n_times, mode, reference=REFERENCE_CONTRALATERAL):
-    """EOG from tool 2's context channels, at the EEG rate and length, referenced by eog_reference.
-    Returns (data (n_ch, n_times) in V, names, notes, EOG reference description)."""
+    """EOG from tool 2's context channels, at the EEG rate and length, referenced by eog_reference (a bipolar hEOG /
+    vEOG: as recorded). Returns (data (n_ch, n_times) in V, names, notes, EOG reference description)."""
     ctx = cfg_entry.get('context_channels') or {}
     sides = {'EOG-L': ctx.get('eog_left'), 'EOG-R': ctx.get('eog_right')}
-    if mode in ('Left only', 'Right only'):
-        side = 'EOG-L' if mode == 'Left only' else 'EOG-R'
-        sides = {side: sides[side]}
+    if mode in SINGLE_EOG_MODES:
+        role, label = SINGLE_EOG_MODES[mode]
+        sides = {label: ctx.get(role)}
     sides = {k: v for k, v in sides.items() if v}
     if mode == 'None':
         return None, [], ['EOG not used (EOG mode = None)'], ''
-    if not sides and mode in ('Left only', 'Right only'):
+    if not sides and mode in SINGLE_EOG_MODES:
         return None, [], [f'{mode.split()[0].lower()} EOG not declared in tool 2 (context channels): scored on EEG only'], ''
     if not sides:
         return None, [], ['no EOG declared in tool 2 (context channels): scored on EEG only'], ''
-    refs, eog_ref, notes = eog_reference(edf_path, cfg_entry, sides, reference,
-                                         bipolar_pair=mode == 'L − R bipolar' and len(sides) == 2)
+    if mode in BIPOLAR_EOG_MODES:       # a bipolar channel holds no reference term
+        refs, eog_ref, notes = {}, '', []
+    else:
+        refs, eog_ref, notes = eog_reference(edf_path, cfg_entry, sides, reference,
+                                             bipolar_pair=mode == 'L − R bipolar' and len(sides) == 2)
     inverse = {target: orig for orig, target in cfg_entry.get('remap', {}).items()}
     ref_orig = [inverse[h] for h in dict.fromkeys(h for r in refs.values() for h in r) if h in inverse]
     # Read the EOG apart from the EEG: one read with both would upsample everything to the fastest rate.
@@ -312,6 +321,7 @@ def load_eog(edf_path, cfg_entry, sfreq, n_times, mode, reference=REFERENCE_CONT
         return None, [], notes + [f'declared EOG {list(sides.values())} not found in the recording: scored on EEG only'], ''
     eog.pick(list(found.values()) + [o for o in ref_orig if o in eog.ch_names and o not in found.values()])
     eog.load_data()
+    RL.check_finite(eog)
     if not np.isclose(eog.info['sfreq'], sfreq):
         eog.resample(sfreq, npad='auto', verbose=False)
     data = eog.get_data()
@@ -330,7 +340,7 @@ def load_eog(edf_path, cfg_entry, sfreq, n_times, mode, reference=REFERENCE_CONT
     for k, ch in found.items():
         ref = [inverse[h] for h in refs.get(k, []) if h in inverse and inverse[h] in by_name]
         rows[k] = by_name[ch] - np.mean([by_name[o] for o in ref], axis=0) if ref else by_name[ch]
-    if mode in ('Left only', 'Right only'):
+    if mode in SINGLE_EOG_MODES:
         return np.vstack(list(rows.values())), list(rows), notes, eog_ref
     if mode == 'L − R bipolar' and len(rows) == 2:
         # The L−R derivation doubles the conjugate eye movements and cancels the EEG common to both.
@@ -826,13 +836,18 @@ def load_eeg_for_models(edf_path, cfg_entry, wanted, reference):
 
 
 def eog_used(cfg_entry, eog_mode):
-    """{label: original name} of the EOG an EOG mode (EOG_MODES, or YASA's 'Left' / 'Right' / 'None') uses."""
+    """{label: original name} of the EOG an EOG mode (EOG_MODES, or YASA's 'Left' / 'Right' / 'Horizontal' / 'Vertical' /
+    'None') uses."""
     ctx = cfg_entry.get('context_channels') or {}
     sides = {'EOG-L': ctx.get('eog_left'), 'EOG-R': ctx.get('eog_right')}
     if eog_mode in ('Left only', 'Left'):
         sides = {'EOG-L': sides['EOG-L']}
     elif eog_mode in ('Right only', 'Right'):
         sides = {'EOG-R': sides['EOG-R']}
+    elif eog_mode in ('Horizontal (hEOG)', 'Horizontal'):
+        sides = {'hEOG': ctx.get('eog_horizontal')}
+    elif eog_mode in ('Vertical (vEOG)', 'Vertical'):
+        sides = {'vEOG': ctx.get('eog_vertical')}
     elif eog_mode == 'None':
         sides = {}
     return {label: orig for label, orig in sides.items() if orig}
@@ -951,6 +966,7 @@ def read_signals(edf_path, cfg_entry, electrodes, reference, extra, eog_keys=Non
         return orig if orig in names else (f'{orig}-0' if f'{orig}-0' in names else None)
 
     raw.load_data()
+    RL.check_finite(raw)
     sfreq = raw.info['sfreq']
     data = {}
     for h in eeg_needed:
@@ -988,24 +1004,29 @@ YASA_EMG_DECLARED = 'Chin EMG declared in tool 2'
 
 def score_night_yasa(edf_path, cfg_entry, eeg, eog_side, reference=REFERENCE_CONTRALATERAL, emg=YASA_EMG_DECLARED):
     """YASA (Vallat & Walker 2021) on one night, as Score_EDF ran it: one EEG (C4-M1 preferred by YASA), one EOG
-    (`eog_side` 'Left' / 'Right' / 'None', from tool 2's context channels) and one chin EMG, unfiltered (YASA
-    filters itself and says not to filter before). `emg`: YASA_EMG_DECLARED (tool 2's context channel), 'None'
-    (no EMG) or the name of an EDF channel chosen by hand (absent from a recording: scored without EMG, noted).
-    The recording is scored whole, from t = 0: epoch i = expert line i. Returns a dict (stages, onsets, probs,
-    used, reference, eog_reference, notes, checks)."""
+    (`eog_side` 'Left' / 'Right' / 'Horizontal' / 'Vertical' / 'None', from tool 2's context channels) and one chin
+    EMG, unfiltered (YASA filters itself and says not to filter before). `emg`: YASA_EMG_DECLARED (tool 2's context
+    channel), 'None' (no EMG) or the name of an EDF channel chosen by hand (absent from a recording: scored without
+    EMG, noted). The recording is scored whole, from t = 0: epoch i = expert line i. Returns a dict (stages, onsets,
+    probs, used, reference, eog_reference, notes, checks)."""
     if not YASA_OK:
         raise RuntimeError('YASA is not installed')
     ctx = cfg_entry.get('context_channels') or {}
-    eog_orig = {'Left': ctx.get('eog_left'), 'Right': ctx.get('eog_right')}.get(eog_side)
+    eog_orig = {'Left': ctx.get('eog_left'), 'Right': ctx.get('eog_right'), 'Horizontal': ctx.get('eog_horizontal'),
+                'Vertical': ctx.get('eog_vertical')}.get(eog_side)
     emg_orig = ctx.get('emg') if emg == YASA_EMG_DECLARED else (None if emg in (None, 'None') else emg)
-    eog_label = {'Left': 'EOG-L', 'Right': 'EOG-R'}.get(eog_side)
+    eog_label = {'Left': 'EOG-L', 'Right': 'EOG-R', 'Horizontal': 'hEOG', 'Vertical': 'vEOG'}.get(eog_side)
+    # an EOG of one eye gets the EEG's reference (eog_reference); a bipolar hEOG / vEOG is used as recorded
     sfreq, eeg_sig, extra, ref_desc, notes, refs, eog_ref = read_signals(
         edf_path, cfg_entry, [eeg], reference, {'eog': eog_orig, 'emg': emg_orig},
-        eog_keys={'eog': eog_label} if eog_label else None)
+        eog_keys={'eog': eog_label} if eog_label in ('EOG-L', 'EOG-R') else None)
     if not eeg_sig:
         raise RuntimeError(f'electrode {eeg} absent (not substituted)')
     if eog_side != 'None' and not eog_orig:
         notes.append(f'{eog_side.lower()} EOG not declared in tool 2 (context channels): scored without EOG')
+    if eog_side in ('Horizontal', 'Vertical') and extra['eog'] is not None:
+        notes.append(f'{eog_side.lower()} bipolar EOG ({eog_orig}) as recorded: YASA learnt a left EOG against the '
+                     'mastoid (LOC-M2)')
     if emg == YASA_EMG_DECLARED and not ctx.get('emg'):
         notes.append('no chin EMG declared in tool 2 (context channels): scored without EMG')
     eeg_label = next(iter(eeg_sig))
@@ -1057,10 +1078,19 @@ def find_resp_channels(edf_path):
     return found
 
 
+def sleepfm_eog_roles(ctx):
+    """The EOG SleepFM receives, from tool 2's context channels `ctx`: {its channel name: (tool 2's role, label)}. Both
+    eyes when one of them is declared, else the horizontal bipolar EOG as EOG1; never the vertical one."""
+    if ctx.get('eog_left') or ctx.get('eog_right'):
+        return {'EOG1': ('eog_left', 'EOG-L'), 'EOG2': ('eog_right', 'EOG-R')}
+    return {'EOG1': ('eog_horizontal', 'hEOG')}
+
+
 def score_night_sleepfm(edf_path, cfg_entry, sleepfm_root, reference=REFERENCE_CONTRALATERAL, device='cpu',
                         full_tail=False, workdir=None, progress=None):
     """SleepFM-Clinical on one night, as Score_EDF prepared it: the AASM EEG derivations present (F3, F4, C3,
-    C4, O1, O2), both EOG, chin EMG and ECG from tool 2's context channels, the respiratory channels found by
+    C4, O1, O2), both EOG (else the horizontal bipolar one, sleepfm_eog_roles), chin EMG and ECG from tool 2's context
+    channels, the respiratory channels found by
     name; filtered, 128 Hz, z-scored (sleepfm_lib). full_tail=True: the last minutes predicted with the whole
     night as context, as Score_EDF did (slower; the default uses sleepfm_lib.TAIL_CONTEXT_CHUNKS).
     Returns a dict: stages / onsets / probs per 30-s epoch from t = 0, the native 5-s table (starts_s, stops_s,
@@ -1073,10 +1103,16 @@ def score_night_sleepfm(edf_path, cfg_entry, sleepfm_root, reference=REFERENCE_C
     options = eeg_options(cfg_entry)
     electrodes = [e for e in AASM_EEG if e in options] or options[:len(SLEEPFM_FALLBACK_BAS)]
     resp = find_resp_channels(edf_path)
-    extra = {'EOG1': ctx.get('eog_left'), 'EOG2': ctx.get('eog_right'), 'EMG': ctx.get('emg'),
+    eog_roles = sleepfm_eog_roles(ctx)
+    extra = {**{key: ctx.get(role) for key, (role, _) in eog_roles.items()}, 'EMG': ctx.get('emg'),
              'ECG': ctx.get('ecg'), **{f'resp:{k}': v for k, v in resp.items()}}
+    # an EOG of one eye gets the EEG's reference (eog_reference); a bipolar hEOG is used as recorded
     sfreq, eeg_sig, sig, ref_desc, notes, refs, eog_ref = read_signals(
-        edf_path, cfg_entry, electrodes, reference, extra, eog_keys={'EOG1': 'EOG-L', 'EOG2': 'EOG-R'})
+        edf_path, cfg_entry, electrodes, reference, extra,
+        eog_keys={key: label for key, (_, label) in eog_roles.items() if label in ('EOG-L', 'EOG-R')})
+    if 'EOG2' not in eog_roles and sig['EOG1'] is not None:
+        notes.append(f'no left / right EOG declared in tool 2: the horizontal bipolar EOG ({ctx.get("eog_horizontal")}) '
+                     'given as EOG1')
     groups = SFM.channel_groups(sleepfm_root)
     bas, generic = {}, list(SLEEPFM_FALLBACK_BAS)
     for label, values in eeg_sig.items():
@@ -1087,7 +1123,7 @@ def score_night_sleepfm(edf_path, cfg_entry, sleepfm_root, reference=REFERENCE_C
             notes.append(f'{label}: no name SleepFM recognises left, not used')
             continue
         bas[name] = values
-    for key in ('EOG1', 'EOG2'):
+    for key in eog_roles:
         if sig[key] is not None:
             bas[key] = sig[key]
     others = {}
@@ -1107,10 +1143,8 @@ def score_night_sleepfm(edf_path, cfg_entry, sleepfm_root, reference=REFERENCE_C
             'EMG': [ctx.get('emg')] if sig['EMG'] is not None else [],
             'EKG': [ctx.get('ecg')] if sig['ECG'] is not None else [],
             'RESP': [f'{role} = {ch}' for role, ch in resp.items() if sig[f'resp:{role}'] is not None],
-            'EOG': [v for k, v in (('EOG1', ctx.get('eog_left')), ('EOG2', ctx.get('eog_right')))
-                    if sig[k] is not None]}
-    eog_checked = {label: ctx.get(side) for key, label, side in (('EOG1', 'EOG-L', 'eog_left'), ('EOG2', 'EOG-R', 'eog_right'))
-                   if sig[key] is not None}
+            'EOG': [ctx.get(role) for key, (role, _) in eog_roles.items() if sig[key] is not None]}
+    eog_checked = {label: ctx.get(role) for key, (role, label) in eog_roles.items() if sig[key] is not None}
     checks = channel_checks(edf_path, cfg_entry, {e: refs.get(e) for e in electrodes if e in refs}, eog_checked,
                             tuple(role for role, key in (('ecg', 'ECG'), ('emg', 'EMG')) if sig[key] is not None))
     return {'stages': stages, 'onsets': EPOCH_SEC * np.arange(n_epochs, dtype=float), 'probs': probs30,
@@ -1125,10 +1159,15 @@ def score_night_sleepfm(edf_path, cfg_entry, sleepfm_root, reference=REFERENCE_C
 # ---------------------------------------------------------------------------------------------------------
 # The context channels each EOG choice needs (tool 2's context_channels roles)
 GSSC_EOG_ROLES = {'L − R bipolar': ('eog_left', 'eog_right'), 'L and R separately': ('eog_left', 'eog_right'),
-                  'Left only': ('eog_left',), 'Right only': ('eog_right',), 'None': ()}
-YASA_EOG_ROLES = {'Left': ('eog_left',), 'Right': ('eog_right',), 'None': ()}
-GSSC_EOG_PREFERRED = ['L − R bipolar', 'Left only', 'Right only', 'L and R separately']
-YASA_EOG_PREFERRED = ['Left', 'Right']      # YASA recommends the left EOG
+                  'Left only': ('eog_left',), 'Right only': ('eog_right',), 'Horizontal (hEOG)': ('eog_horizontal',),
+                  'Vertical (vEOG)': ('eog_vertical',), 'None': ()}
+YASA_EOG_ROLES = {'Left': ('eog_left',), 'Right': ('eog_right',), 'Horizontal': ('eog_horizontal',),
+                  'Vertical': ('eog_vertical',), 'None': ()}
+# The hEOG is the signal of 'L − R bipolar' recorded on one channel. The vEOG is offered, never chosen by default.
+GSSC_EOG_PREFERRED = ['L − R bipolar', 'Horizontal (hEOG)', 'Left only', 'Right only', 'L and R separately']
+# YASA recommends the left EOG. Without one, the hEOG did better than no EOG (kappa +0.05 and +0.02 on an EDF and a Curry
+# night, 2026-11-30, SPEC §3bis): the default when tool 2 declares no EOG of one eye. The vEOG is never the default.
+YASA_EOG_PREFERRED = ['Left', 'Right', 'Horizontal']
 MENU_NAMES_SHOWN = 10                       # recordings named in a line, then '… (+N)'
 
 
@@ -1241,7 +1280,7 @@ def sleepfm_channels_text(cfg_entry, file_channels=()):
         if ch is not None:
             resp.append(f'{role} = {ch}')
             used.add(ch)
-    eog = [v for v in (ctx.get('eog_left'), ctx.get('eog_right')) if v]
+    eog = [ctx.get(role) for role, _ in sleepfm_eog_roles(ctx).values() if ctx.get(role)]
     return (f'EEG {", ".join(electrodes) or "none"}; EOG {", ".join(eog) or "none"}; chin EMG {ctx.get("emg") or "none"}; '
             f'ECG {ctx.get("ecg") or "none"}; respiration {", ".join(resp) or "none found by name"}')
 
@@ -1261,8 +1300,9 @@ def stored_reference_choice(params):
 
 
 # The context channels each model receives (tool 2's roles): the part of tool 2's context_gain that changes its input
-MODEL_CONTEXT_ROLES = {'GSSC': ('eog_left', 'eog_right'), 'YASA': ('eog_left', 'eog_right', 'emg'),
-                       'SleepFM': ('eog_left', 'eog_right', 'emg', 'ecg')}
+MODEL_CONTEXT_ROLES = {'GSSC': ('eog_left', 'eog_right', 'eog_horizontal', 'eog_vertical'),
+                       'YASA': ('eog_left', 'eog_right', 'eog_horizontal', 'eog_vertical', 'emg'),
+                       'SleepFM': ('eog_left', 'eog_right', 'eog_horizontal', 'emg', 'ecg')}
 
 
 def model_context_gain(algo, cfg_entry):
