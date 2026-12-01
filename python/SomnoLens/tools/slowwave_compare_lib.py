@@ -9,15 +9,26 @@ of the slow-wave lab page (lab_slowwave_detectors_voila).
 - The truth of a method = the slow waves of the stages it searches (its `include`): a method is not blamed for a wave
   in a stage it does not look at. Densities are per minute of those stages.
 """
+import base64
+import html
+import io
+
 import matplotlib.pyplot as plt
 import mne
 import numpy as np
 import pandas as pd
+from matplotlib.patches import Patch
+from matplotlib.ticker import MaxNLocator
+from scipy import signal
 
 import slowwave_lib as L
 import slowwave_sim_lib as S
 
 DEFAULT_TOLERANCE_S = 0.15
+# the EEG row of the fixed clinical display scales (qc_rejected_epochs_lib.DISPLAY_SCALE_UV['EEG']), copied: that library
+# takes 2 s to load. A trace is never autoscaled, so a wave keeps its height from one view to the next.
+EEG_ROW_UV = 150.0
+PREVIEW_REFERENCE = 'linked mastoids'
 PHILOSOPHY_ORDER = ['1', '2', '3', '3 + 2']
 PHILOSOPHY_LABELS = {'1': 'Absolute threshold', '2': 'Relative threshold', '3': 'Exhaustive inventory',
                      '3 + 2': 'Inventory + relative selection'}
@@ -423,6 +434,192 @@ def plot_sweep(all_metrics, values_by_dataset, parameter, metric='f1', channel=S
         ax.set_xlabel(parameter, fontsize=8, color=TEXT_COLOR)
         ax.legend(fontsize=7, frameon=False)
         _style(ax)
+        ax.set_ylim(0, 1.05)
     axes[0][0].set_ylabel(f'{metric} on {channel}', fontsize=8, color=TEXT_COLOR)
     fig.tight_layout()
     return fig
+
+
+# --- the generator's preview ---------------------------------------------------------------------------------------
+
+TRUTH_SHADES = {'sw': ('slow wave', SERIES_COLORS[0]), 'distractor': ('distractor', SERIES_COLORS[1]),
+                'artefact': ('artefact', SERIES_COLORS[7])}
+
+
+def plot_preview(dataset, channel, start_s=0.0, window_s=30.0):
+    """The generator's live preview, in linked-mastoid reference: a timeline of the whole excerpt (where the slow waves,
+    distractors and artefacts were injected, the stages, the window of the trace), the trace of `channel` from
+    `start_s` (fixed clinical scale, the ground truth shaded), the injected slow waves aligned on their negative peak
+    (noise-free), their topography (32 electrodes) or their PTP per channel (PSG), the PSD, the time-frequency map, and
+    the distributions of their PTP on `channel` and of their negative half-wave."""
+    sfreq = dataset['sfreq']
+    recording_reference = dataset['params']['recording_reference']
+    data, eeg = L.rereference(dataset['data'], dataset['ch_names'], PREVIEW_REFERENCE, mastoids_of(dataset),
+                              recording_reference)
+    clean, _ = L.rereference(clean_signal(dataset), dataset['ch_names'], PREVIEW_REFERENCE, mastoids_of(dataset),
+                             recording_reference)
+    i = eeg.index(channel)
+    x = data[i]
+    truth = dataset['truth']
+    tw = true_waves(dataset, PREVIEW_REFERENCE)
+    sw = tw[(tw['channel'] == channel) & (tw['kind'] == 'sw')]
+    fig = plt.figure(figsize=(13, 11.5), layout='constrained')
+    grid = fig.add_gridspec(4, 4, height_ratios=[0.5, 1, 1, 1])
+    a = min(max(0, int(round(start_s * sfreq))), len(x) - 1)
+    b = min(len(x), a + int(round(window_s * sfreq)))
+    t = np.arange(a, b) / sfreq
+
+    # the timeline of the whole excerpt: one row per kind of event (a tick at each one), the stages, the trace's window
+    ax = fig.add_subplot(grid[0, :])
+    duration = len(x) / sfreq
+    for row, (kind, (name, color)) in enumerate(reversed(list(TRUTH_SHADES.items()))):
+        events = truth[truth['kind'] == kind]
+        times = events['neg_peak_s'].fillna((events['start_s'] + events['end_s']) / 2)
+        ax.vlines(times, row - 0.35, row + 0.35, color=color, linewidth=1.5)
+    ax.set_yticks(range(len(TRUTH_SHADES)), [n for n, _ in reversed(list(TRUTH_SHADES.values()))], fontsize=8)
+    edge = 0.0
+    for block in dataset['blocks']:
+        end = edge + block['minutes'] * 60
+        ax.text((edge + min(end, duration)) / 2, len(TRUTH_SHADES) - 0.4, block['stage'], ha='center', va='bottom',
+                fontsize=8, color=TEXT_COLOR)
+        if edge > 0:
+            ax.axvline(edge, color=REFERENCE_LINE_COLOR, linewidth=0.8)
+        edge = end
+    ax.axvspan(t[0], t[-1], facecolor='none', edgecolor=TEXT_COLOR, linewidth=1.2)
+    ax.set_xlim(0, duration)
+    ax.set_ylim(-0.6, len(TRUTH_SHADES) + 0.1)
+    ax.set_title('Where the events were injected (the frame = the trace below)', fontsize=9)
+    ax.set_xlabel('Time (s)', fontsize=8)
+    _style(ax)
+    ax.grid(False)
+
+    # the trace, with what the truth holds shaded (times at the origin of each event)
+    ax = fig.add_subplot(grid[1, :])
+    for kind, (name, color) in TRUTH_SHADES.items():
+        rows = truth[(truth['kind'] == kind) & (truth['end_s'] > t[0]) & (truth['start_s'] < t[-1])]
+        for r in rows.itertuples():
+            ax.axvspan(max(r.start_s, t[0]), min(r.end_s, t[-1]), color=color, alpha=0.18, linewidth=0)
+    ax.plot(t, x[a:b], color=TEXT_COLOR, linewidth=0.8, clip_on=False)
+    ax.set_xlim(t[0], t[-1])
+    ax.set_ylim(-EEG_ROW_UV, EEG_ROW_UV)
+    ax.set_xlabel('Time (s)', fontsize=8)
+    ax.set_ylabel(f'{channel}, linked mastoids (µV)', fontsize=8)
+    ax.legend(handles=[Patch(color=c, alpha=0.4, label=n) for n, c in TRUTH_SHADES.values()], fontsize=7,
+              frameon=False, ncol=3, loc='lower right', bbox_to_anchor=(1, 1.0))
+    _style(ax)
+
+    # the injected slow waves on the channel, noise-free, aligned on their negative peak
+    ax = fig.add_subplot(grid[2, 0:2])
+    times, mean, _, count = average_waveform(clean[i], sfreq, sw['neg_peak_s'], (-1.0, 1.5))
+    for peak in sw['neg_peak_s'].to_numpy()[:200]:
+        _, one, _, ok = average_waveform(clean[i], sfreq, [peak], (-1.0, 1.5))
+        if ok:
+            ax.plot(times, one, color=TRUTH_COLOR, alpha=0.2, linewidth=0.6)
+    if count:
+        ax.plot(times, mean, color=SERIES_COLORS[0], linewidth=2, label=f'mean of {count}')
+        ax.legend(fontsize=7, frameon=False, loc='lower right')
+    ax.axvline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8)
+    ax.set_title(f'Injected slow waves on {channel} (noise-free)', fontsize=9)
+    ax.set_xlabel('Time from the negative peak (s)', fontsize=8)
+    ax.set_ylabel('µV', fontsize=8)
+    _style(ax)
+
+    # where the waves are: the topography of their mean negative peak, or their PTP per channel
+    ax = fig.add_subplot(grid[2, 2])
+    waves = tw[tw['kind'] == 'sw']
+    if dataset['params']['montage'] == '32 electrodes' and not waves.empty:
+        values = np.array([-waves[waves['channel'] == c]['true_neg_amp_uV'].mean() for c in eeg])
+        info = mne.create_info(eeg, 100.0, 'eeg')
+        info.set_montage(mne.channels.make_standard_montage('colin27_1005'), on_missing='ignore')
+        limit = float(np.nanmax(np.abs(values))) or 1.0
+        image, _ = mne.viz.plot_topomap(np.nan_to_num(values), info, axes=ax, show=False, cmap='RdBu_r',
+                                        vlim=(-limit, limit), contours=0)
+        fig.colorbar(image, ax=ax, shrink=0.7, label='µV')
+        ax.set_title('Mean negative peak', fontsize=9)
+    else:
+        means = [waves[waves['channel'] == c]['true_ptp_uV'].mean() for c in eeg]
+        ax.bar(eeg, np.nan_to_num(means), color=SERIES_COLORS[0])
+        ax.set_title('Mean true PTP per channel', fontsize=9)
+        ax.set_ylabel('µV', fontsize=8)
+        _style(ax)
+
+    # the PSD (uV^2/Hz, log guarded)
+    ax = fig.add_subplot(grid[2, 3])
+    f, p = signal.welch(x, sfreq, nperseg=min(len(x), int(4 * sfreq)))
+    keep = (f >= 0.3) & (f <= 40)
+    ax.loglog(f[keep], np.where(p[keep] > 0, p[keep], np.nan), color=TEXT_COLOR, linewidth=1.2)
+    ax.set_title(f'PSD of {channel}', fontsize=9)
+    ax.set_xlabel('Frequency (Hz)', fontsize=8)
+    ax.set_ylabel('µV²/Hz', fontsize=8)
+    _style(ax)
+
+    # the time-frequency map (display convention: viridis, dB (uV^2/Hz))
+    ax = fig.add_subplot(grid[3, 0:2])
+    nperseg = int(4 * sfreq)
+    if len(x) >= 2 * nperseg:
+        f, tt, sxx = signal.spectrogram(x, sfreq, nperseg=nperseg, noverlap=int(3 * sfreq))
+        keep = f <= 20
+        db = 10 * np.log10(np.where(sxx[keep] > 0, sxx[keep], np.nan))
+        mesh = ax.pcolormesh(tt, f[keep], db, cmap='viridis', shading='auto')
+        fig.colorbar(mesh, ax=ax, label='dB (µV²/Hz)')
+    ax.set_title(f'Time-frequency, {channel}', fontsize=9)
+    ax.set_xlabel('Time (s)', fontsize=8)
+    ax.set_ylabel('Frequency (Hz)', fontsize=8)
+
+    # the distributions: what an absolute threshold cuts
+    for column, (values, label) in enumerate([(sw['true_ptp_uV'], f'True PTP on {channel} (µV)'),
+                                              (truth[truth['kind'] == 'sw']['d_neg_s'], 'Negative half-wave (s)')]):
+        ax = fig.add_subplot(grid[3, 2 + column])
+        if len(values):
+            ax.hist(values, bins=20, color=SERIES_COLORS[0])
+        if column == 0:
+            for threshold in (75, 140):
+                ax.axvline(threshold, color=REFERENCE_LINE_COLOR, linewidth=1, linestyle='--')
+        ax.set_xlabel(label, fontsize=8)
+        ax.set_ylabel('Slow waves', fontsize=8)
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        _style(ax)
+    return fig
+
+
+# --- outputs -------------------------------------------------------------------------------------------------------
+
+def fig_png(fig, dpi=100):
+    """A figure as PNG bytes (to show in the page and embed in the report); the figure is closed."""
+    buf = io.BytesIO()
+    fig.savefig(buf, format='png', dpi=dpi, bbox_inches='tight')
+    plt.close(fig)
+    return buf.getvalue()
+
+
+SUMMARY_COLUMNS = ['dataset', 'label', 'philosophy', 'reference', 'n_true', 'n_detected', 'recall', 'precision', 'f1',
+                   'density_true_per_min', 'density_detected_per_min', 'ptp_ratio', 'dt_median_ms', 'on_distractor',
+                   'background_per_min']
+
+
+def summary_table(all_metrics, channel=S.FRONTAL):
+    """The metrics of `channel`, datasets in their order, methods in catalogue order."""
+    m = all_metrics[all_metrics['channel'] == channel].copy()
+    order = {k: i for i, k in enumerate(L.METHODS)}
+    m['_dataset'] = m['dataset'].map({d: i for i, d in enumerate(dict.fromkeys(m['dataset']))})
+    m['_method'] = m['method'].map(order)
+    return m.sort_values(['_dataset', '_method'])[SUMMARY_COLUMNS].reset_index(drop=True)
+
+
+def report_html(title, intro_html, tables, figures):
+    """A standalone HTML report: the title, an introduction (HTML), tables ((title, DataFrame)) and figures ((title,
+    PNG bytes)), the figures embedded."""
+    style = ('body{font-family:Arial,sans-serif;margin:24px;color:#0b0b0b;} table{border-collapse:collapse;'
+             'font-size:12px;} th,td{border-bottom:1px solid #ddd;padding:3px 8px;text-align:right;} '
+             'th{background:#f2f2f2;} td:first-child,th:first-child{text-align:left;} h2{margin-top:28px;}')
+    parts = [f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>{html.escape(title)}</title>'
+             f'<style>{style}</style></head><body><h1>{html.escape(title)}</h1>{intro_html}']
+    for name, df in tables:
+        parts.append(f'<h2>{html.escape(name)}</h2>')
+        parts.append(df.to_html(index=False, border=0, na_rep='–',
+                                float_format=lambda v: f'{v:.2f}'))
+    for name, png in figures:
+        data = base64.b64encode(png).decode('ascii')
+        parts.append(f'<h2>{html.escape(name)}</h2><img src="data:image/png;base64,{data}" style="max-width:100%;">')
+    parts.append('</body></html>')
+    return '\n'.join(parts)

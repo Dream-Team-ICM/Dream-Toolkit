@@ -343,8 +343,9 @@ def test_page_follows_the_conventions(page):
             assert text.startswith(UI.SECTION_RULE + '\n\n## '), f'section cell without the thick rule: {text[:60]!r}'
 
 
-# Every page whose first picker is the study folder: all but tool 1bis (its folder holds the identifying originals)
-STUDY_PAGES = [p for p in PAGES if not p.name.startswith('1bis_')]
+# Every page whose first picker is the study folder: all but tool 1bis (its folder holds the identifying originals) and
+# the slow-wave lab (a lab folder of simulated datasets, no study, until its real mode: phase 6 of plan_slowwave_lab)
+STUDY_PAGES = [p for p in PAGES if not p.name.startswith(('1bis_', 'lab_'))]
 
 
 @pytest.mark.parametrize('page', STUDY_PAGES, ids=lambda p: p.name)

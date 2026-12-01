@@ -647,9 +647,10 @@ def dataset_files(folder, name):
             'json': folder / f'{name}.json'}
 
 
-def write_dataset(dataset, folder, name):
+def write_dataset(dataset, folder, name, extra=None):
     """Write a dataset: the EDF, the hypnogram, the two truth tables, then the JSON last (its presence says the dataset
-    is complete). Returns the paths."""
+    is complete). `extra` = more keys for the JSON (the scenario it started from, the value of a sweep). Returns the
+    paths."""
     if not NAME_RE.fullmatch(name or ''):
         raise ValueError(f'dataset name {name!r}: letters, digits, _ and - only')
     files = dataset_files(folder, name)
@@ -674,8 +675,20 @@ def write_dataset(dataset, folder, name):
             'duration_s': dataset['data'].shape[1] / sfreq, 'global_spread_cm': dataset['global_spread_cm'],
             'n_events': {f'{k}/{s}' if s else k: int(v) for (k, s), v in counts.items()},
             'warnings': dataset['warnings']}
+    meta.update(extra or {})
     files['json'].write_text(json.dumps(meta, indent=2), encoding='utf-8')
     return files
+
+
+def remove_dataset(folder, name):
+    """Delete the files of a dataset (the JSON first: what is left is no longer listed). Returns the names deleted."""
+    removed = []
+    files = dataset_files(folder, name)
+    for key in ('json', 'edf', 'hypnogram', 'truth', 'truth_channels'):
+        if files[key].exists():
+            files[key].unlink()
+            removed.append(files[key].name)
+    return removed
 
 
 def read_meta(folder, name):
