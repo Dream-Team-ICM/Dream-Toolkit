@@ -4080,8 +4080,8 @@ What can silently give a wrong result comes first, then what forces a full repro
 a section below. Update this list when an item is done.
 
 1. *Slow-wave and spindle extraction*. The licence waits for it.
-2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then
-   features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
+2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then *Code
+   review of 2026-10-24: silent cases left* (same reason), then features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
    hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*. *Recordings exported with derived channels*
    before the first study that has some (one case is silently wrong in tool 3bis). *Near-identical channels in tools 6, 0
@@ -4093,7 +4093,8 @@ a section below. Update this list when an item is done.
    per-(epoch, channel) override. (*EDF reading of tools 2, 4, 6, 7 through `edf_io_lib`* and *A Curry twin of tool 0*
    were closed by phase 6 of `tools/plan_brainvision.md`: *Recording formats*. The *Code review of 2026-10-24* was
    closed on 2026-11-19: #10 in *Cross-cutting → Event sourcing*, #20 in §5, #8 / #16 = tool 4 reads its text export
-   with `Path.read_bytes()`, #11 needed no change. *Tool 7: band-pass phase* and *Lighter conda environments* were
+   with `Path.read_bytes()`, #11 needed no change (read again on 2026-12-01: *Code review of 2026-10-24: silent cases
+   left*). *Tool 7: band-pass phase* and *Lighter conda environments* were
    closed on 2026-11-20 by `tools/plan_bandpass_and_envs.md`: §7 *The band-pass phase* and *Conda environment*. The
    item *Comparison outputs in the SomnoLens layout* of *Tool 3bis: follow-ups* was closed on 2026-11-23 by
    `tools/plan_3bis_comparison.md`: §3bis *Section 4's outputs in the SomnoLens layout*. *Flat epochs in the comparison
@@ -4186,6 +4187,36 @@ checksum of a 7 GB Curry night costs a full read); tool 5 recording its sources 
 custom stages, lights source) and comparing them; `custom_stages` in tool 7's comparison and in `PREPROC_SETTINGS` (moves
 every fingerprint once: decide with the user). Every new record stays additive (absent = not compared, *No record to
 compare is no difference*).
+
+### Code review of 2026-10-24: silent cases left (TODO, asked on 2026-12-01)
+
+The review was closed on 2026-11-19 (*Order of the TODOs*). Read again on 2026-12-01 against the code, three cases are
+left, none covered by a test:
+- **A recording start erased by an anonymization** (the reviewer's reservation on #11). An EDF anonymized by another
+  program may carry the EDF+ placeholder of an unknown start, `01.01.85 00.00.00`. `recording_lib.read_start_datetime`
+  returns it as a real start at midnight, so `load_events` (tools 0, 4, 5, 7) places the clock times of the `.txt` export
+  on it, silently wrong (an event at 23:30 lands 23.5 h into the recording). Tool 5 reads the start through its own
+  `read_edf_header_info` (lights from the participant table, the clock columns), as wrong. Only tool 3bis treats the
+  placeholder as unknown (`autoscoring_lib.recording_start`). Lead: the same rule in `recording_lib.read_start_datetime`
+  and in tool 5's header read (None: the `.txt` skipped with `load_events`' existing line, the CSV / XML read instead,
+  tool 5's clock times left empty), then check what shows a clock from it (tool 5, tool 8's `meas_date`, tool 0). Tool
+  1bis keeps the date and time, so the files it writes are not concerned.
+- **Tool 5's lights overview** (`macrostructure_lib.plot_lights_overview`): `_clock_to_hours` puts every clock time
+  before noon after midnight, and its `rec_start_hour` parameter (marked *FIX #11*) is never passed. A time in bed that
+  crosses noon (a nap from 11:00 to 13:30, lights on after 12:00) is drawn as a backwards bar. Display only: the metrics
+  convert clock times from the recording start. Lead: lights on placed after lights off (+24 h when earlier), the unused
+  parameter removed. Changes that figure only where such a case exists.
+- **Failures that leave no trace** (in the spirit of #10):
+  - a PSD smoothing that fails on one (epoch, channel) keeps the raw spectrum without a word (`smooth_psd_median` /
+    `smooth_psd_lowess` of `preprocessing_lib` and their copies in `spectral_lib`, the fallback of
+    `qc_rejected_epochs_lib.compute_psds`): tool 7's 1/f fit, tool 8's recomputation or tool 9's specparam then work on
+    another spectrum than the one `psd_smoothing` records. Lead: count them and give the count (run log, additive column).
+  - a tool-7 params sidecar present but unreadable is taken as absent (`qc_rejected_epochs_lib.load_params`,
+    `spectral_lib.load_sidecar`): tool 8 says there is none and falls back to `DEFAULT_THRESHOLDS`, some of them perhaps
+    already replaced by the file's. Lead: *unreadable* said apart from *absent*, the thresholds taken whole or not at all.
+
+  The other `except Exception: pass` of the libraries are deliberate and commented (a BrainVision impedance comment, the
+  montage clock, the file dialog, duplicated manual annotations).
 
 ### Voila pages: a Stop button and numbered report folders (TODO, asked on 2026-11-17)
 
