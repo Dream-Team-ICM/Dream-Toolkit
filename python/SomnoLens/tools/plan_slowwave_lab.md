@@ -131,8 +131,12 @@ A **dataset** = one simulated recording (one condition), 256 Hz by default.
   - `<name>_truth_channels.tsv`, one row per event × channel: gain, delay, negative-peak time on that channel.
   - The true amplitudes and slopes **in a given reference** are measured at scoring on the noise-free slow-wave signal,
     re-referenced like the detection: exact for any reference, delays included.
-- **Files**: `<name>.edf` (edfio, every electrode against the generator's ideal reference, said in the JSON: each method
-  re-references before detecting) + `<name>_Hypnogram_remapped.txt` + the truth TSVs + `<name>.json` (montage, scenario,
+- **Recording reference** (a setting, default *ideal*): *ideal* = each electrode written as its potential against a
+  point at infinity (no real amplifier records that, harmless since each method re-references before detecting:
+  (C3 − R) − (M2 − R) = C3 − M2 for any R); option *an electrode* (FCz or Cz, the usual online references, or any
+  position of `colin27_1005`): its simulated potential is subtracted from every channel and it is not written, as in a
+  real recording, so the datasets also exercise the re-referencing of the chain (tools 2 and 7). Said in the JSON.
+- **Files**: `<name>.edf` (edfio, against the recording reference above) + `<name>_Hypnogram_remapped.txt` + the truth TSVs + `<name>.json` (montage, scenario,
   parameters, seed, library version). So a dataset can also be opened in the other tools. Reproducible from its JSON.
 
 ## 4. Scoring (phase 3, `tools/slowwave_compare_lib.py`)
@@ -159,7 +163,7 @@ folder.
 
 1. **Lab folder** (where datasets and results are kept; an exception like 1bis, the study folder picker comes with the
    real mode).
-2. **Generator**: the montage, the scenario menu, the stage blocks, then the parameter widgets grouped as in section 3,
+2. **Generator**: the montage, the recording reference, the scenario menu, the stage blocks, then the parameter widgets grouped as in section 3,
    and a **live preview** recomputed when a slider is released (`continuous_update=False`), on a short excerpt (2 min)
    so it stays fast:
    - the trace of a chosen channel (30 s window, a slider to move it), fixed clinical scale (`DISPLAY_SCALE_UV`: EEG
@@ -250,4 +254,5 @@ derivation. To do, once the user has looked at such data:
 - Scenario values (section 3): only *Younger* / *Older adult* come from measured values, the others are first guesses to
   correct.
 - Matching tolerance ±150 ms.
-- The EDF written against the generator's ideal reference (no online reference simulated).
+- The EDF written against the ideal reference by default, a recording reference (FCz, Cz, any electrode) as an option
+  (decided 2026-12-01).
