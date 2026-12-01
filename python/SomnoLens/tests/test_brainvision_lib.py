@@ -133,7 +133,8 @@ def test_channel_types_follow_the_toolkit_rule(tmp_path):
     assert types['IO'] == 'EOG' and types['Left Thumb'] == 'other' and types['Respi'] == 'other'
     context = EIO.detect_context_channels(pd.DataFrame({'channel': header['channel'],
                                                         'transducer_type': header['transducer_type']}))
-    assert context == {'eog_left': 'IO', 'eog_right': None, 'emg': 'EMG', 'ecg': 'ECG'}
+    assert context == {'eog_left': 'IO', 'eog_right': None, 'eog_horizontal': None, 'eog_vertical': None, 'emg': 'EMG',
+                       'ecg': 'ECG'}
 
 
 def test_without_coordinates_only_the_channels_in_uv_are_eeg(tmp_path):

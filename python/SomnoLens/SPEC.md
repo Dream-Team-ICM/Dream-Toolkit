@@ -1117,7 +1117,8 @@ instead of restating them. Only tool-specific deltas are kept inline.
   `multiple` is **cyan** (clearly outside the six method hues, it used to be a dark red confusable with
   `amplitude`). Six categories cannot reach the normal-vision ΔE floor of 15, so identity is **never carried
   by colour alone**: every plot ships a legend and/or method-coloured channel labels. `CTX_COLOR`
-  (EOG/EMG/ECG context traces) deliberately sits **outside** the method hues (teal / olive / sienna) so a
+  (EOG/EMG/ECG context traces; `hEOG` / `vEOG` in the EOG teal, a label holding `EOG` is drawn at the EOG scale) deliberately
+  sits **outside** the method hues (teal / olive / sienna) so a
   context trace never impersonates a rejection method. Changing the palette changes rendered PNGs (not
   byte-neutral).
 - **Fixed clinical display scales for per-epoch montages (`DISPLAY_SCALE_UV`)**: the tool-8 per-epoch
@@ -1369,6 +1370,10 @@ instead of restating them. Only tool-specific deltas are kept inline.
     range comes with its factor to the typical value (1 mV, 5 µV) rounded to a power of ten (`decade`): an order of magnitude,
     to confirm on the hardware (an auxiliary input with its own gain). The measures themselves are `context_amplitude(path,
     orig, role, divide_by)` (None for a channel absent from the recording), which tool 2's `context_gain_advice` also uses.
+    `context_amplitudes(path, {role: orig}, divisors)` measures several of them with **one opening** of a BrainVision or
+    Curry recording (opening a Curry recording loads its whole file), an EDF once per channel (its channels may have
+    different rates, which one read would bring to the fastest): the same numbers. `context_amplitude` and
+    `context_amplitude_warnings` go through it (2026-11-30): tool 7's and tool 3bis's checks open a Curry night once, not twice.
   - **After tool 2's correction (2026-11-13)**: a context channel (EOG, ECG, chin EMG) with a factor in tool 2's `context_gain`
     is judged divided by it, and its warning says so (`… after the correction set in tool 2 (divided by 100)`, `divided_text`).
     Without a factor every text is unchanged.
@@ -1505,11 +1510,13 @@ instead of restating them. Only tool-specific deltas are kept inline.
   pre-filled as an editable selection so the user can correct misses.
 - **Context-channel detection (`detect_context_channels`, tool 2)**: a **header-scan** variant of the same
   *transducer-type OR name* convention, used by `2_select&remap_channels_edf*` Section 3 to declare
-  per-configuration EOG-Left/EOG-Right/EMG/ECG "context" channels. Unlike `detect_channel_types` (which
+  per-configuration EOG-Left/EOG-Right/hEOG/vEOG/EMG/ECG "context" channels. Unlike `detect_channel_types` (which
   reads an MNE `Raw`), this one operates on the scanned header dataframe (`df_full`) because tool 2 never
   loads signal, and it **tolerates a missing `transducer_type` column** so a header without that field
-  still works by channel name alone. EOG-side heuristics: `E1|LOC|left|gauche` → left, `E2|ROC|right|droit` →
-  right (any unsided EOG fills the first empty L/R slot, user can swap).
+  still works by channel name alone. One copy, in `edf_io_lib` (tools 2 and 0 import it). The bipolar EOG first, by name
+  (`HEOG_NAME_RE`, `VEOG_NAME_RE`: hEOG / HEO / H-EOG / EOG-H, the same with V); then, among the other EOG, the sides:
+  `E1|LOC|left|gauche` → left, `E2|ROC|right|droit` → right (any unsided EOG fills the first empty L/R slot, user can swap;
+  a bipolar EOG never does). `detect_channel_types` types `HEO` / `VEO` EOG by name too.
 - **ipywidgets `Box` stray per-row scrollbars**: jupyter-widgets ships
   `.widget-box { box-sizing: border-box; overflow: auto; }`, so any bordered + padded `HBox`/`VBox` row
   whose children overflow the content box by even 1–2 px renders a per-row ▲▼ vertical scrollbar the user
@@ -1875,11 +1882,12 @@ Condition 3 is required for EDFs exported by `mne.export.export_raw()`, which wr
 
 **Section 5: Define the re-reference method**: Section 5 groups configurations by their post-remap canonical channel set (the channels resulting from the Section 4 harmonization), so a re-reference method is defined **once per unique harmonised montage** rather than once per raw configuration. Original configurations that become identical after remapping share a single panel (its title lists the original configs it covers, e.g. `config. 1 (n=26) + config. 3 (n=4)`). On save, the chosen method is fanned out to every original configuration in the group, so `reref_plan_by_config` stays keyed by the original config label and Sections 6/7 are unaffected.
 
-**Section 3: Identify context channels (EOG L/R, EMG, ECG)**: an **optional** step that declares, **per
-channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`, `emg`, `ecg`) so any
-downstream tool can pull them in on demand without re-detecting them ad hoc. The scan builds one accordion
-panel per configuration, each with four editable `Dropdown`s auto-filled by
-`detect_context_channels` (see *Cross-cutting procedures*, pick `(none)` if a channel is absent). "Save
+**Section 3: Identify context channels (EOG, EMG, ECG)**: an **optional** step that declares, **per
+channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`, `eog_horizontal`, `eog_vertical`, `emg`,
+`ecg`) so any downstream tool can pull them in on demand without re-detecting them ad hoc. The scan builds one accordion
+panel per configuration, each with six editable `Dropdown`s auto-filled by
+`edf_io_lib.detect_context_channels` (see *Cross-cutting procedures*, pick `(none)` if a channel is absent; tool 2's own
+copy is gone since 2026-11-30, tool 0 already imported it). "Save
 context selection" stores the choices in `context_by_config`, keyed by config label, which Section 6 fans out
 to each participant like `remap`/`ref_channels`. The result is an **additive, backward-compatible**
 `context_channels` block appended to each participant entry, its **keys the original EDF channel names** (so a
@@ -1890,7 +1898,25 @@ downstream tool can pass them straight to `include=` at read time):
 ```
 The block is **omitted entirely when no context channel is selected**, so channel configuration files
 produced without using Section 3 stay byte-identical. Absent/`null` entries mean "not declared" and every
-consumer must treat that as non-fatal. Tool 3bis (the EOG / EMG inputs of its models) and tool 7 (the context
+consumer must treat that as non-fatal.
+
+**Two kinds of EOG (2026-11-30, `tools/plan_context_eog.md`)**: *EOG Left* / *EOG Right* (`eog_left`, `eog_right`) hold one
+electrode per eye (E1 / E2, LOC / ROC, an IO); *hEOG* / *vEOG* (`eog_horizontal`, `eog_vertical`) hold one **bipolar** channel
+per pair of electrodes, horizontal (the two outer canthi) or vertical (above and below one eye), as many amplifiers record
+them (`hEOG` / `vEOG` in a Curry study, `HEO` / `VEO` on a Neuroscan amplifier). One kind or both, any format (EDF,
+BrainVision, Curry), picked by hand when the detection misses them. Additive keys, written after the EOG of one eye, so a JSON
+without them stays byte-identical:
+```json
+"y_S005": { "config": "config. 1", "remap": {…}, "ref_channels": [],
+            "context_channels": {"eog_horizontal": "hEOG", "eog_vertical": "vEOG", "emg": "EMG", "ecg": "ECG"} }
+```
+A bipolar channel holds no reference term: no tool references it (`recording_lib.eog_reference` concerns the EOG of one eye
+only); it is divided by its *Divide by* like any context channel. The detection (`HEOG_NAME_RE` / `VEOG_NAME_RE` of
+`edf_io_lib`: `hEOG`, `HEOG`, `H-EOG`, `EOG-H`, `HEO`, the same with V) never puts them in *EOG Left* / *EOG Right*: they used
+to fill those two menus in file order (on a Curry study: *EOG Left* = vEOG, *EOG Right* = hEOG, so tool 3bis's `L − R bipolar`
+gave GSSC vEOG − hEOG). `HEO` / `VEO` are typed EOG by name everywhere (`brainvision_lib.EOG_NAME_RE`, the BrainVision and Curry
+readers; `recording_lib.EOG_NAME_RE`, never an EEG electrode in tool 3bis; `detect_channel_types`, tool 1). One electrode of
+a pair (`HEOL`, `VEOU`…) is declared by hand. Tool 3bis (the EOG / EMG inputs of its models) and tool 7 (the context
 companion shown under each epoch in tool 8) read it; the other tools ignore it (they read only the `remap` keys).
 
 **Divide by: an input gain the file does not declare (2026-11-13, phase 4 ter of `tools/plan_brainvision.md`)**. A context
@@ -1899,8 +1925,16 @@ BrainVision study of the plan, the ECG and the chin EMG go through a BIP2AUX ada
 that the Recorder workspace does not compensate. Beside each context menu, a **Divide by** field (`BoundedFloatText`, 1 by
 default = as recorded, 0.001-10 000), per configuration and fanned out like the menus. Under the menus, a line per ECG / chin
 EMG (`channel_check_lib.context_gain_advice`) gives their amplitude on the **first 3 recordings** of the configuration
-(`AMPLITUDE_CHECK_RECORDINGS`, `context_amplitude`, the one channel read, measured once per recording and channel), divided
-by the field: green within the usual range (R waves 0.1-5 mV, RMS up to 100 µV), amber outside it with the factor that brings
+(`AMPLITUDE_CHECK_RECORDINGS`), divided by the field. **Read on demand** (2026-11-30): the scan reads no signal and the lines
+say *amplitude not checked yet*; the **Check amplitude** button (role `read`, beside *Save context selection*, a progress bar
+over the recordings and the name of the one being read) reads the ECG and chin EMG chosen in the menus with
+`context_amplitudes`, **one opening per recording** for both (an EDF once per channel: its channels may have different
+rates, which one read would bring to the fastest), and keeps what it read: a *Divide by* change updates the line without a
+read, a menu set to a channel not read yet says *not checked yet*, a second click reads only what is missing, an unreadable
+recording gives its line a warning and the others go on. Why: the check ran inside the *Scan* callback, and opening a Curry
+recording loads its whole file (about 40 s for a 7.6 GB night), so *Save selection* (Section 2) waited minutes for its turn
+(the kernel runs one click at a time) and the page looked frozen. The line: green within the usual range (R waves 0.1-5 mV,
+RMS up to 100 µV), amber outside it with the factor that brings
 the median recording to the usual value, rounded to a power of ten (*… about 100 times the usual 1 mV: its input may have a
 gain the file does not declare (an adapter such as BIP2AUX amplifies by 100). Set Divide by to 100?*). It proposes, it never
 fills the field. The EOG fields have no amplitude line (tools 3bis and 7 check the EOG). Saved as an **additive, optional**
@@ -1991,16 +2025,18 @@ their names (`derivatives/autoscoring_gssc/`, `reports_autoscoring_gssc/`).
 outputs), `cb_yasa`, `cb_sleepfm` (disabled when the model's packages are missing: `GSSC_OK`, `YASA_OK`,
 `sleepfm_lib.SLEEPFM_DEPS_OK`). Each model reads only the channels it needs, from tool 2's configuration:
 - **GSSC**: unchanged (below), EOG modes `L − R bipolar` (default), `L and R separately`, `Left only`,
-  `Right only`, `None` (the single-side modes reproduce Score_EDF, which gave GSSC one EOG channel).
+  `Right only`, `Horizontal (hEOG)`, `Vertical (vEOG)`, `None` (the single-side modes reproduce Score_EDF, which gave GSSC one
+  EOG channel; the last two: tool 2's bipolar EOG, below).
 - **YASA** (`score_night_yasa`, Score_EDF's `infer_yasa`): one EEG (`dd_yasa_eeg`, C4 by default, else C3, YASA's
-  preference), one EOG (`dd_yasa_eog`: `Left` default, YASA's recommendation, `Right`, `None`) and one chin EMG
+  preference), one EOG (`dd_yasa_eog`: `Left` default, YASA's recommendation, `Right`, `Horizontal`, `Vertical`, `None`) and one chin EMG
   (`dd_yasa_emg`: `Chin EMG declared in tool 2` = `context_channels.emg`, default; `None`; or an EDF channel picked
   by hand, the list filled at scan with every channel name of the recordings, EMG / chin / menton names first,
   read from the headers; the same name for every recording, a recording without it scored without EMG, noted;
   recorded as `emg_choice` / `emg_used`), unfiltered (YASA filters itself and says not to filter before), the
   recording scored whole from t = 0 (epoch i = expert line i). No demographics.
 - **SleepFM** (`score_night_sleepfm`): the AASM derivations present among F3, F4, C3, C4, O1, O2 (else up to 3
-  other electrodes under generic BAS names), both EOG (`EOG1` = left, `EOG2` = right), chin EMG and ECG from
+  other electrodes under generic BAS names), both EOG (`EOG1` = left, `EOG2` = right; without an EOG of one eye, tool 2's
+  hEOG as `EOG1`, `sleepfm_eog_roles`), chin EMG and ECG from
   `context_channels`, the respiratory channels found by name with Score_EDF's aliases (`sleepfm_lib.RESP_ALIASES`:
   Thoracic, Abdominal, Flux/Airflow, SpO2, Pulse). At least one channel per modality (BAS, RESP, EKG, EMG), else
   the night is not scored (message). Score_EDF's montage: EEG/EOG band-passed 0.3-35 Hz, EMG 10-100 Hz, then
@@ -2013,13 +2049,40 @@ outputs), `cb_yasa`, `cb_sleepfm` (disabled when the model's packages are missin
   spatial information and leave its training. The run log names what it reads, one line per set of channels
   (`sleepfm_channels_text`).
 
+**Bipolar hEOG / vEOG (2026-11-30, `tools/plan_context_eog.md`)**: tool 2's `eog_horizontal` / `eog_vertical` (§2), one
+bipolar channel each, reach the models **as recorded** (never `eog_reference`), divided by tool 2's factor
+(`MODEL_CONTEXT_ROLES`). GSSC: `load_eog` with `SINGLE_EOG_MODES` (labels `hEOG` / `vEOG`, recorded as `eog_used`, shown with
+the declared channel in the report); the hEOG is the signal of `L − R bipolar` on one channel, and GSSC learnt its EOG in both
+polarities (`FLIP_` copies in `gssc/model_prepare.py`), so the sense of the derivation does not matter. YASA: `score_night_yasa`
+reads it like an EOG of one eye but without a reference, with a note (*YASA learnt a left EOG against the mastoid (LOC-M2)*).
+SleepFM: the hEOG as `EOG1` when no EOG of one eye is declared (noted), never the vEOG. The vEOG sees blinks more than the
+eye movements of sleep: offered in the menus of GSSC and YASA, never chosen by default.
+**Measured before choosing the defaults** (2026-11-30, a scratch script scoring like `score_night_yasa` /
+`score_night_sleepfm`, Cohen's kappa against the expert, one EDF night of ICEBERG (117: `EOG G` / `EOG D` as recorded, EEG
+C3-M2 for YASA, C3 / F3 / O1 for SleepFM, the electrodes tool 2 keeps in that study) and one Curry night of MemoAge (y_S005:
+`hEOG` / `vEOG` bipolar, C4-M1 for YASA, the six AASM derivations for SleepFM):
+
+| Night | Model | EOG of one eye (left / both) | hEOG | vEOG | no EOG |
+|---|---|---|---|---|---|
+| 117 (EDF) | YASA | 0.774 (left) | 0.780 (built `EOG G − EOG D`) | | 0.730 |
+| 117 (EDF) | SleepFM | 0.834 (both) | 0.827 (built) | | 0.843 |
+| y_S005 (Curry) | YASA | | 0.788 | 0.795 | 0.769 |
+| y_S005 (Curry, first 11.25 h) | SleepFM | | 0.593 (hEOG + vEOG: 0.605) | | 0.592 |
+
+The script reproduces tool 3bis (YASA on 117: 0.774, the kappa of the hypnogram 3bis wrote). For YASA the hEOG did better than
+no EOG on both nights (+0.050, +0.019; no stage F1 lost more than 0.01), hence `YASA_EOG_PREFERRED` = left, right, **hEOG**.
+SleepFM changes little with or without an EOG (within 0.02 on both nights): the hEOG as `EOG1` is neutral, kept as the
+user asked. SleepFM had to be cut to 11.25 h on y_S005 (11.8 h, see the TODO *Tool 3bis: follow-ups*). One night per format: an indication, to re-check on
+more nights with Section 4 (hEOG vs `None`). AASM E1 / E2 sit 1 cm below / above the outer canthi, so the built `EOG G − EOG D`
+also holds a vertical part, unlike a true hEOG.
+
 **The menus offer only what tool 2 declares (2026-11-17, phase 5 ter of `tools/plan_brainvision.md`)**: the EOG menus
 (GSSC's modes, YASA's side) list only the choices the context channels allow (`eog_counts` with `GSSC_EOG_ROLES` /
 `YASA_EOG_ROLES`, `menu_options`): a study whose single EOG is declared on the right gets *Right only* / *None* and *Right* /
 *None*, where *L − R bipolar* and *Left* were the defaults. A choice that not every recording allows is marked `(n/N)`; so are
 the EEG electrodes (`eeg_counts`) and YASA's chin EMG (the declared one, and each channel of the files). After a scan a menu
 keeps its choice when every recording allows it, else takes the first that every recording allows (GSSC: L − R bipolar,
-left, right; YASA: left, right), else the one most recordings allow (`menu_default`). A line under the models
+hEOG, left, right; YASA: left, right, hEOG; never the vEOG), else the one most recordings allow (`menu_default`). A line under the models
 (`channels_info`, `missing_channel_lines`, also written in the run log) names the recordings lacking a chosen channel and
 what they get, by the rules the models already follow (one-electrode GSSC and YASA's electrode: not scored; GSSC consensus:
 without it; an EOG side missing: with the EOG declared, or EEG only; YASA's EOG or EMG missing: without it). A study without
@@ -3381,7 +3444,7 @@ chosen only (a run `_v2` raised a false alert), without those about to be made a
   *Why `preproc_epo`*: these epochs are **preprocessed** (re-referenced, notch, band-pass, optional resampling) and all kept: nothing is rejected in them (the decisions are tables in `rejection_manual/` / `rejection_auto/`). The folder was called `raw_epo/` ("before rejection") when tools 8/8bis still wrote `clean-epo.fif` files; the reports folder was `reports_preprocessing/`.
 
   *Migration notes*: (1) at Run, when `derivatives/raw_epo/` exists and `derivatives/preproc_epo/` does not, tool 7 **renames the folder once** (`ℹ` line in the run log; a failure is a `⚠` and the run goes on into `preproc_epo/`), so a study never has its participants split across two folders. When both exist, the stale same-id copies in `raw_epo/<subtree>/` are deleted at reprocessing, like below. The former `reports_preprocessing/` is **not** migrated: its participants count as not processed (Skip finds no report in `reports_preproc/`) and are reprocessed; the old folder can be deleted by hand. (2) Even earlier tool-7 versions wrote the `.fif`/sidecar/context directly under `derivatives/<edf_subtree>/`. When reprocessing such a file, tool 7 deletes the stale same-id copies at that old location so tools 8/8bis (which discover participants by recursively globbing `*_all-epo.fif`) never see the id twice. Tools 8/8bis compute `<subtree>/` relative to the folder the user picked, so the folder name itself never matters to them.
-- `{file_id}_context-epo.fif`: **optional** EOG/EMG/ECG "context" companion (block `[H]`), written **only** when the participant's `sub_config` carries a tool-2 `context_channels` block. Tool 7 reads just those declared channels from the raw EDF **with `include=` at read time** (exactly like the EEG read, otherwise MNE upsamples every channel in the file to its file-wide max rate, which raised a `bad allocation` on mixed-rate montages), renames them to role labels (`EOG-L`/`EOG-R`/`EMG`/`ECG`), sets MNE channel types, then **unifies the sampling rate to the EEG working rate** (`epochs.info['sfreq']`, native, or the explicit resample target: a single `.fif` requires one rate for all channels, so EOG/EMG/ECG at different native rates are brought to the EEG's rate, display companion only), **display-filters per role** (AASM-like: EOG band-pass 0.3–35 Hz, EMG high-pass 10 Hz, ECG band-pass 0.5–40 Hz, so the tool-8 epoch montage is readable), and epochs them **identically to the EEG** (`make_fixed_length_epochs`, duration 30 s from t=0 → same epoch count regardless of sfreq, so 1:1 index alignment with `{file_id}_all-epo.fif`). Non-fatal: when no context is declared no companion is written and all other outputs stay byte-identical. Read on demand by **tool 8**'s per-epoch view (`load_context_epochs`).
+- `{file_id}_context-epo.fif`: **optional** EOG/EMG/ECG "context" companion (block `[H]`), written **only** when the participant's `sub_config` carries a tool-2 `context_channels` block. Tool 7 reads just those declared channels from the raw EDF **with `include=` at read time** (exactly like the EEG read, otherwise MNE upsamples every channel in the file to its file-wide max rate, which raised a `bad allocation` on mixed-rate montages), renames them to role labels (`EOG-L`/`EOG-R`/`hEOG`/`vEOG`/`EMG`/`ECG`, `edf_io_lib.CONTEXT_ROLE_LABEL`; a bipolar hEOG / vEOG is never referenced), sets MNE channel types, then **unifies the sampling rate to the EEG working rate** (`epochs.info['sfreq']`, native, or the explicit resample target: a single `.fif` requires one rate for all channels, so EOG/EMG/ECG at different native rates are brought to the EEG's rate, display companion only), **display-filters per role** (AASM-like: EOG band-pass 0.3–35 Hz, EMG high-pass 10 Hz, ECG band-pass 0.5–40 Hz, so the tool-8 epoch montage is readable), and epochs them **identically to the EEG** (`make_fixed_length_epochs`, duration 30 s from t=0 → same epoch count regardless of sfreq, so 1:1 index alignment with `{file_id}_all-epo.fif`). Non-fatal: when no context is declared no companion is written and all other outputs stay byte-identical. Read on demand by **tool 8**'s per-epoch view (`load_context_epochs`).
 - `{file_id}_epoch_rejection.tsv`, per-epoch flagging table (columns: `file_id`, `epoch_idx`, `stage`, `reject_flag`, one `flag_<method>` bool per method, incl. `flag_event` when event flagging ran). Unchanged (epoch-level "any channel" mirror of the `.fif` decision), kept for human/downstream convenience.
 - `{file_id}_epoch_channel_rejection.tsv`: **per-(epoch, channel)** flagging table = the fine-grained **source of truth** for the decision tool. Dense (one row per (epoch, channel) pair, **epoch-major**: all channels of epoch 0, then epoch 1, …), columns: `file_id`, `epoch_idx`, `stage`, `channel`, one `flag_<method>` bool per method (incl. `flag_event` when event flagging ran, **replicated across all channels** of a flagged epoch, since `mask_dict['event']` is tiled), and `reject_any` (OR over the methods present). Self-sufficient: all channels appear for every epoch, so channel list and denominators are derivable without loading the `.fif`. Built by `build_epoch_channel_rejection_log()` (vectorised from the `(n_epochs, n_channels)` masks), written non-fatally before the report. **Per-file only**: no global concatenation (volume). It **also gates the skip check** (see below).
 - `{file_id}_event_epoch_flags.tsv`: **optional, additive** per-epoch event-type flag table, written **only when event flagging ran on a file that has events**. One row per epoch, columns `file_id`, `epoch_idx`, `stage`, then one `evt_<canonical>` 0/1 per canonical event type selected for flagging (from the in-memory `event_type_masks`). Persists which event **type** flagged which epoch (the `_epoch_channel_rejection.tsv` only keeps the OR'd `flag_event`) so **tool 8bis** can re-select a subset of event types without reloading the raw events. Built by `build_event_epoch_flags()`. Absent → tool 8bis falls back to the OR'd `flag_event` (no sub-selection).
@@ -4124,11 +4187,11 @@ the start (user decision, 2026-10-29: kept out of the display harmonization, wor
 Prove the split output-neutral (`tests/refactor_check.py`, `tests/outside_chain.py
 1 3`, `test_tools_1_3_4.py`). Best done after the display harmonization.
 
-### Tool 2: richer context channels (vertical EOG, several EMG, ECG) (TODO)
+### Tool 2: richer context channels (several EMG, ECG) (TODO)
 
-Tool 2's context-channel section (*Section 3*, §2) declares four slots per channel configuration: `eog_left`,
-`eog_right`, `emg`, `ecg`. Wanted (user request, 2026-10-29, its own task):
-- a **vertical EOG** slot (vEOG), with `(none)` when absent;
+Tool 2's context-channel section (*Section 3*, §2) declares six slots per channel configuration: `eog_left`,
+`eog_right`, `eog_horizontal`, `eog_vertical` (the bipolar hEOG / vEOG, done on 2026-11-30, `tools/plan_context_eog.md`),
+`emg`, `ecg`. Still wanted (user request, 2026-10-29, its own task):
 - **EMG by site**: chin, arm, leg, with the possibility to add more EMG channels, and `(none)` for each absent one;
 - **ECG**: a similar mechanism if the usual set-ups need it (check the classical montages: one lead or several).
 
@@ -4136,7 +4199,7 @@ Constraints: the `context_channels` block of tool 2's channel configuration stay
 compatible** (an existing `emg` is read as the chin EMG; JSONs without the new keys stay byte-identical);
 `detect_context_channels` needs site rules (e.g. `chin|menton` → chin, `leg|jambe|tib|LAT|RAT` → leg,
 `arm|bras` → arm), checked on real exports; every consumer is reviewed: tool 7's `[H]` companion (role labels
-`EOG-L` / `EOG-R` / `EMG` / `ECG`, per-role display filters), tool 8's context traces (`DISPLAY_SCALE_UV`,
+`EOG-L` / `EOG-R` / `hEOG` / `vEOG` / `EMG` / `ECG`, per-role display filters), tool 8's context traces (`DISPLAY_SCALE_UV`,
 `CTX_COLOR`), tool 3bis (its models take the chin EMG), tool 0's explorer.
 
 ### English everywhere: harmonize the language of every tool (TODO)
@@ -4269,6 +4332,10 @@ Left out of the port of 2026-10-27 (`tools/plan_score_edf_fixes.md`, deleted onc
   database has respiratory names it does not recognise: optional RESP menus in tool 2's `context_channels`
   (additive block, omitted when empty). EOG / EMG / ECG must keep coming from tool 2, never from SleepFM's own name
   list (it files `Pleth` among the EMG).
+- **SleepFM on a night longer than 11.4 h** (found on 2026-11-30): its staging head takes at most 8196 steps of 5 s, so a
+  whole night above 8196 × 5 s fails (`RuntimeError: The size of tensor a (8460) must match the size of tensor b (8196)` on
+  the 11.8-h Curry night y_S005), and tool 3bis does not score it. To decide: score the night in overlapping windows of at
+  most 11 h, or limit it to the expert's scored window, said in the report.
 - **Tool 0's step 3**: offers GSSC only; YASA and SleepFM could be added (same `autoscoring_lib` functions).
 - **Standalone Score_EDF** (autoscoring without the SomnoLens pipeline): draft plan `tools/plan_score_edf_standalone.md`
   (rebuild it on 3bis's libraries, raw hypnograms, channel aliases, one-click install).

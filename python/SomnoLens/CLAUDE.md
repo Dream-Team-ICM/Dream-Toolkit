@@ -28,7 +28,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   can correct misses. Tool 1 inspects EEG/EOG/ECG/EMG with the same *transducer-type OR curated
   name-list* convention, **default selection = EEG + EOG** (ECG/EMG opt-in) in the Voila app and both batch scripts.
 - **Context channels declared once in tool 2 (`2_select&remap_channels_edf*`, Section 3)**: identifies,
-  **per channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`, `emg`, `ecg`)
+  **per channel configuration**, the non-EEG *context* channels (`eog_left`, `eog_right`: one electrode per eye;
+  `eog_horizontal`, `eog_vertical`: one bipolar channel, shown `hEOG` / `vEOG`, **never referenced**, any format; `emg`, `ecg`)
   via a dataframe-based `detect_context_channels(df_sub)` (same *transducer-type OR name* convention, but on
   the header scan, **not** the raw-based `detect_channel_types`). It **must tolerate a missing `transducer_type`
   column** (name-only then). Auto-detected into editable dropdowns
@@ -299,7 +300,7 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   byte-identical.
 - **Context-channels companion (`7_preprocessing` block `[H]`, → tool 8)**: when the participant's
   `sub_config` carries a tool-2 `context_channels` block, tool 7 reads **only** those declared EOG/EMG/ECG
-  channels from the raw EDF, renames them to role labels (`EOG-L`/`EOG-R`/`EMG`/`ECG`), sets MNE channel
+  channels from the raw EDF, renames them to role labels (`EOG-L`/`EOG-R`/`hEOG`/`vEOG`/`EMG`/`ECG`), sets MNE channel
   types, applies the same optional resample, **display-filters per role** (EOG band-pass 0.3–35 Hz, EMG
   high-pass 10 Hz, ECG band-pass 0.5–40 Hz: it is a display companion, so filtering in place is fine and
   makes the tool-8 epoch montage readable), epochs them **identically to the EEG** (`make_fixed_length_epochs`

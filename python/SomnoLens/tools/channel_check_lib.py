@@ -257,18 +257,39 @@ def context_amplitude(path, orig, role, divide_by=1.0):
     signal divided by `divide_by` first (tool 2's correction): {'ecg_mV': median R wave peak to peak, 'rate': heart rate
     per minute} or {'emg_uV': median RMS 10-100 Hz without the mains}, with 'mains_share' and 'mains'. None when the
     channel is not in the recording or the recording is shorter than one epoch."""
-    try:
-        raw, found = _read(path, [orig])
-    except ValueError:          # none of the channels asked for in the file (the BrainVision reader says so)
-        return None
-    if orig not in found:
-        return None
+    return context_amplitudes(path, {role: orig}, {role: divide_by})[role]
+
+
+def context_amplitudes(path, wanted, divisors=None):
+    """context_amplitude of several context channels of one recording: {role: measures, or None}. `wanted` = {role ('ecg'
+    or 'emg'): name in the recording}, `divisors` = {role: divide by} (1 when absent). A BrainVision or Curry recording is
+    opened once for all of them (opening a Curry recording loads its whole file). An EDF is opened once per channel: its
+    channels may have different rates, and one read would bring them all to the fastest one."""
+    divisors = divisors or {}
+    if RL.file_format(path) == 'edf':
+        groups = [{role: orig} for role, orig in wanted.items()]
+    else:
+        groups = [dict(wanted)]
+    measures = {}
+    for group in groups:
+        try:
+            raw, found = _read(path, list(group.values()))
+        except ValueError:      # none of the channels asked for in the file (the BrainVision reader says so)
+            raw, found = None, {}
+        for role, orig in group.items():
+            measures[role] = (_context_measures(raw, found[orig], role, divisors.get(role, 1.0))
+                              if orig in found else None)
+    return measures
+
+
+def _context_measures(raw, name, role, divide_by):
+    """context_amplitude's measures of the channel `name` of `raw` (None: the recording is shorter than one epoch)."""
     sfreq = raw.info['sfreq']
     n = int(round(EPOCH_S * sfreq))
     epochs = sampled_epochs(raw.n_times, sfreq, N_EPOCHS_CONTEXT)
     if not len(epochs):
         return None
-    sigs = [raw.get_data(picks=[found[orig]], start=int(e) * n, stop=int(e) * n + n)[0] * 1e6 / divide_by
+    sigs = [raw.get_data(picks=[name], start=int(e) * n, stop=int(e) * n + n)[0] * 1e6 / divide_by
             for e in epochs]
     for e, s in zip(epochs, sigs):
         _raise_if_not_numbers(s, e)
@@ -296,9 +317,10 @@ def context_amplitude_warnings(path, cfg_entry, roles=('ecg', 'emg')):
     if not wanted:
         return []
     gains = context_gain(cfg_entry)
+    measured = context_amplitudes(path, wanted, gains)
     warnings = []
     for role, orig in wanted.items():
-        measures = context_amplitude(path, orig, role, gains.get(role, 1.0))
+        measures = measured[role]
         if measures is None:
             continue
         name = 'ECG' if role == 'ecg' else 'chin EMG'

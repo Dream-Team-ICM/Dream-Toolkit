@@ -85,7 +85,8 @@ DISPLAY_SCALE_UV = {'EEG': 150.0, 'EOG': 300.0, 'EMG': 100.0, 'ECG': 1000.0}
 # Context-channel (EOG/EMG/ECG) trace colours for the per-epoch montage (role labels written by tool 7).
 # Kept OUTSIDE the six method hues (teal / olive / sienna) so a context trace never impersonates a
 # rejection-method colour in the montage.
-CTX_COLOR = {'EOG-L': '#0a8f8f', 'EOG-R': '#0a8f8f', 'EMG': '#8a6d1f', 'ECG': '#a0522d'}
+CTX_COLOR = {'EOG-L': '#0a8f8f', 'EOG-R': '#0a8f8f', 'hEOG': '#0a8f8f', 'vEOG': '#0a8f8f', 'EMG': '#8a6d1f',
+             'ECG': '#a0522d'}
 
 # Manual annotations added in tool 8's navigator (an event the scorer missed, e.g. an arousal). Drawn on
 # the montage as a DASHED vertical line in a dark violet kept outside the six method hues and the three
@@ -1258,7 +1259,7 @@ def plot_epoch_montage(P, ei, thresholds, context=1, ctx=None, onsets=None, titl
         if cidxs:
             cseg = np.concatenate([cdata[k] for k in cidxs], axis=1)
             for j, cl in enumerate(clabels):
-                ctyp = 'EOG' if str(cl).upper().startswith('EOG') else str(cl).split('-')[0].upper()
+                ctyp = 'EOG' if 'EOG' in str(cl).upper() else str(cl).split('-')[0].upper()   # EOG-L, hEOG, vEOG
                 ctx_rows.append((cl, ctyp, cseg[j], csf))
     n_ctx = len(ctx_rows)
     n_total = n_ch + n_ctx

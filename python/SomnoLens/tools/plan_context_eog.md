@@ -1,6 +1,6 @@
 # Plan: tool 2's context channels: the amplitude check on demand, horizontal and vertical EOG
 
-Status: **draft (2026-11-30)**, to be confirmed. Open questions in section 9.
+Status: **implemented (2026-11-30)**, the questions of section 9 answered (Q1 to Q5 at its end). The measure of section 4: SPEC §3bis (YASA: hEOG by default; SleepFM: neutral). Tests to run.
 
 ## 1. The need
 
@@ -48,8 +48,8 @@ Two **additive, optional** keys in the `context_channels` block, after the EOG k
 | Role | Menu | What it holds | Label in tools 7 / 8 / 0 |
 |---|---|---|---|
 | `eog_left`, `eog_right` | EOG Left / EOG Right | one electrode per eye (unchanged) | `EOG-L`, `EOG-R` |
-| `eog_horizontal` | EOG Horizontal | one **bipolar** channel, outer canthi (left − right or right − left) | `HEOG` |
-| `eog_vertical` | EOG Vertical | one **bipolar** channel, above − below one eye | `VEOG` |
+| `eog_horizontal` | EOG Horizontal | one **bipolar** channel, outer canthi (left − right or right − left) | `hEOG` |
+| `eog_vertical` | EOG Vertical | one **bipolar** channel, above − below one eye | `vEOG` |
 
 `(none)` entries are dropped as today, so a JSON without the new keys stays **byte-identical**. Both kinds can be declared
 together (e.g. LOC, ROC and VEOG). *Divide by* works for the new roles like for the others (`context_gain`).
@@ -81,13 +81,13 @@ fans the block out per participant).
 
 | Tool / library | Change |
 |---|---|
-| `edf_io_lib` (`CONTEXT_ROLES`, `CONTEXT_ROLE_TYPE`, `CONTEXT_ROLE_LABEL`, `read_context_raw`) | the two roles, type `eog`, labels `HEOG` / `VEOG`, the EOG display band-pass 0.3-35 Hz, **never** `eog_reference`. Order: EOG-L, EOG-R, HEOG, VEOG, EMG, ECG. Tool 7's `[H]` companion and tool 0's context channels follow. |
-| `qc_rejected_epochs_lib.CTX_COLOR` (tools 8, 0) | `HEOG`, `VEOG` in the EOG teal. The scale is by type (`DISPLAY_SCALE_UV['EOG']` = 300 µV): unchanged. |
+| `edf_io_lib` (`CONTEXT_ROLES`, `CONTEXT_ROLE_TYPE`, `CONTEXT_ROLE_LABEL`, `read_context_raw`) | the two roles, type `eog`, labels `hEOG` / `vEOG`, the EOG display band-pass 0.3-35 Hz, **never** `eog_reference`. Order: EOG-L, EOG-R, hEOG, vEOG, EMG, ECG. Tool 7's `[H]` companion and tool 0's context channels follow. |
+| `qc_rejected_epochs_lib.CTX_COLOR` (tools 8, 0) | `hEOG`, `vEOG` in the EOG teal. The scale is by type (`DISPLAY_SCALE_UV['EOG']` = 300 µV): unchanged. |
 | `autoscoring_lib`, GSSC | `EOG_MODES` + `GSSC_EOG_ROLES`: `Horizontal (hEOG)` → (`eog_horizontal`,), `Vertical (vEOG)` → (`eog_vertical`,). `GSSC_EOG_PREFERRED` = `L − R bipolar`, `Horizontal (hEOG)`, then the current ones: the hEOG is the default when no left + right pair is declared (it is the same signal as `L − R`), the vEOG never. `load_eog` reads the one channel, divides it, no reference. |
 | `autoscoring_lib`, YASA | `YASA_EOG_ROLES` + `Horizontal`, `Vertical`. `YASA_EOG_PREFERRED` = `Left`, `Right`, then `Horizontal` **if section 4 says so** (else the default is `None` and the hEOG stays in the menu). `score_night_yasa` reads it as recorded, with a note *horizontal bipolar EOG, not the LOC-M2 YASA was trained on*. |
 | `autoscoring_lib`, SleepFM | when no left / right EOG is declared, the hEOG goes in as `EOG1` (noted), the vEOG never. To check against SleepFM's channel groups while implementing. |
 | `autoscoring_lib` (`MODEL_CONTEXT_ROLES`, `eog_used`, `sleepfm_channels_text`, `missing_channel_lines`) | the new roles where the model may receive them (so *Divide by* is recorded and compared at Skip). |
-| Tool 3bis notebook | the EOG count of the scan (`eog_left or eog_right`) counts the new roles. The report's EOG names (`EOG-L` / `EOG-R` / `EOG L-R`) gain `HEOG` / `VEOG`. Menus: built from the roles (`eog_counts`, `menu_options`), nothing else. |
+| Tool 3bis notebook | the EOG count of the scan (`eog_left or eog_right`) counts the new roles. The report's EOG names (`EOG-L` / `EOG-R` / `EOG L-R`) gain `hEOG` / `vEOG`. Menus: built from the roles (`eog_counts`, `menu_options`), nothing else. |
 | `channel_check_lib` | the EOG checks (`channel_quality_warnings`, `{label: original}`) take the new labels as they are. `eeg_pool` and `identical_channels_lib` already leave out every declared context channel. |
 | Tools 5, 6, 6bis, 8bis, 9 | nothing (they do not read the context roles). |
 
@@ -134,7 +134,7 @@ watched first), else `None`. The numbers go to SPEC §3bis.
 - SPEC §2 (Section 3: the button, the new roles, the JSON example), *Cross-cutting* (context channels), §3bis (EOG modes,
   the YASA measure), §7 (`[H]` labels), §8 (`CTX_COLOR`), *Recording formats* (`HEO` / `VEO` typed EOG). The TODO *Tool 2:
   richer context channels* keeps only EMG by site and several ECG.
-- CLAUDE.md: the context-channel reminder lists the two new roles (and `HEOG` / `VEOG` in the `[H]` labels).
+- CLAUDE.md: the context-channel reminder lists the two new roles (and `hEOG` / `vEOG` in the `[H]` labels).
 - TESTS.md: the new tests.
 
 ## 8. Order of work
@@ -154,3 +154,12 @@ watched first), else `None`. The numbers go to SPEC §3bis.
 - **Q4**: SleepFM with only a hEOG: give it as `EOG1` (proposed) or no EOG?
 - **Q5**: `IO` (infra-orbital, a vertical electrode against the online reference) is declared as *EOG Right* in the BrainVision
   study. Keep it so (proposed: unchanged, it is a monopolar electrode, not a bipolar vEOG)?
+
+Answers (2026-11-30):
+- **Q1**: the channels are named `hEOG` and `vEOG` in the current Curry study, but bipolar EOG are not a Curry matter: the
+  roles must work for **every format** (EDF, BrainVision, Curry), declared by hand when the detection does not find them.
+  The tests cover the three formats.
+- **Q2**: Curry: `MemoAge_pierre/data/y_S005` (outside the repository, read only). EDF: `tools/ICEBERG_snippet/117.edf`.
+- **Q3**: JSON keys `eog_horizontal` / `eog_vertical` OK; the labels shown are **`hEOG` / `vEOG`** (not HEOG / VEOG).
+- **Q4**: SleepFM gets the hEOG, **measured like YASA** (with vs without, section 4).
+- **Q5**: `IO` stays *EOG Right*.

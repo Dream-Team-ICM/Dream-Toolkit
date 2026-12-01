@@ -157,7 +157,7 @@ def recreate_online_reference(raw, name):
 # The reference of an EOG
 # ---------------------------------------------------------------------------------------------------------
 # EOG names that tool 2 may have kept in the remap: never an EEG electrode
-EOG_NAME_RE = re.compile(r'(EOG|^LOC$|^ROC$|^E1$|^E2$)', re.IGNORECASE)
+EOG_NAME_RE = re.compile(r'(EOG|^LOC$|^ROC$|^E1$|^E2$|^[HV]EO$)', re.IGNORECASE)
 # 10-20 names of the left mastoid / earlobe, then the 10-10 electrode over the mastoid (a cap without M1 / M2). The
 # first one found is used, so a recording with M1 / M2 never takes TP9 / TP10.
 LEFT_MASTOIDS = ('M1', 'A1', 'TP9')

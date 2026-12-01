@@ -375,12 +375,26 @@ In standard, `test_exclusion_tools.py` builds tool 8's report and checks it ends
 - **The reading**: the models' EOG, chin EMG and ECG, and the context channels of tools 7 and 0, are divided before the EOG gets
   the reference of the EEG; the channel checks judge the divided signal and say so; a factor of 1, a negative number or a text
   is no correction;
-- **Tool 2** measures the ECG and the chin EMG of the first recordings, proposes 100 without ever filling the field, and saves
-  the factor in the channel configuration, only when it is not 1 (a configuration without a correction stays the same);
+- **Tool 2** measures the ECG and the chin EMG of the first recordings only when **Check amplitude** is clicked (after the scan
+  the lines say *not checked yet*: no section waits for the check), in one opening per recording (the same numbers as one
+  reading per channel), proposes 100 without ever filling the field, and saves the factor in the channel configuration, only
+  when it is not 1 (a configuration without a correction stays the same);
 - **Tools 3bis, 7 and 0** on two recordings of the same signal, the second 100 times too large on its ECG and EMG and corrected
   in tool 2: YASA gives the same hypnogram, tool 7's companion and tool 0's traces are the same, and the parameters files say
   what was divided;
 - **Skip** in tools 3bis and 7 counts the factor as a setting (`test_preprocessing_lib.py` for tool 7).
+
+`test_bipolar_eog.py` checks the **horizontal and vertical bipolar EOG** of tool 2 (`eog_horizontal`, `eog_vertical`, shown
+hEOG / vEOG):
+
+- **The detection**: hEOG / vEOG (and HEO / VEO, typed EOG by every tool) go to their own roles, never to EOG left / right;
+  one electrode of a pair is not taken for a bipolar channel;
+- **The reading, on EDF, BrainVision and Curry**: tool 3bis's GSSC (modes *Horizontal (hEOG)*, *Vertical (vEOG)*), YASA's and
+  SleepFM's read, tool 7's companion and tool 0's traces take the channel as recorded (never referenced), divided by tool 2's
+  factor, labelled hEOG / vEOG and typed EOG; the channel checks take them like any EOG;
+- **Tool 3bis's menus**: with only a hEOG / vEOG declared, GSSC and YASA get the hEOG by default (never the vEOG), SleepFM the
+  hEOG as EOG1; a left + right pair keeps the former defaults;
+- **Tool 2** (standard, a Curry recording) saves the two roles in the channel configuration.
 
 Tool 6's comparison of each channel with the median channel of the same epoch (`test_quality_lib.py`): a channel 10 times larger
 than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. A night whose last minute is at
