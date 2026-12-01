@@ -165,7 +165,7 @@ folder.
    real mode).
 2. **Generator**: the montage, the recording reference, the scenario menu, the stage blocks, then the parameter widgets grouped as in section 3,
    and a **live preview** recomputed when a slider is released (`continuous_update=False`), on a short excerpt (2 min)
-   so it stays fast:
+   so it stays fast (**replaced by a preview on demand of the whole dataset at phase 4b, section 12**):
    - the trace of a chosen channel (30 s window, a slider to move it), fixed clinical scale (`DISPLAY_SCALE_UV`: EEG
      150 µV per row), the ground truth shaded (slow waves, distractors, artefacts);
    - the injected slow waves on that channel aligned on their negative peak (each wave thin, the mean thick) = the "ERP"
@@ -188,6 +188,7 @@ folder.
    Quick tests. It is meant to be reused by the future chain tool.
 3. `slowwave_compare_lib.py`: matching, metrics, figures (section 4). Quick tests.
 4. The page (section 5). Standard test.
+4b. Slopes, trough position, trough-locked time-frequency, preview on demand (section 12). Quick + standard tests.
 5. Documentation: SPEC (the page and its libraries, the catalogue, *Tests*; *Planned modules → Slow-wave and spindle
    extraction* updated; two TODOs: *Bernardi 2018 on high-density montages* and *Slow waves on bipolar derivations*,
    section 10), CLAUDE.md one line (to confirm).
@@ -228,6 +229,11 @@ Level proposed when implementing: quick for phases 1 to 3, standard at phase 4. 
 - Spindles (the same lab could compare spindle detectors later: the generator already writes discrete spindles, their
   positions only need to go in the ground truth).
 - Bernardi's spatial classification (TODO), bipolar derivations (TODO, section 10).
+- **Spindle / slow-wave coupling in the generator** (TODO with spindle extraction, decided 2026-12-01): a share of the
+  slow waves carrying a spindle at a set delay after the trough. In real sleep the spindles gather on the up state that
+  follows the trough (Mölle 2002, Staresina 2015) and the coupling changes with age (Helfrich 2018). The trough-locked
+  time-frequency map of section 12 would then show it. Today the spindles are placed at random, so that map stays flat
+  in the spindle band.
 
 ## 10. Later TODO: slow waves on bipolar derivations
 
@@ -256,3 +262,84 @@ derivation. To do, once the user has looked at such data:
 - Matching tolerance ±150 ms.
 - The EDF written against the ideal reference by default, a recording reference (FCz, Cz, any electrode) as an option
   (decided 2026-12-01).
+
+## 12. Phase 4b: slopes, trough position, trough-locked time-frequency, preview on demand (decided 2026-12-01)
+
+Asked while the user tests the page. Implemented once the user's tests are done.
+
+### Slopes (`slowwave_lib`)
+
+Three slopes in the common columns, in µV/s, for every detector:
+- `slope_down` = negative amplitude / (negative peak − start): the descent from the down-going zero crossing to the
+  trough (Riedner 2007, first segment);
+- `slope_up_zc` (new) = negative amplitude / (mid crossing − negative peak): the rise from the trough to the zero
+  crossing (Riedner 2007, second segment). It is YASA's `Slope` (checked in YASA's code:
+  `sw_pt / (sw_midcrossing − sw_idx_neg)`, `sw_pt` = the absolute value at the trough);
+- `slope_up` = PTP / (positive peak − negative peak): from the trough to the positive peak.
+
+`yasa_slope` is removed (equal to `slope_up_zc`, a test checks it). The inventory keeps its script's instantaneous slopes
+(`max_down_slope`, `max_up_slope`).
+
+### The truth and the metrics (`slowwave_compare_lib`)
+
+- `true_waves` gains `true_slope_down`, `true_slope_up_zc`, `true_slope_up`, measured like the true PTP on the
+  noise-free signal in the method's reference: the trough = the minimum of the wave's window on that channel, the mid
+  crossing = the first sample ≥ 0 after it, the positive peak = the maximum after the mid crossing. NaN for an
+  `inverted` wave.
+- `metrics` gains `slope_down_ratio`, `slope_up_zc_ratio`, `slope_up_ratio` (median measured / true over the matched
+  waves, like `ptp_ratio`). The report's summary table adds the first two.
+- Each detector measures on its own filtered signal and the truth is unfiltered: the ratios show how much each filter
+  softens the slopes (YASA's default 0.3–1.5 Hz band much more than Andrillon's 1–10 Hz).
+
+### Trough position (`slowwave_sim_lib`)
+
+- New settings `sw_trough_pos` (where the trough lies in the negative half-wave, 0 to 1, default 0.5) and
+  `sw_trough_pos_sd` (default 0). Each wave draws its own value, kept within [0.15, 0.85].
+- The negative half-wave becomes two quarter-sines meeting at the trough: the descent over `pos × d_neg`, the rise over
+  `(1 − pos) × d_neg`. With the half-sine, the true descending slope and the true rise to the zero crossing are always
+  equal (2 × depth / `d_neg`), so a detector that mixed them up could not be caught.
+- An existing dataset regenerates from its JSON identically: at 0.5 the former half-sine expression is used as is, and
+  a value is drawn only when the sd is above 0, from a 7th random stream (`SeedSequence.spawn` gives the same first six).
+  A test compares the signal of a scenario with a hash taken before the change.
+- The truth gains a `trough_pos` column, and its `neg_peak_s` (event and per channel) becomes start + pos × `d_neg`.
+  `LIB_VERSION` 2. The distractors keep the half-sine.
+- In the page: two fields in the slow-wave group, sweepable like the others.
+- The scenarios keep 0.5. The user's hypothesis (the descent steeper than the rise, so a trough before the middle) is
+  checked on real recordings at phase 6, where the detection tables give the position ((trough − start) / negative
+  half-wave). Those values then set the scenarios.
+
+### Trough-locked time-frequency (`plot_preview`)
+
+- The channel's signal as written (background, alpha, spindles, noise), in the preview reference (linked mastoids).
+- Morlet wavelets, 2 to 30 Hz (log-spaced), computed on the whole signal then cut around each true trough of the
+  channel, from −1 to +1.5 s like the waveform panel beside it: no edge effect inside a window, a window too close to
+  the edge of the recording left out. Computed frequency by frequency, keeping only the windows (memory).
+- Power in dB against the mean power of the stages where slow waves were injected, frequency by frequency. Not a
+  baseline before the trough (in a train, the "before" holds a wave), not the whole signal (the W / N1 / REM blocks with
+  alpha would show a false alpha drop around the troughs).
+- A diverging colour map (`RdBu_r`, 0 dB white, symmetric limits), colour bar `dB vs <stages>`. The exception to viridis
+  (which stays for absolute power) goes in SPEC *Display conventions* at phase 5.
+- With the current generator it shows the waves' own power below ~4 Hz. The spindle band stays flat (section 9).
+
+### Preview on demand (the page)
+
+- No automatic update any more: a **Preview** button (role `read`) under the settings generates the **whole** dataset,
+  the one *Add* writes (same seed), with the turning sign. Measured: PSG 20–35 min 2.5–4 s, 32 electrodes 5–9.5 s, plus
+  about 1 s for the new map.
+- A setting changed after a preview: an orange note *Settings changed since the preview*, the figure kept.
+- Two images:
+  1. the timeline and the trace, redrawn alone when the window slider or the channel changes (a fraction of a second);
+  2. the summaries, drawn by the button and on a channel change, without regenerating. Rows: waveforms aligned on the
+     trough | trough-locked time-frequency; topography (or bars), PSD, spectrogram; histograms of the true PTP, the
+     negative half-wave, the true descending slope and the true rise to the zero crossing.
+- The page draws nothing during its own execution any more: the Voila trap of commit 1a6def8 disappears at its root (the
+  Image widgets stay).
+- `PREVIEW_MINUTES`, `max_minutes` and `scaled_blocks` are removed if nothing else uses them.
+
+### Tests
+
+- Quick: `slope_up_zc` equal to YASA's `Slope`; the true slopes of a lone wave against their formula (2 × depth / `d_neg`
+  at 0.5; depth / (pos × `d_neg`) and depth / ((1 − pos) × `d_neg`) with an asymmetric trough); the signal of a scenario
+  unchanged (hash taken before); the trough-locked map on waves carrying a 10 Hz burst after their trough shows the
+  burst; the slope ratios on hand-made matches.
+- Standard: the page test follows the Preview button, the stale note and the slider redraw.
