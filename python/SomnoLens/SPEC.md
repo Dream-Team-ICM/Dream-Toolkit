@@ -3196,8 +3196,9 @@ LOWESS-only smoothing, events on). **Edit the library, never the notebook**.
 **participant selector** (*Cross-cutting → Participant selector*; done = report + `_epoch_channel_rejection.tsv`
 on disk; `skip_existing` is the selector's tick, no longer a Section-1 widget) and a **per-participant editor**
 instead of one block of checkboxes per participant: a `dd_edit` dropdown shows the chosen participant's
-**channel checkboxes** (pre-filled from `quality_summary.tsv`'s `exclude`, or, for a participant already processed in the
-run chosen, from its params sidecar: see *Skip and the settings* below; state kept in
+**channel checkboxes** (**the EEG montage of tool 2**, its remap values, pre-ticked from `quality_summary.tsv`'s `exclude`, or,
+for a participant already processed in the run chosen, from its params sidecar: see *Skip and the settings* below and *The
+editor follows tool 2's montage* just after; state kept in
 `participant_channels`, *Tick all* / *Untick all* for the participant shown, `Reset channels to defaults`
 restores the loaded state of every participant) and an **`Exclude this
 participant`** checkbox + reason + *Save exclusion decision* (writes / removes the registry's `7_manual` row
@@ -3208,6 +3209,23 @@ in the tool-6 reports and re-ticks the ones judged good. A summary table (`html_
 only the participants with a deselected channel or an exclusion. Participants absent from the JSON config are
 listed but never run (reported at Run). *Count affected epochs* counts over the chosen participants. When
 nobody is left to process, the run still rebuilds the database tables (so they pick up a registry change).
+
+**The editor follows tool 2's montage (2026-12-01, `tools/plan_tool7_montage_channels.md`)**: for a participant in the
+channel configuration, the checkboxes are exactly its remap values (minus the flat online reference, see above). Tool 6's
+table and the run's sidecar only pre-tick them. Found on MemoAge: tool 2 run again with hEOG / vEOG declared as context
+channels (`eog_horizontal` / `eog_vertical`) and out of the remap, the editor still listed them unticked, taken from the
+sidecar of the former run (`recorded_channels` added every channel a sidecar named). The outputs were right (the Run reads
+only the remap channels), the editor and the summary table were not. Now:
+- a channel tool 6's table or the sidecar names outside the montage is left out, and the Scan says so (info, `ℹ️ Channels no
+  longer in tool 2's montage, left out: id (hEOG, vEOG)`), the flat online reference keeping its own line;
+- a montage channel tool 6's table does not name (added to the remap after tool 6 ran) is listed **ticked**, after the
+  others, and the Scan warns (`⚠️ Channels of tool 2's montage missing from tool 6's table (ticked, not checked by tool 6: run
+  tool 6 again on them): id (Fz)`). It used to be dropped at Run without a word. The BrainVision online reference is not
+  counted (tool 6 always leaves it out of its table);
+- tool 6's reasons (`participant_flag_reason`) are kept for the montage channels only;
+- the Section 3 help says the list is tool 2's EEG montage (a context channel is not in it).
+When tool 6's table, the sidecar and the montage agree (the usual case, the test chain), nothing changes: same list, same
+order (tool 6's), same outputs.
 - *(optional, for event-based rejection)* `config_param/event_remap.json` from `4_remap_events_edf` and the per-EDF scored-event companions (`*_event_xml.csv` / `*.edf.XML`), plus (**only when `cb_manual_events` is ticked, off by default**) the tool-8 manual annotations `*_manual_events.tsv` sitting beside them (see *Cross-cutting → Event sourcing → Manual annotations*: they are **appended** to the source that won the priority chain, so the default run stays byte-identical). Section 1 has an explicit `event_remap.json` `FileChooser` (auto-pointed at `<edf_folder>/config_param/` when present) and an editable **`Event CSV suffix:`** field auto-detected from the `.csv` companions next to the EDFs (most frequent suffix, shortest on ties, colour-coded info line), mirroring the suffix auto-detection of tools 4 / 6.
 
 **Channel-name handling when loading EDF data from notebook outputs** (critical):
@@ -3426,10 +3444,18 @@ sides (the 1/f ones, the fit range and the smoothing with the 1/f method; amplit
 stage declared later does not concern this participant), `manual_events`, the channels kept (only those the sidecar names:
 a reference channel has left the epochs before it is written), `reference` and `hypnogram_file` (absent in an older sidecar = not
 compared). `run_settings` is built once before the loop: the question compares it, the sidecar writes it.
+**Tool 2's montage** (2026-12-01): `find_other_settings` also passes `montage` = the editor's channels of the participant (tool
+2's remap values). A channel the sidecar names, kept or deselected, outside it gives the row *channels no longer in the
+montage* (`hEOG, vEOG` → `left out`); a montage channel the sidecar does not name, other than the reference channels (a list
+`reference`: they leave the epochs before the sidecar is written), gives *channels added to the montage* (`not processed` →
+`Fz`), only when the sidecar holds `bad_channels` (before the bads policy a deselected channel was dropped without being
+named, it would look added). A kept channel that leaves the montage gives both *channels kept* and *channels no longer in the
+montage*. `montage` absent from `current` = not compared.
 **The editor starts from the sidecar** of a participant already processed in the run chosen (`start_channels`,
 `recorded_channels`), the others from tool 6's flags, and *Reset channels to defaults* goes back to that state. A channel the
 sidecar does not name keeps its value (`M2`, the reference, must stay ticked: unticked, it would no longer be the
-reference, `preprocess_raw`). Accepted limits: a new flag of tool 6 no longer unticks anything for a participant already
+reference, `preprocess_raw`). A channel it names outside the montage is left out (since 2026-12-01: it used to be added, see
+*The editor follows tool 2's montage*). Accepted limits: a new flag of tool 6 no longer unticks anything for a participant already
 processed; unticking by hand a reference channel of a participant already processed is not detected; with a sidecar without
 `bad_channels`, a channel unticked by hand comes back ticked if tool 6 does not flag it. *Use the recorded settings*
 (`recorded_settings`, `put_back_recorded_settings`) puts back all of Section 2 and the hypnogram suffix, and names what it cannot:
@@ -4132,8 +4158,8 @@ settings`, tool 8's badge); **no** = skipped without a word; – = the tool does
 |---|---|---|---|---|---|---|---|---|
 | Tool 2: the channel filling a context role (same EOG mode) | **no** | – | – | **no** | **no** | – | – | – |
 | Tool 2: `context_gain` (*Divide by*) | warn | – | – | – | ask | – | – | – |
-| Tool 2: an EEG channel removed from the remap | warn (its electrodes) | – | **no** | **no** | ask | ask (fingerprint) | warn | ask (fingerprint) |
-| Tool 2: an EEG channel added to the remap | warn if a model takes it | – | **no** | **no** | **no** (only the channels the sidecar names) | **no** | **no** | **no** |
+| Tool 2: an EEG channel removed from the remap | warn (its electrodes) | – | **no** | **no** | ask (kept or deselected, since 2026-12-01) | ask (fingerprint) | warn | ask (fingerprint) |
+| Tool 2: an EEG channel added to the remap | warn if a model takes it | – | **no** | **no** | ask (since 2026-12-01) | **no** | **no** | **no** |
 | Tool 2: another original channel behind the same harmonized name | **no** | – | **no** | **no** | **no** | **no** | **no** | **no** |
 | Tool 2: the reference (`ref_channels`) | **no** with *As declared in tool 2* (the default, contralateral, does not use it) | – | – | – | ask | ask (fingerprint) | warn | ask (fingerprint) |
 | Recording replaced under the same name (re-export, repaired copy) | **no** | **no** | **no** | **no** | **no** | **no** | **no** | **no** |
@@ -4154,8 +4180,8 @@ channels changed is not scanned again), tool 3 (a remapped file, off by default)
 A *warn at Scan* of the registry is carried by Run with *Skip* ticked (the tables are rebuilt), as intended.
 
 To decide, one by one, in its own plan: what is worth an *ask*, a *warn*, or stays the user's responsibility (untick
-*Skip*). Leads: the context roles first (above); the remap as `{original: harmonized}` and the added channels in tool 7's
-comparison; the size and date of the recording and of the hypnogram recorded beside the outputs, compared at Run (a
+*Skip*). Leads: the context roles first (above); the remap as `{original: harmonized}` in tool 7's comparison (the channels
+removed from or added to the montage are compared since 2026-12-01, §7 *Skip and the settings*); the size and date of the recording and of the hypnogram recorded beside the outputs, compared at Run (a
 checksum of a 7 GB Curry night costs a full read); tool 5 recording its sources (hypnogram, event files, event remap,
 custom stages, lights source) and comparing them; `custom_stages` in tool 7's comparison and in `PREPROC_SETTINGS` (moves
 every fingerprint once: decide with the user). Every new record stays additive (absent = not compared, *No record to

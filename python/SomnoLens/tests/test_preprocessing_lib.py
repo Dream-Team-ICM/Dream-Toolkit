@@ -84,6 +84,45 @@ def test_a_channel_the_sidecar_does_not_name_is_not_compared():
     assert differences(channels=['C3', 'M2', 'O1', 'Fp1']) == [('channels kept', 'C3, O1', 'C3, Fp1, O1')]
 
 
+MONTAGE = ['Fp1', 'C3', 'M2', 'O1']      # SIDECAR: C3, O1 kept, Fp1 deselected, M2 the reference
+
+
+def test_the_montage_of_tool_2_counts_when_given():
+    assert differences(montage=MONTAGE) == []
+    # Without it (an older caller), nothing of the montage is compared.
+    assert differences(montage=None) == []
+
+
+@pytest.mark.parametrize('montage, rows', [
+    # a deselected channel declared as a context channel since: no longer in the montage
+    (['C3', 'M2', 'O1'], [('channels no longer in the montage', 'Fp1', 'left out')]),
+    # a kept channel gone: its own row, and the channels kept change too
+    (['Fp1', 'C3', 'M2'], [('channels kept', 'C3, O1', 'C3'), ('channels no longer in the montage', 'O1', 'left out')]),
+    # a channel added to the montage since: never processed
+    (['Fp1', 'C3', 'M2', 'O1', 'Pz'], [('channels added to the montage', 'not processed', 'Pz')]),
+])
+def test_a_channel_that_left_or_joined_the_montage_is_reported(montage, rows):
+    channels = [ch for ch in montage if ch in ('C3', 'O1', 'Pz')]
+    assert differences(montage=montage, channels=channels) == rows
+
+
+def test_the_reference_is_never_an_added_channel():
+    # M2 has left the epochs before the sidecar is written: in the montage, not named, not added.
+    assert differences(montage=MONTAGE, reference=['M2']) == []
+    # With another reference, M2 joins the epochs: it is reported with the reference.
+    assert differences(montage=MONTAGE, reference='average') == [
+        ('channels added to the montage', 'not processed', 'M2'), ('reference', 'M2', 'average')]
+
+
+def test_a_sidecar_written_before_the_bad_channels_reports_no_added_channel():
+    # Before the bads policy a deselected channel was dropped without being named: it would look added.
+    sidecar = {key: value for key, value in SIDECAR.items() if key != 'bad_channels'}
+    current = dict(copy.deepcopy(CURRENT), montage=MONTAGE)
+    assert PL.settings_differences(sidecar, current) == []
+    assert PL.settings_differences(sidecar, dict(current, montage=['C3', 'M2'], channels=['C3'])) == [
+        ('channels kept', 'C3, O1', 'C3'), ('channels no longer in the montage', 'O1', 'left out')]
+
+
 def test_the_hypnogram_name_is_compared_without_its_case():
     if Path('A') == Path('a'):        # Windows: the scan finds the file whatever the case of its name
         assert differences(hypnogram_file='P_HYPNO.TXT') == []
@@ -180,9 +219,10 @@ def test_the_channels_the_editor_starts_with():
     assert PL.recorded_channels({'channels': ['Fp1', 'C3'], 'bad_channels': ['O1']}, start) == {
         'Fp1': True, 'C3': True, 'M2': True, 'O1': False}
     assert list(PL.recorded_channels({'channels': ['O1', 'C3'], 'bad_channels': []}, start)) == ['Fp1', 'C3', 'M2', 'O1']
-    # A channel only the sidecar names is added.
+    # A channel only the sidecar names has left tool 2's montage (`start`): it is left out, kept or deselected
+    # (an EOG declared as a context channel since, MemoAge 2026-12-01).
     assert PL.recorded_channels({'channels': ['C3', 'F4'], 'bad_channels': ['F3']}, {'C3': True, 'O1': True}) == {
-        'C3': True, 'O1': True, 'F4': True, 'F3': False}
+        'C3': True, 'O1': True}
     # Nothing recorded: `start` stays.
     assert PL.recorded_channels({}, start) == start
 

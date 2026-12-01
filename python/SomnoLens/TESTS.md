@@ -261,7 +261,12 @@ case, on a light copy of the test chain's outputs. It checks, for each of the fo
   as a full computation.
 
 Tool 7's editor is checked too: a channel unticked by hand comes back unticked, and the reference channel stays ticked, without
-which a reprocessing would change the reference.
+which a reprocessing would change the reference. The editor lists tool 2's montage (2026-12-01, found on a study where tool 2
+moved two EOG channels from the EEG to the context channels): a channel removed from the remap is no longer listed although
+tool 6's table and the sidecar still name it, the Scan says so and the run asks (*channels no longer in the montage*); a
+channel added to the remap after tool 6 ran is listed ticked with a warning; a channel added after tool 7 ran makes the run
+ask (*channels added to the montage*). `test_preprocessing_lib.py` (quick) checks the two rows on small examples: the
+reference is never an added channel, and a sidecar written before `bad_channels` existed reports none.
 
 A study processed before tool 7's band-pass became one zero-phase pass (2026-11-19) has sidecars without a phase: the run asks
 (*0.1-50 Hz, zero-double → 0.1-50 Hz, zero*), *Use the recorded settings* says the former phase is no longer offered, and the

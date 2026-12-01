@@ -390,6 +390,68 @@ def test_tool7_a_second_run_does_not_disturb_the_first(t7_data, ids):
     assert 'Processed this run    : 0' in log
 
 
+def remove_from_montage(data, fid, channel):
+    """Tool 2 run again with `channel` out of the participant's remap (e.g. an EOG declared as a context channel)."""
+    path = Path(data) / 'config_param' / 'remap_reref_persubject.json'
+    config = json.loads(path.read_text(encoding='utf-8'))
+    config[fid]['remap'] = {original: name for original, name in config[fid]['remap'].items() if name != channel}
+    path.write_text(json.dumps(config, indent=2), encoding='utf-8')
+
+
+@pytest.mark.tool7
+def test_tool7_a_channel_out_of_tool_2s_montage_is_not_listed(t7_data, ids):
+    """MemoAge, 2026-12-01: tool 2 run again, hEOG / vEOG declared as context channels, out of the EEG remap. Tool 6's
+    table and the run's sidecar still named them, and the editor showed them unticked. The editor lists tool 2's montage
+    only, the Scan names what it leaves out, and Run with Skip asks."""
+    fid = ids[1]
+    remove_from_montage(t7_data, fid, 'O1')
+    with NotebookSession(pipeline.T7) as nb:
+        open_tool7(nb, t7_data)
+        assert sorted(nb.value(f'participant_channels[{fid!r}]')) == ['C3', 'Fp1', 'M2']
+        assert sorted(nb.value(f'participant_channels[{ids[0]!r}]')) == ['C3', 'Fp1', 'M2', 'O1']
+        scan = nb.value('load_info.value')
+        assert f"Channels no longer in tool 2's montage, left out: {fid} (O1)." in scan, scan
+        nb.click('btn_run')
+        log = nb.widget_text()
+    assert f'1 of the {len(ids)} processed participant(s) {QUESTION}' in log, log[-2000:]
+    assert 'channels no longer in the montage : O1 → left out' in log
+
+
+@pytest.mark.tool7
+def test_tool7_a_montage_channel_missing_from_tool_6s_table_is_listed_ticked(t7_data, ids):
+    """A channel added to tool 2's remap after tool 6 ran: listed, ticked, after the others, and the Scan warns (it used
+    to be dropped at Run without a word)."""
+    fid = ids[1]
+    path = t7_data / 'reports_quality_overview' / 'quality_summary.tsv'
+    table = tsv(path)
+    table[~((table['file_id'] == fid) & (table['channel'] == 'O1'))].to_csv(path, sep='\t', index=False)
+    for pattern in (f'{fid}_preprocessing_report.html', f'{fid}_epoch_channel_rejection.tsv'):
+        for report in (t7_data / 'reports_preproc').rglob(pattern):
+            report.unlink()                                            # not processed: tool 6's flags decide
+    with NotebookSession(pipeline.T7) as nb:
+        open_tool7(nb, t7_data)
+        channels = nb.value(f'participant_channels[{fid!r}]')
+        scan = nb.value('load_info.value')
+    assert list(channels)[-1] == 'O1' and channels['O1'] is True, channels
+    assert (f"Channels of tool 2's montage missing from tool 6's table (ticked, not checked by tool 6: run tool 6 again "
+            f"on them): {fid} (O1).") in scan, scan
+
+
+@pytest.mark.tool7
+def test_tool7_a_channel_added_to_the_montage_since_the_run_asks(t7_data, ids):
+    fid = ids[1]
+    sidecar = json.loads(sidecar_path(t7_data, fid).read_text(encoding='utf-8'))
+    edit_sidecar(t7_data, fid, channels=[ch for ch in sidecar['channels'] if ch != 'O1'],
+                 bad_channels=[ch for ch in sidecar['bad_channels'] if ch != 'O1'])
+    with NotebookSession(pipeline.T7) as nb:
+        open_tool7(nb, t7_data)
+        assert 'O1' in nb.value(f'participant_channels[{fid!r}]')
+        nb.click('btn_run')
+        log = nb.widget_text()
+    assert f'1 of the {len(ids)} processed participant(s) {QUESTION}' in log, log[-2000:]
+    assert 'channels added to the montage : not processed → O1' in log
+
+
 # =====================================================================================  tool 9
 T9_OUTPUTS = ('sim*_spectral_stage.tsv', 'sim*_bandpower_epoch.tsv', 'sim*_psd_epoch.npz', 'sim*_spectral_settings.json',
               'sim*_spectral_report.html')
