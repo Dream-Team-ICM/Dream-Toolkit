@@ -1,0 +1,577 @@
+"""Slow-wave detectors and selection rules, for the slow-wave lab page (lab_slowwave_detectors_voila) and the future
+chain tool.
+
+A method = a re-reference + a detector (finds candidate waves) + a selection rule (keeps some). The catalogue METHODS
+names each method with its source and its philosophy (the recap table of tools/example_slowwave_scripts):
+1 = absolute threshold, 2 = relative threshold, 3 = exhaustive inventory, 3 + 2 = inventory then relative selection.
+
+Detectors (each returns one table with the columns COLUMNS, measured on the signal it detected on, after its filter):
+- yasa: yasa.sw_detect with a preset (YASA defaults, Carrier 2011, Massimini 2004, the two scripts of Thomas);
+- inventory: Claudia's 2_allw_detect.py (from Arthur's 05_01, Riedner-type), per 30 s epoch as the script or on the
+  continuous signal;
+- andrillon: Andrillon et al. 2021 (algorithm of G. Bernardi): Chebyshev 1-10 Hz, every wave, their exclusions;
+- muehlroth: Muehlroth et al. 2019: Butterworth 0.2-4 Hz, cycles of 0.5-1 Hz in NREM, their artefact rejection.
+
+The amplitudes of a wave are the true extremes of its two half-waves. The inventory also keeps the values its script
+used (peaks found on a smoothed derivative: the *_deriv columns), which the selection rules do not use.
+"""
+import copy
+import re
+
+import mne
+import numpy as np
+import pandas as pd
+import yasa
+from scipy import signal, stats
+
+EPOCH_S = 30
+STAGE_CODES = {'W': 0, 'N1': 1, 'N2': 2, 'N3': 3, 'R': 4}
+CODE_STAGES = {v: k for k, v in STAGE_CODES.items()}
+REFERENCES = ('contralateral mastoid', 'linked mastoids', 'average', 'as recorded')
+SCOPES = ('channel_stage', 'channel')
+ALL_STAGES = tuple(STAGE_CODES)
+
+COLUMNS = ['method', 'reference', 'channel', 'stage', 'n_epoch', 'start_s', 'neg_peak_s', 'mid_crossing_s',
+           'pos_peak_s', 'end_s', 'neg_amp_uV', 'pos_amp_uV', 'ptp_uV', 'neg_dur_s', 'period_s', 'slope_down',
+           'slope_up']
+
+# --- re-referencing ------------------------------------------------------------------------------------------------
+
+
+def electrode_side(name):
+    """'left' (odd number), 'right' (even number), 'midline' (ends with z) or None, from the 10-20 name."""
+    m = re.search(r'(\d+)$', name)
+    if m:
+        return 'left' if int(m.group(1)) % 2 else 'right'
+    if name.lower().endswith('z'):
+        return 'midline'
+    return None
+
+
+def rereference(data, ch_names, reference, mastoids, recording_reference='ideal'):
+    """The EEG channels (every channel but the two mastoids) in `reference` (one of REFERENCES): (data, names).
+    - contralateral mastoid: a left electrode minus the right mastoid, a right one minus the left, a midline one minus
+      the mean of both;
+    - linked mastoids: minus the mean of the two mastoids;
+    - average: minus the mean of every recorded channel (mastoids included).
+    A mastoid absent from the recording because it IS the recording reference counts as 0 (its potential against
+    itself); any other absent mastoid is an error."""
+    left, right = mastoids
+    index = {c: i for i, c in enumerate(ch_names)}
+    n = data.shape[1]
+
+    def mastoid(name):
+        if name in index:
+            return data[index[name]]
+        if name == recording_reference:
+            return np.zeros(n)
+        raise ValueError(f'mastoid {name} is not in the recording: the {reference} reference cannot be built')
+
+    if reference not in REFERENCES:
+        raise ValueError(f'unknown reference {reference!r}')
+    eeg = [c for c in ch_names if c not in mastoids]
+    out = np.empty((len(eeg), n))
+    average = data.mean(axis=0) if reference == 'average' else None
+    for i, c in enumerate(eeg):
+        x = data[index[c]]
+        if reference == 'as recorded':
+            out[i] = x
+        elif reference == 'average':
+            out[i] = x - average
+        elif reference == 'linked mastoids' or electrode_side(c) not in ('left', 'right'):
+            out[i] = x - (mastoid(left) + mastoid(right)) / 2
+        elif electrode_side(c) == 'left':
+            out[i] = x - mastoid(right)
+        else:
+            out[i] = x - mastoid(left)
+    return out, eeg
+
+
+def stage_codes(stages, n, sfreq):
+    """The stage code of each sample (STAGE_CODES, -1 when unknown) from the 30 s hypnogram, or None without one."""
+    if stages is None:
+        return None
+    per_epoch = np.array([STAGE_CODES.get(s, -1) for s in stages] or [-1])
+    epoch_of_sample = np.minimum((np.arange(n) / sfreq // EPOCH_S).astype(int), len(per_epoch) - 1)
+    return per_epoch[epoch_of_sample]
+
+
+def _included(codes, include):
+    """Boolean mask of the samples whose stage is in `include` (every sample without a hypnogram or an include)."""
+    if codes is None or include is None:
+        return None
+    return np.isin(codes, [STAGE_CODES[s] for s in include])
+
+
+# --- shared pieces -------------------------------------------------------------------------------------------------
+
+def _zero_crossings(x):
+    """Down-going (first sample <= 0 after a positive one) and up-going zero crossings."""
+    above = x > 0
+    down = np.flatnonzero(above[:-1] & ~above[1:]) + 1
+    up = np.flatnonzero(~above[:-1] & above[1:]) + 1
+    return down, up
+
+
+def _cycles(x):
+    """(start, mid, end) of every wave: a down-going zero crossing, the next up-going one, the next down-going one."""
+    down, up = _zero_crossings(x)
+    out = []
+    for a, b in zip(down[:-1], down[1:]):
+        j = np.searchsorted(up, a, side='right')
+        if j < len(up) and up[j] < b:
+            out.append((int(a), int(up[j]), int(b)))
+    return out
+
+
+def _wave_row(x, fs, start, mid, end, offset_s=0.0):
+    """The measures of one wave on the signal it was detected on: the true extremes of its two half-waves, times in s
+    (offset_s = where x starts in the recording), slopes in uV/s (start -> negative peak, negative -> positive peak)."""
+    neg = start + int(np.argmin(x[start:mid]))
+    pos = mid + int(np.argmax(x[mid:end]))
+    neg_amp, pos_amp = -float(x[neg]), float(x[pos])
+    return {'start_s': offset_s + start / fs, 'neg_peak_s': offset_s + neg / fs, 'mid_crossing_s': offset_s + mid / fs,
+            'pos_peak_s': offset_s + pos / fs, 'end_s': offset_s + end / fs, 'neg_amp_uV': neg_amp,
+            'pos_amp_uV': pos_amp, 'ptp_uV': neg_amp + pos_amp, 'neg_dur_s': (mid - start) / fs,
+            'period_s': (end - start) / fs, 'slope_down': neg_amp / max(neg - start, 1) * fs,
+            'slope_up': (neg_amp + pos_amp) / max(pos - neg, 1) * fs}
+
+
+def _table(rows, extra_columns=()):
+    """The detections as a table: COLUMNS first (method / reference filled by run_method), then the extra ones."""
+    columns = COLUMNS + [c for c in extra_columns if c not in COLUMNS]
+    df = pd.DataFrame(rows, columns=columns)
+    return df
+
+
+def _stage_of(codes, t_s, sfreq):
+    if codes is None:
+        return ''
+    i = min(int(round(t_s * sfreq)), len(codes) - 1)
+    return CODE_STAGES.get(int(codes[i]), '')
+
+
+# --- detector: YASA ------------------------------------------------------------------------------------------------
+
+YASA_PRESETS = {
+    'yasa_default': dict(freq_sw=(0.3, 1.5), dur_neg=(0.3, 1.5), dur_pos=(0.1, 1), amp_neg=(40, 200),
+                         amp_pos=(10, 150), amp_ptp=(75, 350)),
+    'carrier2011': dict(freq_sw=(0.3, 4), dur_neg=(0.125, 1.5), dur_pos=(0.1, 1), amp_neg=(40, 200),
+                        amp_pos=(10, 150), amp_ptp=(75, 350)),
+    'massimini2004': dict(freq_sw=(0.3, 4), dur_neg=(0.3, 1), dur_pos=(0.1, 1), amp_neg=(80, 200),
+                          amp_pos=(10, 150), amp_ptp=(140, 350)),
+    'thomas_carl': dict(freq_sw=(0.5, 4), dur_neg=(0.3, 1.5), dur_pos=(0.1, 1.0), amp_neg=(40, 200),
+                        amp_pos=(10, 150), amp_ptp=(75, 350)),
+    'thomas_noemie': dict(freq_sw=(0.5, 4), dur_neg=(0.125, 1), dur_pos=(0.125, 1), amp_neg=(40, 200),
+                          amp_pos=(10, 150), amp_ptp=(75, 350)),
+}
+
+
+def detect_yasa(data, ch_names, sfreq, stages=None, include=('N2', 'N3'), preset='yasa_default', progress=None,
+                **overrides):
+    """yasa.sw_detect channel by channel (a channel YASA finds no wave on, or skips for its amplitude, gives no row)."""
+    settings = dict(YASA_PRESETS[preset], **overrides)
+    n = data.shape[1]
+    codes = stage_codes(stages, n, sfreq)
+    include_codes = tuple(STAGE_CODES[s] for s in include) if include else tuple(STAGE_CODES.values())
+    rows = []
+    for i, ch in enumerate(ch_names):
+        if codes is not None and not np.isin(codes, include_codes).any():
+            break
+        sw = yasa.sw_detect(data[i], sfreq, hypno=codes, include=include_codes, coupling=False,
+                            remove_outliers=False, verbose='ERROR', **settings)
+        if sw is not None:
+            for r in sw.summary().itertuples():
+                neg_amp, pos_amp = -float(r.ValNegPeak), float(r.ValPosPeak)
+                rows.append({'channel': ch, 'stage': CODE_STAGES.get(int(r.Stage), '') if codes is not None else '',
+                             'n_epoch': int(r.NegPeak // EPOCH_S), 'start_s': r.Start, 'neg_peak_s': r.NegPeak,
+                             'mid_crossing_s': r.MidCrossing, 'pos_peak_s': r.PosPeak, 'end_s': r.End,
+                             'neg_amp_uV': neg_amp, 'pos_amp_uV': pos_amp, 'ptp_uV': float(r.PTP),
+                             'neg_dur_s': r.MidCrossing - r.Start, 'period_s': r.End - r.Start,
+                             'slope_down': neg_amp / max(r.NegPeak - r.Start, 1 / sfreq),
+                             'slope_up': float(r.PTP) / max(r.PosPeak - r.NegPeak, 1 / sfreq),
+                             'yasa_slope': float(r.Slope)})
+        if progress:
+            progress(i + 1, len(ch_names))
+    return _table(rows, ['yasa_slope'])
+
+
+# --- detector: inventory (Claudia's 2_allw_detect.py) ------------------------------------------------------------
+
+INVENTORY_SFREQ = 100          # the script down-samples to 100 Hz
+INVENTORY_DERIV_UV = 0.1       # smoothed-derivative threshold (uV per sample) that marks peaks and troughs
+INVENTORY_SMOOTH = 5           # running mean of the derivative, in samples
+INVENTORY_EXTRA = ['crosses_epoch_boundary', 'neg_peak_deriv_s', 'neg_amp_deriv_uV', 'pos_amp_deriv_uV',
+                   'ptp_deriv_uV', 'n_negpeaks', 'max_down_slope', 'max_up_slope']
+
+
+def inventory_segment(x, fs=INVENTORY_SFREQ, offset_s=0.0):
+    """Claudia's 2_allw_detect.py loop on one filtered segment at 100 Hz: every wave from a down-going zero crossing to
+    the next one, troughs / peaks where the 5-sample smoothed derivative crosses 0.1 uV/sample. A wave without a trough
+    is skipped, as in the script. The script's values are kept in the *_deriv / max_*_slope columns."""
+    zero = (x > 0).astype(int)
+    pos_cross = list(np.where(np.diff(zero) > 0)[0] + 1)
+    neg_cross = list(np.where(np.diff(zero) < 0)[0] + 1)
+    der = np.convolve(np.diff(x), np.ones(INVENTORY_SMOOTH) / INVENTORY_SMOOTH, mode='valid')
+    difference = np.diff((der > INVENTORY_DERIV_UV).astype(int))
+    peaks = np.where(difference == -1)[0] + 1
+    troughs = np.where(difference == 1)[0] + 1
+    peaks = peaks[x[peaks] > 0]
+    troughs = troughs[x[troughs] < 0]
+    rows = []
+    if len(neg_cross) < 2 or len(pos_cross) < 1:
+        return rows
+    if pos_cross[0] < neg_cross[0]:
+        pos_cross = pos_cross[1:]
+    for w in range(len(neg_cross) - 1):
+        wavest, wavend = neg_cross[w], neg_cross[w + 1]
+        if wavest >= der.shape[0] or w >= len(pos_cross):
+            continue
+        poszx = pos_cross[w]
+        if not wavest < poszx < wavend:         # not in the script: the crossings always alternate, kept as a guard
+            continue
+        negpeaks = troughs[(troughs > wavest) & (troughs < wavend)]
+        if len(negpeaks) == 0:
+            continue
+        pospeaks = peaks[(peaks > wavest) & (peaks <= wavend)]
+        if len(pospeaks) == 0:
+            pospeaks = np.array([wavend])
+        b = float(np.min(x[negpeaks]))
+        bx = int(negpeaks[np.argmin(x[negpeaks])])
+        c = float(np.max(x[pospeaks]))
+        row = _wave_row(x, fs, wavest, poszx, wavend, offset_s)
+        row.update({'neg_peak_deriv_s': offset_s + bx / fs, 'neg_amp_deriv_uV': abs(b), 'pos_amp_deriv_uV': c,
+                    'ptp_deriv_uV': c - b, 'n_negpeaks': len(negpeaks),
+                    'max_down_slope': abs(float(np.min(der[wavest:poszx]))) * fs,
+                    'max_up_slope': float(np.max(der[wavest:poszx])) * fs})
+        rows.append(row)
+    return rows
+
+
+def detect_inventory(data, ch_names, sfreq, stages=None, include=None, band=(0.5, 4.0), mode='continuous',
+                     progress=None):
+    """Claudia's inventory. mode 'epoch' = the script: each 30 s epoch filtered (MNE FIR, edge padding, as
+    Epochs.filter) and resampled to 100 Hz on its own, a wave crossing an epoch boundary is lost. mode 'continuous' =
+    the whole signal filtered and resampled once, the stage of a wave = the stage under its negative peak, a wave
+    crossing a boundary kept and flagged."""
+    n = data.shape[1]
+    codes = stage_codes(stages, n, sfreq)
+    rows = []
+    for i, ch in enumerate(ch_names):
+        if mode == 'epoch':
+            if stages is None:
+                raise ValueError('the per-epoch inventory needs a hypnogram')
+            ep_len = int(round(EPOCH_S * sfreq))
+            n_ep = min(len(stages), n // ep_len)
+            keep = [k for k in range(n_ep) if include is None or stages[k] in include]
+            if keep:
+                segments = data[i, :n_ep * ep_len].reshape(n_ep, ep_len)[keep]
+                filtered = mne.filter.filter_data(segments, sfreq, band[0], band[1], l_trans_bandwidth='auto',
+                                                  h_trans_bandwidth='auto', filter_length='auto', phase='zero',
+                                                  pad='edge', verbose='error')
+                resampled = mne.filter.resample(filtered, up=INVENTORY_SFREQ, down=sfreq, npad='auto',
+                                                window='auto', pad='edge', method='fft', verbose='error')
+                for k, segment in zip(keep, resampled):
+                    for row in inventory_segment(segment, INVENTORY_SFREQ, k * EPOCH_S):
+                        row.update(channel=ch, stage=stages[k], n_epoch=k, crosses_epoch_boundary=False)
+                        rows.append(row)
+        else:
+            filtered = mne.filter.filter_data(data[i], sfreq, band[0], band[1], l_trans_bandwidth='auto',
+                                              h_trans_bandwidth='auto', filter_length='auto', phase='zero',
+                                              verbose='error')
+            resampled = mne.filter.resample(filtered, up=INVENTORY_SFREQ, down=sfreq, npad='auto', verbose='error')
+            for row in inventory_segment(resampled, INVENTORY_SFREQ, 0.0):
+                stage = _stage_of(codes, row['neg_peak_s'], sfreq)
+                if include is not None and codes is not None and stage not in include:
+                    continue
+                row.update(channel=ch, stage=stage, n_epoch=int(row['neg_peak_s'] // EPOCH_S),
+                           crosses_epoch_boundary=int(row['start_s'] // EPOCH_S) != int((row['end_s'] - 1e-9)
+                                                                                         // EPOCH_S))
+                rows.append(row)
+        if progress:
+            progress(i + 1, len(ch_names))
+    return _table(rows, INVENTORY_EXTRA)
+
+
+# --- detector: Andrillon et al. 2021 -----------------------------------------------------------------------------
+
+ANDRILLON = dict(sfreq=128, pass_hz=(1.0, 10.0), stop_hz=(0.1, 15.0), pass_ripple_db=3.0, stop_atten_db=25.0,
+                 max_pos_uV=75.0, big_uV=150.0, big_margin_s=1.0, min_period_s=0.143)
+
+
+def detect_andrillon(data, ch_names, sfreq, stages=None, include=None, progress=None, **overrides):
+    """Andrillon et al. 2021, Methods -> Detection of slow waves: down-sampled to 128 Hz, type-2 Chebyshev band-pass
+    (< 3 dB in 1-10 Hz, >= 25 dB below 0.1 and above 15 Hz) applied forward and backward (the paper gives the filter,
+    not the direction), every wave from a zero crossing before its negative peak to the one after its positive peak.
+    Excluded: a positive peak > 75 uV (blinks), a wave within 1 s of a sample > 150 uV (on the signal before the
+    band-pass: the paper does not say which), a wave shorter than 143 ms (> 7 Hz)."""
+    s = dict(ANDRILLON, **overrides)
+    fs = s['sfreq']
+    x_all = data if fs == sfreq else mne.filter.resample(data, up=fs, down=sfreq, npad='auto', verbose='error')
+    order, wn = signal.cheb2ord(s['pass_hz'], s['stop_hz'], s['pass_ripple_db'], s['stop_atten_db'], fs=fs)
+    sos = signal.cheby2(order, s['stop_atten_db'], wn, btype='bandpass', output='sos', fs=fs)
+    codes = stage_codes(stages, x_all.shape[1], fs)
+    margin = int(round(s['big_margin_s'] * fs))
+    rows = []
+    for i, ch in enumerate(ch_names):
+        x = x_all[i]
+        y = signal.sosfiltfilt(sos, x)
+        big = np.concatenate([[0], np.cumsum(np.abs(x) > s['big_uV'])])     # count of big samples up to each index
+        for start, mid, end in _cycles(y):
+            row = _wave_row(y, fs, start, mid, end)
+            if row['pos_amp_uV'] > s['max_pos_uV'] or row['period_s'] < s['min_period_s']:
+                continue
+            a, b = max(start - margin, 0), min(end + margin, len(x))
+            if big[b] - big[a] > 0:
+                continue
+            stage = _stage_of(codes, row['neg_peak_s'], fs)
+            if include is not None and codes is not None and stage not in include:
+                continue
+            row.update(channel=ch, stage=stage, n_epoch=int(row['neg_peak_s'] // EPOCH_S))
+            rows.append(row)
+        if progress:
+            progress(i + 1, len(ch_names))
+    return _table(rows)
+
+
+# --- detector: Muehlroth et al. 2019 ------------------------------------------------------------------------------
+
+MUEHLROTH = dict(band=(0.2, 4.0), order=6, freq=(0.5, 1.0), artefact_range_uV=500.0, artefact_z=5.0,
+                 artefact_segment_s=1.0)
+
+
+def muehlroth_artefacts(data, sfreq, range_uV=500.0, z=5.0, segment_s=1.0):
+    """Muehlroth 2019's artefact segments, as a boolean mask of the samples: 1 s segments whose amplitude range exceeds
+    500 uV, or whose mean absolute sample-to-sample difference is more than 5 SD above its channel's mean, on any
+    channel."""
+    n = data.shape[1]
+    seg = int(round(segment_s * sfreq))
+    n_seg = n // seg
+    bad = np.zeros(n, dtype=bool)
+    if n_seg == 0:
+        return bad
+    blocks = data[:, :n_seg * seg].reshape(data.shape[0], n_seg, seg)
+    too_wide = np.ptp(blocks, axis=2) > range_uV
+    mean_diff = np.mean(np.abs(np.diff(blocks, axis=2)), axis=2)
+    sd = mean_diff.std(axis=1, keepdims=True)
+    zscore = np.divide(mean_diff - mean_diff.mean(axis=1, keepdims=True), sd, out=np.zeros_like(mean_diff),
+                       where=sd > 0)
+    bad_segments = (too_wide | (zscore > z)).any(axis=0)
+    bad[:n_seg * seg] = np.repeat(bad_segments, seg)
+    return bad
+
+
+def detect_muehlroth(data, ch_names, sfreq, stages=None, include=('N2', 'N3'), artefacts=True, progress=None,
+                     **overrides):
+    """Muehlroth et al. 2019, Methods -> Slow oscillation detection: Butterworth band-pass 0.2-4 Hz forward and
+    backward (order 6 as FieldTrip passes it to butter, a band-pass of 12 poles), the signal cut into half-waves at the
+    zero crossings, a negative half-wave + the next positive one = a putative SO when its frequency is 0.5-1 Hz
+    (1-2 s), the whole wave inside the included stages (NREM) and outside the artefact segments. The 1.25 x mean
+    selection is the rule 'muehlroth'."""
+    s = dict(MUEHLROTH, **overrides)
+    n = data.shape[1]
+    sos = signal.butter(s['order'], s['band'], btype='bandpass', output='sos', fs=sfreq)
+    codes = stage_codes(stages, n, sfreq)
+    ok = np.ones(n, dtype=bool)
+    stage_mask = _included(codes, include)
+    if stage_mask is not None:
+        ok &= stage_mask
+    if artefacts:
+        ok &= ~muehlroth_artefacts(data, sfreq, s['artefact_range_uV'], s['artefact_z'], s['artefact_segment_s'])
+    bad_count = np.concatenate([[0], np.cumsum(~ok)])
+    shortest, longest = 1 / s['freq'][1], 1 / s['freq'][0]
+    rows = []
+    for i, ch in enumerate(ch_names):
+        y = signal.sosfiltfilt(sos, data[i])
+        for start, mid, end in _cycles(y):
+            period = (end - start) / sfreq
+            if not shortest <= period <= longest or bad_count[end] - bad_count[start] > 0:
+                continue
+            row = _wave_row(y, sfreq, start, mid, end)
+            row.update(channel=ch, stage=_stage_of(codes, row['neg_peak_s'], sfreq),
+                       n_epoch=int(row['neg_peak_s'] // EPOCH_S))
+            rows.append(row)
+        if progress:
+            progress(i + 1, len(ch_names))
+    return _table(rows)
+
+
+DETECTORS = {'yasa': detect_yasa, 'inventory': detect_inventory, 'andrillon': detect_andrillon,
+             'muehlroth': detect_muehlroth}
+
+
+# --- selection rules -----------------------------------------------------------------------------------------------
+
+MORPHOLOGY = dict(neg_dur_s=(0.25, 1.0), period_s=(0.5, 2.0), neg_amp_uV=(10.0, 200.0), pos_amp_uV=(10.0, 150.0))
+
+
+def _group_keys(scope):
+    if scope not in SCOPES:
+        raise ValueError(f'unknown scope {scope!r}')
+    return ['channel', 'stage'] if scope == 'channel_stage' else ['channel']
+
+
+def rule_morphology(df, **_):
+    """Claudia's 3_sw_select.py: negative half-wave 0.25-1 s, period 0.5-2 s, |negative peak| 10-200 uV, positive peak
+    10-150 uV (bounds included)."""
+    keep = np.ones(len(df), dtype=bool)
+    for column, (low, high) in MORPHOLOGY.items():
+        keep &= (df[column] >= low).to_numpy() & (df[column] <= high).to_numpy()
+    return df[keep].copy()
+
+
+def rule_ptp75(df, **_):
+    """morphology + PTP >= 75 uV (Claudia's ptp_ge_75, Carrier's PTP criterion alone)."""
+    out = rule_morphology(df)
+    return out[out['ptp_uV'] >= 75.0]
+
+
+def _above_group_threshold(df, threshold_of, scope):
+    """The waves whose PTP is above a threshold computed per group (channel x stage or channel)."""
+    if df.empty:
+        return df.assign(threshold_uV=pd.Series(dtype=float))
+    thresholds = df.groupby(_group_keys(scope))['ptp_uV'].transform(threshold_of)
+    out = df.assign(threshold_uV=thresholds)
+    return out[out['ptp_uV'] > out['threshold_uV']]
+
+
+def rule_percentile(df, q=90, scope='channel_stage', morphology=True, **_):
+    """(morphology +) PTP above the q-th percentile of its group (Claudia's p_80 / p_90; Andrillon's top 10 % without
+    the morphology)."""
+    base = rule_morphology(df) if morphology else df.copy()
+    return _above_group_threshold(base, lambda v: np.percentile(v, q), scope)
+
+
+def rule_mean125(df, scope='channel_stage', **_):
+    """morphology + PTP above 1.25 x the mean PTP of its group (Claudia's 'adjusted', Muehlroth's factor on the PTP
+    alone)."""
+    return _above_group_threshold(rule_morphology(df), lambda v: 1.25 * np.mean(v), scope)
+
+
+def exgauss_threshold(ptp, stage):
+    """Arthur's 05_02 threshold for one group: 2 x the mode of an ex-Gaussian fitted on the PTP (mode read on a
+    0.1 uV grid), capped at 75 uV in N3. NaN when the group is too small to fit (< 3 waves)."""
+    ptp = np.asarray(ptp, dtype=float)
+    if len(ptp) < 3:
+        return np.nan
+    k, loc, scale = stats.exponnorm.fit(ptp)
+    grid = np.arange(0, ptp.max(), 0.1)
+    threshold = 2 * grid[np.argmax(stats.exponnorm.pdf(grid, k, loc, scale))]
+    return min(threshold, 75.0) if stage == 'N3' else threshold
+
+
+def rule_exgauss(df, scope='channel_stage', **_):
+    """Arthur's 05_02_SW_density.py: PTP < 150 uV (N3: 250), negative half-wave strictly between 0.25 and 1 s, then
+    PTP above 2 x the mode of an ex-Gaussian fitted per group (N3: capped at 75 uV)."""
+    caps = np.where(df['stage'] == 'N3', 250.0, 150.0)
+    base = df[(df['ptp_uV'] < caps) & (df['neg_dur_s'] > 0.25) & (df['neg_dur_s'] < 1.0)].copy()
+    if base.empty:
+        return base.assign(threshold_uV=pd.Series(dtype=float))
+    keys = _group_keys(scope)
+    thresholds = {}
+    for key, group in base.groupby(keys):
+        stage = group['stage'].iloc[0] if scope == 'channel_stage' else ''
+        thresholds[key if isinstance(key, tuple) else (key,)] = exgauss_threshold(group['ptp_uV'], stage)
+    base['threshold_uV'] = [thresholds[tuple(row)] for row in base[keys].itertuples(index=False)]
+    return base[base['ptp_uV'] > base['threshold_uV']]
+
+
+def rule_muehlroth(df, scope='channel', **_):
+    """Muehlroth 2019: trough deeper than 1.25 x the mean trough AND PTP above 1.25 x the mean PTP of all putative SOs
+    of the group (per participant and channel in the paper)."""
+    if df.empty:
+        return df.assign(threshold_uV=pd.Series(dtype=float))
+    keys = _group_keys(scope)
+    neg_thr = df.groupby(keys)['neg_amp_uV'].transform(lambda v: 1.25 * np.mean(v))
+    ptp_thr = df.groupby(keys)['ptp_uV'].transform(lambda v: 1.25 * np.mean(v))
+    out = df.assign(threshold_uV=ptp_thr, trough_threshold_uV=neg_thr)
+    return out[(out['neg_amp_uV'] > out['trough_threshold_uV']) & (out['ptp_uV'] > out['threshold_uV'])]
+
+
+RULES = {
+    'none': lambda df, **_: df.copy(),
+    'morphology': rule_morphology,
+    'ptp75': rule_ptp75,
+    'p80': lambda df, scope='channel_stage', **_: rule_percentile(df, 80, scope),
+    'p90': lambda df, scope='channel_stage', **_: rule_percentile(df, 90, scope),
+    'top10': lambda df, scope='channel', **_: rule_percentile(df, 90, scope, morphology=False),
+    'mean125': rule_mean125,
+    'exgauss': rule_exgauss,
+    'muehlroth': rule_muehlroth,
+}
+
+
+# --- the catalogue ---------------------------------------------------------------------------------------------------
+
+def _method(label, philosophy, detector, rule, reference, include, source, settings=None, scope='channel_stage'):
+    return {'label': label, 'philosophy': philosophy, 'detector': detector, 'settings': settings or {}, 'rule': rule,
+            'scope': scope, 'reference': reference, 'include': include, 'source': source}
+
+
+METHODS = {
+    'yasa_default': _method('YASA defaults', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+                            'yasa.sw_detect 0.8 defaults (after Massimini 2004, Carrier 2011)',
+                            {'preset': 'yasa_default'}),
+    'carrier2011': _method('Carrier 2011 (YASA)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+                           'Carrier et al. 2011 thresholds through yasa.sw_detect', {'preset': 'carrier2011'}),
+    'massimini2004': _method('Massimini 2004 (YASA)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+                             'Massimini et al. 2004 thresholds through yasa.sw_detect (band from 0.3 Hz)',
+                             {'preset': 'massimini2004'}),
+    'thomas_carl': _method('Thomas, Carl (YASA)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+                           'Thomas4Carl_extract_features (detect_slow_waves)', {'preset': 'thomas_carl'}),
+    'thomas_noemie': _method('Thomas, Noemie (YASA)', '1', 'yasa', 'none', 'contralateral mastoid',
+                             ('N1', 'N2', 'N3', 'R'), 'Thomas4Noemie_EDF_extract_features (yasa.sw_detect call)',
+                             {'preset': 'thomas_noemie'}),
+    'inventory_all': _method('Inventory, all waves', '3', 'inventory', 'none', 'contralateral mastoid', ALL_STAGES,
+                             "Claudia's 2_allw_detect.py (Riedner type), continuous"),
+    'inventory_morphology': _method('Inventory + morphology', '3', 'inventory', 'morphology',
+                                    'contralateral mastoid', ALL_STAGES, "Claudia's 3_sw_select.py, continuous"),
+    'inventory_morphology_epoch': _method('Inventory per 30 s epoch + morphology', '3', 'inventory', 'morphology',
+                                          'contralateral mastoid', ALL_STAGES,
+                                          "Claudia's 2_allw_detect.py + 3_sw_select.py as written (per epoch)",
+                                          {'mode': 'epoch'}),
+    'inventory_ptp75': _method('Inventory + PTP >= 75 uV', '1', 'inventory', 'ptp75', 'contralateral mastoid',
+                               ALL_STAGES, "Claudia's 3_ / 3b_ (ptp_ge_75)"),
+    'inventory_p80': _method('Inventory + top 20 % (p80)', '3 + 2', 'inventory', 'p80', 'contralateral mastoid',
+                             ALL_STAGES, "Claudia's 3b_ (p_80), per channel x stage"),
+    'inventory_p90': _method('Inventory + top 10 % (p90)', '3 + 2', 'inventory', 'p90', 'contralateral mastoid',
+                             ALL_STAGES, "Claudia's 3b_ (p_90), per channel x stage"),
+    'inventory_mean125': _method('Inventory + 1.25 x mean PTP', '2', 'inventory', 'mean125', 'contralateral mastoid',
+                                 ALL_STAGES, "Claudia's 3b_ (adjusted), per channel x stage"),
+    'arthur_exgauss': _method('Arthur: inventory 0.5-8 Hz per epoch + ex-Gaussian', '3 + 2', 'inventory', 'exgauss',
+                              'contralateral mastoid', ALL_STAGES,
+                              "Arthur's 05_01 (0.5-8 Hz, per epoch) + 05_02 (ex-Gaussian threshold)",
+                              {'mode': 'epoch', 'band': (0.5, 8.0)}),
+    'andrillon2021': _method('Andrillon 2021', '3 + 2', 'andrillon', 'top10', 'linked mastoids', ALL_STAGES,
+                             'Andrillon et al. 2021 (Bernardi algorithm): exclusions + top 10 % PTP per channel',
+                             scope='channel'),
+    'muehlroth2019': _method('Muehlroth 2019', '2', 'muehlroth', 'muehlroth', 'linked mastoids', ('N2', 'N3'),
+                             'Muehlroth et al. 2019: 0.5-1 Hz cycles in NREM, 1.25 x mean trough and PTP',
+                             scope='channel'),
+}
+
+
+def method_spec(method, overrides=None):
+    """A catalogue entry with `overrides` applied (settings merged, every other key replaced)."""
+    spec = copy.deepcopy(METHODS[method])
+    for key, value in (overrides or {}).items():
+        if key == 'settings':
+            spec['settings'].update(value)
+        else:
+            spec[key] = value
+    return spec
+
+
+def run_method(method, data, ch_names, sfreq, stages, mastoids, recording_reference='ideal', overrides=None,
+               progress=None, with_candidates=False):
+    """One method on a recording (channels x samples in uV): re-reference, detect, select. Returns the selected waves
+    (COLUMNS first, with the method and the reference), and the candidates too when `with_candidates`."""
+    spec = method_spec(method, overrides)
+    eeg_data, eeg_names = rereference(data, ch_names, spec['reference'], mastoids, recording_reference)
+    detector = DETECTORS[spec['detector']]
+    candidates = detector(eeg_data, eeg_names, sfreq, stages, include=spec['include'], progress=progress,
+                          **spec['settings'])
+    candidates['method'] = method
+    candidates['reference'] = spec['reference']
+    selected = RULES[spec['rule']](candidates, scope=spec['scope']).reset_index(drop=True)
+    return (selected, candidates) if with_candidates else selected
