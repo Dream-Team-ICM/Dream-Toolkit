@@ -4054,7 +4054,8 @@ What can silently give a wrong result comes first, then what forces a full repro
 a section below. Update this list when an item is done.
 
 1. *Slow-wave and spindle extraction*. The licence waits for it.
-2. Features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
+2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then
+   features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
    hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*. *Recordings exported with derived channels*
    before the first study that has some (one case is silently wrong in tool 3bis). *Near-identical channels in tools 6, 0
@@ -4111,6 +4112,54 @@ read on the original names; a channel no reference can be subtracted from is use
 offers a bipolar or ipsilateral derivation, after the contralateral-mastoid ones, tagged and warned. Every referential
 study stays byte-identical. Left for a real clinical file: its channel names, tool 7's µV thresholds on short bipolar
 derivations, the models' scoring on bipolar chains.
+
+### Skip: see what changed upstream, not only the page's settings (TODO, asked on 2026-12-01)
+
+Found on 2026-12-01 on a Curry study (MemoAge): tool 2's context channels declared again (hEOG / vEOG instead of EOG left /
+right, `tools/plan_context_eog.md`), tool 7 with *Skip* ticked would have kept every `_context-epo.fif` written with the former
+declaration, without a word: its comparison counts tool 2's `context_gain`, not which channel fills each role. Wanted first:
+**the declared context channels in the comparison** of the tools that use them, asked like any other difference
+(`ask_other_settings`): tool 7 (the `[H]` companion; record `context_channels` additively in the params sidecar, compare it in
+`settings_differences`, absent = not compared), tool 3bis (`eog_declared` is already in GSSC's `_scoring_params.json` but not
+compared; YASA and SleepFM record the channel used), page 6bis and tool 0 for what they leave out of the EEG.
+
+**Audit of 2026-12-01: what each *Skip* sees of a change made upstream**, read from the code (`settings_differences`,
+`stored_scoring_settings`, `preproc_fingerprint`, `aggregation_differences`, `tables_out_of_date`). ask = the run stops and
+asks (*Cross-cutting → Skip + cumulative-merge*); warn = a ⚠, the participant is still skipped (tool 3bis's `made with other
+settings`, tool 8's badge); **no** = skipped without a word; – = the tool does not use it.
+
+| Change upstream | 3bis | 5 | 6 | 6bis | 7 | 8bis | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|
+| Tool 2: the channel filling a context role (same EOG mode) | **no** | – | – | **no** | **no** | – | – | – |
+| Tool 2: `context_gain` (*Divide by*) | warn | – | – | – | ask | – | – | – |
+| Tool 2: an EEG channel removed from the remap | warn (its electrodes) | – | **no** | **no** | ask | ask (fingerprint) | warn | ask (fingerprint) |
+| Tool 2: an EEG channel added to the remap | warn if a model takes it | – | **no** | **no** | **no** (only the channels the sidecar names) | **no** | **no** | **no** |
+| Tool 2: another original channel behind the same harmonized name | **no** | – | **no** | **no** | **no** | **no** | **no** | **no** |
+| Tool 2: the reference (`ref_channels`) | **no** with *As declared in tool 2* (the default, contralateral, does not use it) | – | – | – | ask | ask (fingerprint) | warn | ask (fingerprint) |
+| Recording replaced under the same name (re-export, repaired copy) | **no** | **no** | **no** | **no** | **no** | **no** | **no** | **no** |
+| Hypnogram changed under the same name (tool 3 again, corrections) | **no** | **no** | **no** | – | **no** | **no** | **no** | **no** |
+| Hypnogram suffix changed | warn | **no** | **no** | – | ask | ask (fingerprint) | warn | ask (fingerprint) |
+| Events: tool 4's `event_remap.json`, the declared event files, a new export | – | **no** | – | – | **no** (only the types asked for) | **no** | – | – |
+| Manual annotations edited (`{id}_manual_events.tsv`) | – | – | – | – | **no** (only on / off) | **no** | – | – |
+| Custom stages (`custom_stages.json`) | – | **no** | **no** | – | **no** (in the sidecar, not compared) | **no** (outside the fingerprint) | **no** | **no** |
+| Lights source, participant table (tool 5) | – | **no** | – | – | – | – | – | – |
+| Participant exclusions registry | – | – | warn at Scan | – | warn at Scan | warn at Scan | – | warn at Scan |
+| Tool 7 run again with other settings | – | – | – | – | – | ask | warn | ask |
+| A decision of tool 8 / 8bis changed | – | – | – | – | – | – | – | ask (its content) |
+
+*(fingerprint)*: tools 8, 8bis and 9 see a change of tool 2 only once tool 7 has run again (they compare its params
+sidecar, `SF.preproc_fingerprint`): until then, nothing. Tool 5 and page 6bis compare nothing: their skip gate is the presence of their per-item data and report. The preparation
+tools skip by presence too: tool 1 (a report), tool 2 (a participant in the channel configuration: a recording whose
+channels changed is not scanned again), tool 3 (a remapped file, off by default), tool 4 (a label already mapped).
+A *warn at Scan* of the registry is carried by Run with *Skip* ticked (the tables are rebuilt), as intended.
+
+To decide, one by one, in its own plan: what is worth an *ask*, a *warn*, or stays the user's responsibility (untick
+*Skip*). Leads: the context roles first (above); the remap as `{original: harmonized}` and the added channels in tool 7's
+comparison; the size and date of the recording and of the hypnogram recorded beside the outputs, compared at Run (a
+checksum of a 7 GB Curry night costs a full read); tool 5 recording its sources (hypnogram, event files, event remap,
+custom stages, lights source) and comparing them; `custom_stages` in tool 7's comparison and in `PREPROC_SETTINGS` (moves
+every fingerprint once: decide with the user). Every new record stays additive (absent = not compared, *No record to
+compare is no difference*).
 
 ### Voila pages: a Stop button and numbered report folders (TODO, asked on 2026-11-17)
 
