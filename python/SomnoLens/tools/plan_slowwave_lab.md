@@ -242,10 +242,10 @@ derivation. To do, once the user has looked at such data:
 
 ## 11. Defaults to check (annotate if needed)
 
-- PSG montage: F3, C3, O1 + M1, M2 (left electrodes, M2 contralateral). Add F4, C4, O2?
+- PSG montage: F3, C3, O1 + M1, M2 (left electrodes, M2 contralateral), no right electrodes (decided 2026-12-01).
 - 32 electrodes: the Brain Products 32-channel layout above, TP9 / TP10 as mastoids.
-- Spatial spread of global / local waves and the mastoid fraction it gives (set so a mastoid sees roughly a quarter to a
-  third of a frontal global wave), tuned while implementing and shown in the preview.
+- Spatial spread of global / local waves: set so a mastoid sees **about a quarter** of a frontal global wave (decided
+  2026-12-01, for now), shown in the preview.
 - Propagation delay off by default.
 - Scenario values (section 3): only *Younger* / *Older adult* come from measured values, the others are first guesses to
   correct.
