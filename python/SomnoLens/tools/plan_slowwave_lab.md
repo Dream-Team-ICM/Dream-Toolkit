@@ -189,6 +189,8 @@ folder.
 3. `slowwave_compare_lib.py`: matching, metrics, figures (section 4). Quick tests.
 4. The page (section 5). Standard test.
 4b. Slopes, trough position, trough-locked time-frequency, preview on demand (section 12). Quick + standard tests.
+4c. Night structure in cycles, the Mean / SD table, the preview's window and hypnospectrogram (section 13). Quick +
+    standard tests.
 5. Documentation: SPEC (the page and its libraries, the catalogue, *Tests*; *Planned modules → Slow-wave and spindle
    extraction* updated; two TODOs: *Bernardi 2018 on high-density montages* and *Slow waves on bipolar derivations*,
    section 10), CLAUDE.md one line (to confirm).
@@ -356,3 +358,118 @@ background, so this is a limit of the template. Smoothing the onset would change
   unchanged (hash taken before); the trough-locked map on waves carrying a 10 Hz burst after their trough shows the
   burst; the slope ratios on hand-made matches.
 - Standard: the page test follows the Preview button, the stale note and the slider redraw.
+
+## 13. Phase 4c: night structure, the Mean / SD table, the preview's window and hypnospectrogram (asked 2026-12-02)
+
+Asked after the user's checks of phase 4b on *Younger adult* and *No slow waves*. To confirm before implementing.
+
+### Night structure (section 2.2 of the page, was *Stage blocks*)
+
+- The night is a list of **cycles**. Each cycle has, for each stage in the order W, N1, N2, N3, REM: its minutes, its slow
+  waves per minute and its amplitude factor (all per cycle and per stage, the user's choice). A stage at 0 min is left
+  out of that cycle. The order of the stages within a cycle is the section's order (for now).
+- Layout, one compact grid per cycle (the same content as one row per stage, in 4 lines instead of 6):
+
+  ```
+  Cycle 1            W      N1     N2     N3     REM
+    minutes        [ 5 ]  [2.5]  [17.5] [ 15 ]  [ 5 ]
+    slow waves/min [ 0 ]  [ 0 ]  [ 2.1] [ 5.8]  [ 0 ]
+    amplitude ×    [ 1 ]  [ 1 ]  [ 1  ] [ 1  ]  [ 1 ]    [Remove]
+  [+ Add a cycle]
+  ```
+
+- **Default: one cycle of 45 min**, half a classical cycle, so the preview stays fast (the user's request). A help line
+  says it: *a classical cycle lasts about 90 min; these defaults are halved to keep the preview fast, double the minutes
+  for a realistic night*.
+- **Add a cycle** follows a typical night, less N3 and more REM from cycle to cycle (minutes, on the same 45 min base),
+  the densities and amplitude factors copied from the last cycle (a decline of the amplitude across the night is left to
+  the user):
+
+  | cycle | W | N1 | N2 | N3 | REM |
+  |---|---|---|---|---|---|
+  | 1 (default) | 5 | 2.5 | 17.5 | 15 | 5 |
+  | 2 | 1 | 1.5 | 22.5 | 10 | 10 |
+  | 3 | 1 | 1.5 | 25 | 5 | 12.5 |
+  | 4 and beyond | 1 | 1.5 | 27.5 | 0 | 15 |
+
+  Five cycles (3.75 h here, 7.5 h doubled): N2 ~55 %, N3 ~14 %, REM ~26 % of sleep. The W of cycle 1 is the sleep
+  latency, the later ones a brief awakening between cycles. Values to annotate.
+- **The generator does not change**: it keeps its list of blocks. Two small functions in `slowwave_sim_lib`:
+  `cycles_to_blocks(cycles)` (each cycle × stage with minutes > 0 becomes a block, in order) and
+  `blocks_to_cycles(blocks)` (a new cycle starts when a block's stage does not come after the previous one's in W, N1, N2,
+  N3, REM), plus `CYCLE_DEFAULTS` (the table above). So **every dataset already written regenerates identically, its JSON
+  unchanged**, and *Load settings* shows an older dataset's blocks as cycles (N2 25 + N3 10 = one cycle). One limit:
+  two cycles that only follow each other in the stage order (a cycle with N2 alone, then one with N3 alone) are shown
+  back as one cycle. The signal is the same.
+- Checks named by cycle and stage (*cycle 2, N2: 0.7 min is not a multiple of 0.5*; *cycle 3 is empty*), said by
+  Preview and Add like the other wrong settings.
+- The info line of the preview: *45 min (1 cycle: W 5, N1 2.5, N2 17.5, N3 15, REM 5): …*.
+- A long night on 32 electrodes takes memory (7.5 h = ~1.8 GB of signal, the preview copies part of it): an orange note
+  when a dataset holds more than 1 GB of signal (channels × samples × 8 bytes), computed from the settings before
+  generating. Nothing is blocked.
+
+### Scenarios
+
+- *Younger adult*: the default cycle, N2 2.1 and N3 5.8 slow waves/min, so the night keeps the measured ~3.8 /min of
+  N2 + N3 (2.1 × 17.5 + 5.8 × 15 = 123.75 waves over 32.5 min) and the former N3 / N2 density ratio (2.8).
+- *Older adult*: W 5, N1 4, N2 26.5, N3 1.5, REM 8 (N3 = 3.75 % of sleep, the measured ~3.8 % of TST), N2 3.4 and N3
+  6.5 /min as now: 3.57 /min of N2 + N3 (measured ~3.6).
+- *No slow waves*: the *Younger adult* cycle with no slow wave.
+- *Trains in N3*, *Isolated waves in N2*, *Wake local sleep*: unchanged (one cycle with their single stage).
+- `DEFAULT_PARAMS['blocks']` = the default cycle (the *Younger adult* scenario is the defaults plus its distractors). The
+  sources of the scenarios say what changed (one 45 min cycle, densities recomputed).
+
+### Slow waves (section 2.3): the Mean / SD table
+
+- The five shape settings in a table titled once (the user's choice):
+
+  ```
+                         Mean      SD between waves
+  PTP on F3 (µV)        [ 123 ]   [ 30   ]
+  Positive / negative   [ 0.6 ]   [ 0.1  ]
+  Negative half (s)     [ 0.55]   [ 0.1  ]
+  Positive half (s)     [ 0.72]   [ 0.15 ]
+  Trough position       [ 0.5 ]   [ 0    ]
+  ```
+
+- A help line under it: each slow wave draws its own value from a normal distribution (mean, SD between waves), kept
+  within limits (PTP ≥ 1 µV, ratio ≥ 0, half-waves ≥ 0.05 s, trough position within 0.15–0.85); SD 0 = every wave the
+  same. The trough-position line stays, shortened.
+- The fields of the table lose their own description, so the sweep menu of section 3 names them in full (*PTP on F3
+  (µV)*, *PTP on F3, SD between waves (µV)*, …): today it shows four identical *its sd*.
+
+### The preview
+
+- **Window**: a *Window (s)* menu (5, 10, 20, 30, 60, 120 s, default 30) beside the channel; the slider moves by a third
+  of the window (10 s at 30 s, as now) and stops one window before the end.
+- **The first image, top to bottom**, the night panels sharing one time axis (minutes):
+  1. the hypnogram (`edf_io_lib.draw_hypnogram`, REM in red), a thin strip;
+  2. the spectrogram of the channel, multitaper on 30 s columns (`quality_lib.compute_hypnospectrogram_sxx`), 0.5–30 Hz,
+     coloured by `quality_lib.spectrogram_colour_scale` (viridis, colour bar *dB (µV²/Hz)*): the toolkit's
+     hypnospectrogram (SPEC *Display conventions*), kept small next to the rest;
+  3. the three rows of injected events, thinner (the stage names written on them today go: the hypnogram shows them);
+  4. the trace of the window, lower than today.
+  The frame of the trace's window is drawn on panels 1 to 3. The whole image about 13 × 4.2 in (today 13 × 4.6 without
+  the hypnospectrogram), so it fits on the screen together with the controls right above it (Preview, channel, window,
+  slider; the turning sign moves above the controls so they do not jump when it empties). *Lower* is how "réduire la
+  largeur" was read: the height, so everything stays visible while the sliders move. To correct if the width was meant.
+- The spectrogram is computed once per preview and channel (0.1–0.2 s, kept in the page's state); the slider and the
+  window only redraw.
+- **The summaries**: the time-frequency map of the whole dataset leaves the second image (it is the hypnospectrogram
+  now); its row keeps the topography (or the bars) and the PSD, each two columns wide.
+- **Fluidity**, measured on the 45 min default cycle: PSG generation 1.0 s, trace 0.2–0.5 s, summaries 5 s; 32
+  electrodes 3.7 s, 0.2 s, 4.8 s. The trace appears first (~1.5 s in PSG, ~4 s in 32 electrodes), the summaries follow.
+  In the summaries, the trough-locked map takes ~2 s (24 Morlet convolutions on the whole signal): taking the signal's
+  FFT once saves only 20 % (measured), not worth it. The generator itself is left alone (any change there changes the
+  datasets).
+
+### Tests
+
+- Quick: `cycles_to_blocks` / `blocks_to_cycles` there and back on the scenarios and on a former block list; the checks
+  named by cycle and stage; `CYCLE_DEFAULTS` (cycle 4 and beyond); the scenario densities (~3.8 and ~3.6 /min of
+  N2 + N3); the version-1 fingerprints unchanged (the generator is untouched); the first image with the hypnospectrogram
+  for each window, on PSG and 32 electrodes.
+- Standard: the page test follows the cycles (Add a cycle gives cycle 2 of the table, Remove), the 0.7 min error on a
+  cycle field, the Window menu (trace redrawn, slider step and end), the sweep menu's full names.
+- The tests built on the *Younger adult* scenario are rerun: its night changes (W, N1, REM added), their expected values
+  may need it.
