@@ -815,3 +815,76 @@ ids follow the order of the page, and every change reaches section 5's table thr
 Then (asked the same day): every YASA line is named `YASA`, its preset beside it by the paper's name
 (`PRESET_NAMES`: Carrier 2011, Massimini 2004, YASA defaults, Thomas, Carl, Thomas, Noemie, the Preset menu too); the
 catalogue labels, which name the methods in figures and tables, read `YASA (Carrier 2011)` and so on.
+
+## 17. Phase 6: the real mode (asked 2026-12-02)
+
+Settled with the user on 2026-12-02 (answers below), examples given by the user: `tools/ICEBERG_snippet/117.edf` (PSG,
+four channels renamed F, C, O, M by tool 2, referenced to one mastoid `M` of unknown side) and
+`MemoAge_pierre/data/y_S005/y_S005.cdt` (Curry, 32 electrodes with M1 and M2, no re-reference in tool 2). Both are
+SomnoLens studies (tool 2's `channel_config.json`, remapped hypnograms, tool 7's epochs; ICEBERG also tool 8 / 8bis
+decisions).
+
+### The signal: the raw recording, as the papers detect
+
+- What the methods' papers and the team's scripts do before detecting: a reference, sometimes a resampling, the
+  **rejection of the artefacted segments** (visual or automatic: Muehlroth's 500 µV / z > 5 rule, Andrillon's
+  exclusions, which the detectors already apply), and the band-pass of the detection itself. No broad band-pass or
+  notch before. So the methods run on the **raw recording**, each with its own filter, as in the simulated mode (tool
+  7's signal would be filtered twice).
+- Read with `recording_lib` (EDF, BrainVision, Curry) and tool 2's configuration (`edf_io_lib.participant_config`): its
+  names, its channels only (the deselected ones out), the context channels (EOG / EMG / ECG) left out, `check_finite`
+  after the load.
+- **Memory**: a 32-electrode night at 1000 Hz is 7 GB of signal. The recording is resampled at load to 256 Hz when its
+  rate is higher (anti-aliased, well above every method's band and resampling: 100 to 128 Hz), said in the run's
+  settings. To annotate if a method needs more.
+- **Rejected epochs**: when the study has a decision of tool 8 or 8bis (`_epoch_decision.tsv`, `_channel_decision.tsv`,
+  the most recent pre-chosen, *none* offered, as tool 9 does), every detection is still computed and kept, flagged
+  `rejected` (its epoch rejected) or `channel_dropped`, and left out of the summaries and figures (the toolkit's
+  rejected-data policy). The participants excluded in the registry are run, flagged, left out of the pooled summaries.
+
+### The reference (the user's choice: the method's own when possible)
+
+- Each method's own reference (contralateral mastoid, linked mastoids) when **both mastoids are recognized by name**
+  after tool 2's renaming (M1 / M2, A1 / A2, TP9 / TP10); otherwise every method runs on **tool 2's reference** (its
+  `ref_channels` subtracted, as tool 7 does) and the page says so per participant (ICEBERG 117: tool 2's `M`). The
+  Advanced *Reference* menu of section 4 still forces one reference for all.
+- The electrodes without a side in their name (`F`, `C`, `O`) are treated as midline by the contralateral reference.
+
+### The page: a section 6 on real recordings
+
+- **6.1 Study and participants**: the study folder picker (with the *Recent studies* row), its inputs found (tool 2's
+  configuration, the hypnogram by `pick_hypno_suffix`, the decision folder), the participants with the toolkit's
+  `ParticipantSelector` (all or a subset).
+- **6.2 Run on the study**: the methods ticked in section 4 (values, variants, presets, tolerance), a run name, a
+  progress bar over participant × method; a participant or a method that fails is said, the others go on. Outputs **in
+  the lab folder** (the user's choice): `results/<run>/` with `settings.json` (the study, the participants, the
+  methods, the values, the decision folder, the resampling), `detections/<participant>__<method>.tsv` (with
+  `rejected` / `channel_dropped`), the summary tables, `figures/`, `report.html`. These are derived participant data: the
+  lab folder stays on this PC, like the study.
+- **6.3 Results**, for the participants pooled and per participant (a menu):
+  - **agreement between methods**: for each pair, the share of A's detections that B also finds (the same one-to-one
+    matching within the tolerance), a matrix per channel and all channels pooled;
+  - **densities and distributions**: density per stage and method (a topography on a cap, bars on a PSG), the
+    distributions of the PTP, the negative half-wave, the three slopes and the trough position;
+  - **the average detected wave of each method** (its "ERP"), aligned on the trough, on the recording in one display
+    reference (linked mastoids when found, else tool 2's), unfiltered;
+  - **the trough-locked time-frequency map of each method** (Morlet 2-30 Hz, dB against the stages it searches,
+    `RdBu_r`), on a chosen channel;
+  - **the trace with the detections**: as the simulated preview (hypnogram, hypnospectrogram, the window's trace) with
+    one row of marks per method, a channel menu, window and start sliders; the participant's signal loaded once and kept
+    while it is shown.
+- The simulated sections stay as they are; section 4's methods serve both modes.
+
+### Tests (synthetic only; the real examples by hand)
+
+- A small study folder written by the test from lab datasets (EDF + tool 2's configuration + hypnogram + an 8bis-like
+  decision table): the real mode gives the **same detections as the simulated mode** on the same signal; the reference
+  falls back to tool 2's when a mastoid is missing; a rejected epoch's detections are flagged and left out of the
+  summaries; the agreement of a method with itself is 1; the page driven (6.1 to 6.3).
+- The two examples given by the user: run by hand on this PC, printing only counts, timings and error messages (no
+  signal, no figure read back here); the user looks at the figures. Level proposed: quick + the page (`toolsw`).
+
+### Open, to annotate
+
+- The resampling to 256 Hz at load (memory), the display reference of the average waves, the default channel of the
+  maps (F3 when present, else the first frontal channel).

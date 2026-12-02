@@ -220,7 +220,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   reads**), the **Advanced** box (`advanced_box`), the **Recent studies** row under every study folder picker but 1bis's
   (`recent_studies_row` + `SF.remember_study` first in the picker's callback; the list is the user's, tests set it `off`).
   **No button that only reveals widgets**: a section builds itself after the step it
-  needs (`waiting_html` until then). A new page or widget follows it; `tests/test_ui_lib.py` guards the pages.
+  needs (`waiting_html` until then). A figure drawn while the page runs goes in an Image widget, never an Output
+  (Voila 0.5 hangs there). A new page or widget follows it; `tests/test_ui_lib.py` guards the pages.
   → SPEC *Cross-cutting → Voila page conventions*.
 
 **Per-tool** (→ SPEC §1bis / §5 / §7 / §8 / §8bis / §9)
@@ -394,6 +395,12 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   With **multitaper**, pass `normalization='full'`: MNE's `'length'` default is not a density (off by
   `sfreq`, so recordings at different rates stop being comparable). → SPEC *Cross-cutting → PSD units and
   log guards*.
+- **Slow-wave lab (`lab_slowwave_detectors_voila`)**: outside the chain, compares slow-wave detectors on simulated
+  datasets with a ground truth. Computation in `slowwave_sim_lib` (generator), `slowwave_lib` (detectors, rules,
+  catalogue: meant for the chain tool), `slowwave_compare_lib` (scoring, figures): edit the libraries, never the
+  notebook. **A dataset regenerates identically from its JSON**: a generator change is gated by a setting whose
+  absence means the former behaviour, the former version fingerprinted before (`tests/test_slowwave_sim_lib.py`).
+  → SPEC *Tool descriptions → Lab*.
 
 **Recording formats and launch** (→ SPEC *Recording formats*)
 - **No twin per format** (the Curry twins, their generators and `tools_curry/` were removed on 2026-11-18, phase 6 of
