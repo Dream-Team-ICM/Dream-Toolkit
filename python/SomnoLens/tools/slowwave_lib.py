@@ -574,35 +574,58 @@ METHODS = {
     'thomas_noemie': _method('Thomas, Noemie (YASA)', '1', 'yasa', 'none', 'contralateral mastoid',
                              ('N1', 'N2', 'N3', 'R'), 'Thomas4Noemie_EDF_extract_features (yasa.sw_detect call)',
                              {'preset': 'thomas_noemie'}),
-    'inventory_all': _method('Inventory, all waves', '3', 'inventory', 'none', 'contralateral mastoid', ALL_STAGES,
+    'inventory_all': _method('Inventory, all waves', 'none', 'inventory', 'none', 'contralateral mastoid', ALL_STAGES,
                              "Claudia's 2_allw_detect.py (Riedner type), continuous"),
-    'inventory_morphology': _method('Inventory + morphology', '3', 'inventory', 'morphology',
+    'inventory_morphology': _method('Inventory + morphology', 'none', 'inventory', 'morphology',
                                     'contralateral mastoid', ALL_STAGES, "Claudia's 3_sw_select.py, continuous"),
-    'inventory_morphology_epoch': _method('Inventory per 30 s epoch + morphology', '3', 'inventory', 'morphology',
+    'inventory_morphology_epoch': _method('Inventory per 30 s epoch + morphology', 'none', 'inventory', 'morphology',
                                           'contralateral mastoid', ALL_STAGES,
                                           "Claudia's 2_allw_detect.py + 3_sw_select.py as written (per epoch)",
                                           {'mode': 'epoch'}),
     'inventory_ptp75': _method('Inventory + PTP >= 75 uV', '1', 'inventory', 'ptp75', 'contralateral mastoid',
                                ALL_STAGES, "Claudia's 3_ / 3b_ (ptp_ge_75)"),
-    'inventory_top': _method('Inventory + top X %', '3 + 2', 'inventory', 'top', 'contralateral mastoid',
+    'inventory_top': _method('Inventory + top X %', '2', 'inventory', 'top', 'contralateral mastoid',
                              ALL_STAGES, "Claudia's 3b_ (p_90 at 10 %, p_80 at 20 %), per channel x stage"),
     'inventory_mean125': _method('Inventory + 1.25 x mean PTP', '2', 'inventory', 'mean125', 'contralateral mastoid',
                                  ALL_STAGES, "Claudia's 3b_ (adjusted), per channel x stage"),
-    'arthur_exgauss': _method('Arthur: inventory 0.5-8 Hz per epoch + ex-Gaussian', '3 + 2', 'inventory', 'exgauss',
+    'arthur_exgauss': _method('Arthur: inventory 0.5-8 Hz per epoch + ex-Gaussian', '2', 'inventory', 'exgauss',
                               'contralateral mastoid', ALL_STAGES,
                               "Arthur's 05_01 (0.5-8 Hz, per epoch) + 05_02 (ex-Gaussian threshold)",
                               {'mode': 'epoch', 'band': (0.5, 8.0)}),
-    'andrillon2021': _method('Andrillon 2021', '3 + 2', 'andrillon', 'top_all', 'linked mastoids', ALL_STAGES,
+    'andrillon2021': _method('Andrillon 2021', '2', 'andrillon', 'top_all', 'linked mastoids', ALL_STAGES,
                              'Andrillon et al. 2021 (Bernardi algorithm): exclusions + top 10 % PTP per channel',
                              scope='channel'),
     'muehlroth2019': _method('Muehlroth 2019', '2', 'muehlroth', 'muehlroth', 'linked mastoids', ('N2', 'N3'),
                              'Muehlroth et al. 2019: 0.5-1 Hz cycles in NREM, 1.25 x mean trough and PTP',
                              scope='channel'),
 }
-# the methods the lab page shows and ticks by default (decided with the user on 2026-12-02): one per idea, plus the
-# team's pipelines as they run today; the others wait in its "Other methods" box
-DEFAULT_METHODS = ['carrier2011', 'thomas_carl', 'thomas_noemie', 'inventory_morphology', 'inventory_top',
-                   'arthur_exgauss', 'andrillon2021', 'muehlroth2019']
+# how a method selects (philosophy): 1 = an absolute threshold, 2 = a threshold relative to the recording's own waves,
+# 'none' = no selection (the inventory alone: the most an inventory-based method can find, its recall ceiling)
+# the methods the lab page shows and ticks by default (decided with the user on 2026-12-02): YASA once (its presets
+# below), each relative selection; the others wait in its "Other methods" box
+DEFAULT_METHODS = ['carrier2011', 'inventory_top', 'arthur_exgauss', 'andrillon2021', 'muehlroth2019']
+# the presets of the one YASA algorithm of the page (its Preset menu, Carrier 2011 first): one detector, other values,
+# other stages for Thomas Noemie
+YASA_METHODS = ['carrier2011', 'massimini2004', 'yasa_default', 'thomas_carl', 'thomas_noemie']
+
+
+def variant_id(base, k):
+    """The id of the k-th line of a base method (k = 1: the base itself)."""
+    return base if k == 1 else f'{base}_v{k}'
+
+
+def set_variants(variants):
+    """Put the page's variants in the catalogue, the former ones removed: {id: (base, label)}. A variant is its base
+    method under another id and label (its values come as overrides, like any method's), so scoring, figures and colours
+    treat it as a method."""
+    for method in [m for m, spec in METHODS.items() if 'base' in spec]:
+        del METHODS[method]
+    for method, (base, label) in variants.items():
+        if base not in METHODS or 'base' in METHODS[base]:
+            raise ValueError(f'variant {method}: {base!r} is not a method of the catalogue')
+        if method in METHODS or '__' in method:
+            raise ValueError(f'variant {method}: this id is taken or not allowed')
+        METHODS[method] = dict(copy.deepcopy(METHODS[base]), label=label, base=base)
 
 
 def method_spec(method, overrides=None):

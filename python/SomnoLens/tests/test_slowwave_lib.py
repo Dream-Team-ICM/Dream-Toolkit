@@ -306,7 +306,42 @@ def test_paper_values_are_the_defaults():
         assert [k for p, k, *_ in values if p == 'settings'] == [k for k, *_ in L.DETECTOR_VALUES[spec['detector']]]
     assert dict((k, v) for _, k, _l, _u, v in L.paper_values('massimini2004'))['amp_ptp'] == (140, 350)
     assert dict((k, v) for _, k, _l, _u, v in L.paper_values('arthur_exgauss'))['band'] == (0.5, 8.0)
-    assert set(L.DEFAULT_METHODS) < set(L.METHODS) and len(L.DEFAULT_METHODS) == 8
+    assert set(L.DEFAULT_METHODS) < set(L.METHODS) and len(L.DEFAULT_METHODS) == 5
+
+
+def test_presets_and_philosophies():
+    """One YASA algorithm with five presets (one detector, other values; Thomas Noemie other stages too); two
+    philosophies of selection, the inventory alone as the recall ceiling."""
+    assert L.YASA_METHODS[0] == 'carrier2011' and all(L.METHODS[m]['detector'] == 'yasa' for m in L.YASA_METHODS)
+    assert {m for m, spec in L.METHODS.items() if spec['detector'] == 'yasa'} == set(L.YASA_METHODS)
+    assert L.METHODS['thomas_noemie']['include'] == ('N1', 'N2', 'N3', 'R')
+    assert L.METHODS['carrier2011']['include'] == ('N2', 'N3')
+    assert {spec['philosophy'] for spec in L.METHODS.values()} == {'1', '2', 'none'}
+    assert {m for m, spec in L.METHODS.items() if spec['philosophy'] == 'none'} == {
+        'inventory_all', 'inventory_morphology', 'inventory_morphology_epoch'}
+
+
+def test_variants_are_methods_with_their_own_values():
+    d = S.generate(S.scenario_params('Younger adult'), max_minutes=3)
+    args = (d['data'], d['ch_names'], d['sfreq'], d['stages'], ('M1', 'M2'))
+    try:
+        L.set_variants({'carrier2011_v2': ('carrier2011', 'Carrier 2011 (YASA) #2')})
+        assert L.METHODS['carrier2011_v2']['label'] == 'Carrier 2011 (YASA) #2'
+        assert L.paper_values('carrier2011_v2') == L.paper_values('carrier2011')
+        changed = {'settings': {'amp_ptp': (40, 350), 'amp_neg': (20, 200)}}
+        variant = L.run_method('carrier2011_v2', *args, overrides=changed)
+        base = L.run_method('carrier2011', *args, overrides=changed)
+        assert set(variant['method']) == {'carrier2011_v2'}
+        pd.testing.assert_frame_equal(variant.drop(columns='method'), base.drop(columns='method'))
+        # the next set replaces the former variants
+        L.set_variants({'thomas_carl_v2': ('thomas_carl', 'Thomas, Carl (YASA) #2')})
+        assert 'carrier2011_v2' not in L.METHODS and 'thomas_carl_v2' in L.METHODS
+        with pytest.raises(ValueError, match='not a method of the catalogue'):
+            L.set_variants({'x_v2': ('thomas_carl_v2', 'nested')})
+    finally:
+        L.set_variants({})
+    assert not any('base' in spec for spec in L.METHODS.values())
+    assert L.variant_id('carrier2011', 1) == 'carrier2011' and L.variant_id('carrier2011', 3) == 'carrier2011_v3'
 
 
 def test_changed_values_reach_the_detector_and_the_rule():

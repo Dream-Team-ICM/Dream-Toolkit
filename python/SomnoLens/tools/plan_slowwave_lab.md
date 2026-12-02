@@ -196,6 +196,7 @@ folder.
 4e. The background by stage, generator version 3 (section 14). Quick + standard tests.
 4f. Fewer methods shown (8, the others in a closed box), their thresholds and bands as fields (section 15). Quick +
     standard tests.
+4g. One YASA algorithm with presets, variants, two philosophies (section 16). Quick + standard tests.
 5. Documentation: SPEC (the page and its libraries, the catalogue, *Tests*; *Planned modules → Slow-wave and spindle
    extraction* updated; two TODOs: *Bernardi 2018 on high-density montages* and *Slow waves on bipolar derivations*,
    section 10), CLAUDE.md one line (to confirm).
@@ -750,3 +751,63 @@ became `top` (morphology + top X %) and `top_all` (Andrillon's, no morphology): 
 (tested), the papers' values give what they gave (the existing tests pass unchanged). A test checks that each offered
 value is the default the rule uses. Section 2's catalogue tables (above) still name p80, p90 and top10: SPEC (phase 5)
 takes the new names. Voila renders the page in 4 s.
+
+## 16. Phase 4g: one YASA algorithm with presets, variants, two philosophies (asked 2026-12-02)
+
+Settled with the user on 2026-12-02, after phase 4f. Carrier 2011, Thomas Carl, Thomas Noemie, Massimini 2004 and YASA
+defaults are one detector with other values (Thomas Noemie with other stages too); the inventory alone or with its
+morphology is only the first step of an algorithm, never a selection of its own.
+
+### Two philosophies, and the inventory as a recall ceiling
+
+- The methods are grouped by how they select: **1. Absolute threshold** (YASA, inventory + PTP >= 75 µV) and
+  **2. Relative threshold** (inventory + top X %, Arthur's ex-Gaussian, Andrillon 2021, Muehlroth 2019, inventory +
+  1.25 x mean PTP). The former "3. Exhaustive inventory" and "3 + 2" groups go: their selections are relative ones.
+- The inventory without selection (all waves, + morphology, per 30 s epoch + morphology) becomes **No selection (recall
+  ceiling)**, in Other methods: what any inventory-based method could find at most.
+- `philosophy` in the catalogue and in `metrics.tsv` takes these codes (`1`, `2`, `none`); the figures follow
+  (`PHILOSOPHY_ORDER`, one panel per group in the recall-by-PTP figure).
+
+### One YASA algorithm with presets
+
+- Section 4 shows **YASA (absolute thresholds)** once. Its Values box starts with a **Preset** menu: Carrier 2011 (the
+  default), Massimini 2004, YASA defaults, Thomas Carl, Thomas Noemie. A preset fills the values and the stages it
+  searches (Thomas Noemie: N1, N2, N3, REM), every value stays editable, the method's line names the preset (*YASA:
+  Carrier 2011*). The presets are the catalogue's five YASA entries, so their ids and the runs already made do not
+  change.
+
+### Variants
+
+- **Add a variant** under each shown method (YASA, top X %, Arthur, Andrillon, Muehlroth): the same method again with
+  its own tick, Values box (and preset menu for YASA) and a Remove button. One run compares them side by side (Carrier
+  and Thomas Carl, or Carrier at 75 µV and at 60 µV).
+- Ids, stable whatever is ticked: in the order of the page, the first line of a base method keeps its id
+  (`carrier2011`), the next ones of the same base get `carrier2011_v2`, `_v3`... with the label `Carrier 2011 (YASA)
+  #2`. Two lines on different presets need no number (`carrier2011`, `thomas_carl`).
+- `slowwave_lib.set_variants({id: (base, label)})` puts the page's variants in the catalogue before a run (the former
+  ones removed), so scoring, figures and colours treat them as methods. `settings.json` gains `variants` ({id: base,
+  label}) to know what a run compared; *compared in* keeps comparing id and changed values.
+
+### Defaults to annotate
+
+- Ticked at opening: YASA on Carrier 2011, top X %, Arthur, Andrillon, Muehlroth (five lines). Thomas Carl and Thomas
+  Noemie come back as variants of YASA when wanted. **Or** open with three YASA lines (Carrier, Thomas Carl, Thomas
+  Noemie) as today.
+
+### Tests (proposed level: quick + the page, `-m toolsw`, plus the page conventions and its execution, a Voila render)
+
+- Quick: `set_variants` (a variant scored like its base with its values, former variants removed), the philosophy
+  codes, every preset's values and stages.
+- Page: the preset menu (values and stages follow, the line's name), Add a variant / Remove (the ids and labels), a run
+  of Carrier and a Thomas Carl variant side by side (both in `metrics.tsv`, `variants` in `settings.json`), the
+  inventory without selection in Other methods.
+
+### Done: phase 4g (2026-12-02)
+
+Implemented as above (confirmed by the user on 2026-12-02: one YASA line at opening, five lines in all). In
+`slowwave_lib`: the philosophy codes `1`, `2`, `none`, `DEFAULT_METHODS` (YASA on Carrier, top X %, Arthur, Andrillon,
+Muehlroth), `YASA_METHODS` (the presets, Carrier first), `variant_id` and `set_variants` (a variant = its base method
+under another id and label, the former variants removed at each call). The page keeps one line per method compared
+(its tick, its Values box, the Preset menu for YASA, Add a variant under the shown methods, Remove on a variant); the
+ids follow the order of the page, and every change reaches section 5's table through `METHOD_HOOKS`. A run calls
+`set_variants` before scoring and writes `variants` in `settings.json`. Voila renders the page in 4 s.

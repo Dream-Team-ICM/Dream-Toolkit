@@ -34,9 +34,8 @@ DEFAULT_TOLERANCE_S = 0.15
 # takes 2 s to load. A trace is never autoscaled, so a wave keeps its height from one view to the next.
 EEG_ROW_UV = 150.0
 PREVIEW_REFERENCE = 'linked mastoids'
-PHILOSOPHY_ORDER = ['1', '2', '3', '3 + 2']
-PHILOSOPHY_LABELS = {'1': 'Absolute threshold', '2': 'Relative threshold', '3': 'Exhaustive inventory',
-                     '3 + 2': 'Inventory + relative selection'}
+PHILOSOPHY_ORDER = ['1', '2', 'none']
+PHILOSOPHY_LABELS = {'1': 'Absolute threshold', '2': 'Relative threshold', 'none': 'No selection (recall ceiling)'}
 # categorical hues in a fixed order (a palette validated for colour-vision deficiencies, light mode); a method takes the
 # slot of its place in its philosophy group, so it keeps its colour in every figure
 SERIES_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948']
