@@ -24,9 +24,9 @@ A slow wave's trough lies at `sw_trough_pos` of its negative half-wave (0.5 = th
 The trough positions draw from a 7th stream, only when their sd is above 0: a dataset written by version 1 regenerates
 identically.
 
-The night is a list of stage blocks. The page shows it as sleep cycles (W, N1, N2, N3, REM in that order, each with its
+The night is a list of stage blocks. The page shows it as sleep cycles, each an ordered list of columns (a stage, its
 minutes, slow waves per minute and amplitude factor): cycles_to_blocks / blocks_to_cycles go from one to the other, so
-the generator and the datasets keep their blocks.
+the generator keeps its blocks (each one also carries the number of its cycle, which the generator does not read).
 """
 import copy
 import datetime
@@ -258,72 +258,96 @@ CYCLE_DEFAULTS = [{'W': 5.0, 'N1': 2.5, 'N2': 17.5, 'N3': 15.0, 'R': 5.0},
                   {'W': 1.0, 'N1': 1.5, 'N2': 27.5, 'N3': 0.0, 'R': 15.0}]
 
 
-def empty_cycle():
-    """A cycle with every stage at 0 min: {stage: {minutes, sw_density, amp_scale}} for each stage of STAGES."""
-    return {stage: {'minutes': 0.0, 'sw_density': 0.0, 'amp_scale': 1.0} for stage in STAGES}
+NEW_COLUMN = {'stage': 'N2', 'minutes': 5.0}      # what "Add a stage" appends to a cycle
+
+
+def column(stage, minutes=0.0, sw_density=0.0, amp_scale=1.0):
+    """One column of a cycle (one stage block on the page): {stage, minutes, sw_density, amp_scale}."""
+    return {'stage': stage, 'minutes': float(minutes), 'sw_density': float(sw_density), 'amp_scale': float(amp_scale)}
+
+
+def _last_column(cycle, stage):
+    """The last column of `cycle` with `stage`, or None."""
+    found = [c for c in cycle if c['stage'] == stage]
+    return found[-1] if found else None
 
 
 def blocks_to_cycles(blocks):
-    """The blocks shown as cycles: a new cycle starts when a block's stage does not come after the previous block's in
-    W, N1, N2, N3, REM. Two cycles that only follow each other in that order (N2 alone, then N3 alone) come back as one:
-    the same signal."""
+    """The blocks shown as cycles, each an ordered list of columns. Blocks that carry their cycle number (`cycle`,
+    written by cycles_to_blocks) are grouped by it, so a night comes back as it was typed. Blocks without it (the
+    datasets written before the columns, the scenarios): a new cycle starts when a block's stage does not come after the
+    previous block's in W, N1, N2, N3, REM."""
+    full = complete_params({'blocks': blocks})['blocks']
+    numbered = all('cycle' in b for b in full)
     cycles, last = [], None
-    for b in complete_params({'blocks': blocks})['blocks']:
-        rank = STAGES.index(b['stage'])
-        if last is None or rank <= last:
-            cycles.append(empty_cycle())
-        cycles[-1][b['stage']] = {'minutes': float(b['minutes']), 'sw_density': float(b['sw_density']),
-                                  'amp_scale': float(b['amp_scale'])}
-        last = rank
+    for b in full:
+        key = b['cycle'] if numbered else STAGES.index(b['stage'])
+        if last is None or (key != last if numbered else key <= last):
+            cycles.append([])
+        cycles[-1].append(column(b['stage'], b['minutes'], b['sw_density'], b['amp_scale']))
+        last = key
     return cycles
 
 
 def cycles_to_blocks(cycles):
-    """The blocks of `cycles`, each stage of a cycle with minutes above 0 in the order of STAGES. Raises ValueError naming
-    the cycle and the stage of every problem."""
+    """The blocks of `cycles`: each column with minutes above 0, in its order, with the number of its cycle (`cycle`, a
+    key the generator does not read). Raises ValueError naming the cycle and the column of every problem."""
     blocks, problems = [], []
     if not cycles:
         problems.append('no sleep cycle')
     for k, cycle in enumerate(cycles, 1):
         found = 0
-        for stage in STAGES:
-            v = cycle.get(stage) or {'minutes': 0.0}
-            minutes = float(v['minutes'])
+        for j, c in enumerate(cycle, 1):
+            where = f'cycle {k}, column {j} ({STAGE_NAMES.get(c.get("stage"), c.get("stage"))})'
+            if c.get('stage') not in STAGES:
+                problems.append(f'{where}: not a stage of {", ".join(STAGE_NAMES.values())}')
+                continue
+            minutes = float(c.get('minutes', 0.0))
             if minutes < 0 or abs(minutes * 2 - round(minutes * 2)) > 1e-9:
-                problems.append(f'cycle {k}, {STAGE_NAMES[stage]}: {minutes:g} min is not a multiple of 0.5 '
-                                f'(30 s epochs)')
+                problems.append(f'{where}: {minutes:g} min is not a multiple of 0.5 (30 s epochs)')
             elif minutes > 0:
                 found += 1
-                blocks.append({'stage': stage, 'minutes': minutes, 'sw_density': float(v.get('sw_density', 0.0)),
-                               'amp_scale': float(v.get('amp_scale', 1.0))})
-            if v.get('sw_density', 0.0) < 0 or v.get('amp_scale', 1.0) < 0:
-                problems.append(f'cycle {k}, {STAGE_NAMES[stage]}: negative density or amplitude factor')
-        if not found and not any(f'cycle {k},' in p for p in problems):
-            problems.append(f'cycle {k} is empty (every stage at 0 min)')
+                blocks.append({**column(c['stage'], minutes, c.get('sw_density', 0.0), c.get('amp_scale', 1.0)),
+                               'cycle': k})
+            if c.get('sw_density', 0.0) < 0 or c.get('amp_scale', 1.0) < 0:
+                problems.append(f'{where}: negative density or amplitude factor')
+        if not found and not any(p.startswith(f'cycle {k},') for p in problems):
+            problems.append(f'cycle {k} is empty (every column at 0 min)')
     if problems:
         raise ValueError('; '.join(problems))
     return blocks
 
 
 def next_cycle(cycles):
-    """The cycle "Add a cycle" appends: the minutes of the next row of CYCLE_DEFAULTS (the last row from cycle 4 on), the
-    slow waves per minute and amplitude factors of the last cycle."""
-    new = empty_cycle()
+    """The cycle "Add a cycle" appends: the columns W, N1, N2, N3, REM with the minutes of the next row of CYCLE_DEFAULTS
+    (the last row from cycle 4 on), each with the slow waves per minute and amplitude factor of the last cycle's last
+    column of its stage (0 and 1 when it has none)."""
     minutes = CYCLE_DEFAULTS[min(len(cycles), len(CYCLE_DEFAULTS) - 1)]
+    new = []
     for stage in STAGES:
-        if cycles:
-            new[stage]['sw_density'] = float(cycles[-1][stage]['sw_density'])
-            new[stage]['amp_scale'] = float(cycles[-1][stage]['amp_scale'])
-        new[stage]['minutes'] = minutes[stage]
+        before = _last_column(cycles[-1], stage) if cycles else None
+        new.append(column(stage, minutes[stage], before['sw_density'] if before else 0.0,
+                          before['amp_scale'] if before else 1.0))
     return new
 
 
-MEMORY_NOTE_GB = 1.0
+def new_column(cycle):
+    """The column "Add a stage" appends to `cycle`: NEW_COLUMN, with the slow waves per minute and amplitude factor of
+    the cycle's last column of that stage (0 and 1 when it has none)."""
+    before = _last_column(cycle, NEW_COLUMN['stage'])
+    return column(NEW_COLUMN['stage'], NEW_COLUMN['minutes'], before['sw_density'] if before else 0.0,
+                  before['amp_scale'] if before else 1.0)
+
+
+MEMORY_NOTE_GB = 0.5
+# simulating takes about 3 times the signal in memory (measured on 45 min on 32 electrodes: 0.18 GB of signal, 0.54 GB
+# at the peak)
+MEMORY_PEAK_FACTOR = 3
 
 
 def signal_gb(params):
     """The size of a dataset's signal in GB (written channels x samples x 8 bytes), from its settings, before generating:
-    a long night on 32 electrodes takes memory (the preview copies part of it)."""
+    a long night on 32 electrodes takes memory (MEMORY_PEAK_FACTOR times as much while it is simulated)."""
     p = complete_params(params)
     names = MONTAGES.get(p['montage'], [])
     n_channels = len(names) - (p['recording_reference'] in names)

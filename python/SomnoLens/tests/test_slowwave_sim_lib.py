@@ -170,47 +170,75 @@ def test_shortened_dataset_regenerates_as_itself():
     assert np.array_equal(S.generate(d['params'])['data'], d['data'])
 
 
-# --- the night as sleep cycles (phase 4c) --------------------------------------------------------------------------
+# --- the night as sleep cycles (phase 4c), each an ordered list of columns (phase 4d) --------------------------------
+
+def minutes_of(cycle, stage):
+    return [c['minutes'] for c in cycle if c['stage'] == stage]
+
 
 def test_cycles_and_blocks_there_and_back():
     for name in S.SCENARIOS:
         blocks = S.scenario_params(name)['blocks']
         assert len(S.blocks_to_cycles(blocks)) == 1
-        assert S.cycles_to_blocks(S.blocks_to_cycles(blocks)) == blocks
-    # a dataset written before the cycles (N2 then N3) is one cycle; a stage coming back starts the next one
+        assert S.cycles_to_blocks(S.blocks_to_cycles(blocks)) == [dict(b, cycle=1) for b in blocks]
+    # a dataset written before the columns (N2 then N3) is one cycle; a stage coming back starts the next one
     former = [{'stage': 'N2', 'minutes': 25.0, 'sw_density': 2.5, 'amp_scale': 1.0},
               {'stage': 'N3', 'minutes': 10.0, 'sw_density': 7.0, 'amp_scale': 1.0},
               {'stage': 'N2', 'minutes': 5.0, 'sw_density': 1.0, 'amp_scale': 0.8},
               {'stage': 'R', 'minutes': 3.0, 'sw_density': 0.0, 'amp_scale': 1.0}]
     cycles = S.blocks_to_cycles(former)
-    assert len(cycles) == 2 and cycles[0]['N3']['minutes'] == 10.0 and cycles[1]['N2']['amp_scale'] == 0.8
-    assert cycles[0]['R']['minutes'] == 0.0 and cycles[1]['N3']['minutes'] == 0.0
-    assert S.cycles_to_blocks(cycles) == former
+    assert [[c['stage'] for c in cycle] for cycle in cycles] == [['N2', 'N3'], ['N2', 'R']]
+    assert cycles[1][0]['amp_scale'] == 0.8
+    assert S.cycles_to_blocks(cycles) == [dict(b, cycle=k) for b, k in zip(former, [1, 1, 2, 2])]
+    # numbered blocks come back as typed: N3 -> N2 -> REM stays one cycle, two cycles N2 then N3 stay two
+    typed = [[S.column('W', 5), S.column('N2', 10, 2.0), S.column('N3', 15, 6.0), S.column('N2', 5, 2.0),
+              S.column('R', 5)], [S.column('N2', 20, 2.0)], [S.column('N3', 10, 6.0)]]
+    blocks = S.cycles_to_blocks(typed)
+    assert [b['cycle'] for b in blocks] == [1, 1, 1, 1, 1, 2, 3]
+    assert S.blocks_to_cycles(blocks) == typed
+    assert S.stages_per_epoch(blocks) == S.stages_per_epoch([{k: v for k, v in b.items() if k != 'cycle'}
+                                                             for b in blocks])
+    # a column at 0 min is left out of the blocks
+    assert len(S.cycles_to_blocks([[S.column('N2', 10), S.column('N3', 0)]])) == 1
 
 
-def test_cycle_checks_name_the_cycle_and_the_stage():
+def test_cycle_checks_name_the_cycle_and_the_column():
     good = S.blocks_to_cycles(S.DEFAULT_PARAMS['blocks'])[0]
-    wrong = {**good, 'N2': {'minutes': 0.7, 'sw_density': 2.0, 'amp_scale': 1.0}}
-    with pytest.raises(ValueError, match=r'cycle 2, N2: 0\.7 min is not a multiple of 0\.5'):
+    wrong = [*good, S.column('N2', 0.7, 2.0)]
+    with pytest.raises(ValueError, match=r'cycle 2, column 6 \(N2\): 0\.7 min is not a multiple of 0\.5'):
         S.cycles_to_blocks([good, wrong])
     with pytest.raises(ValueError, match='cycle 2 is empty'):
-        S.cycles_to_blocks([good, S.empty_cycle()])
-    with pytest.raises(ValueError, match='cycle 1, REM: negative density'):
-        S.cycles_to_blocks([{**good, 'R': {'minutes': 5.0, 'sw_density': -1.0, 'amp_scale': 1.0}}])
+        S.cycles_to_blocks([good, [S.column('N2', 0.0)]])
+    with pytest.raises(ValueError, match='cycle 2 is empty'):
+        S.cycles_to_blocks([good, []])
+    with pytest.raises(ValueError, match=r'cycle 1, column 5 \(REM\): negative density'):
+        S.cycles_to_blocks([[*good[:4], S.column('R', 5.0, -1.0)]])
+    with pytest.raises(ValueError, match='not a stage'):
+        S.cycles_to_blocks([[S.column('N4', 5.0)]])
     with pytest.raises(ValueError, match='no sleep cycle'):
         S.cycles_to_blocks([])
 
 
 def test_add_a_cycle_follows_a_typical_night():
     cycles = [S.next_cycle([])]
-    assert {s: v['minutes'] for s, v in cycles[0].items()} == S.CYCLE_DEFAULTS[0]
-    cycles[0]['N3'].update(sw_density=6.0, amp_scale=0.9)
+    assert [c['stage'] for c in cycles[0]] == list(S.STAGES)
+    assert {c['stage']: c['minutes'] for c in cycles[0]} == S.CYCLE_DEFAULTS[0]
+    cycles[0][3].update(sw_density=6.0, amp_scale=0.9)                    # N3
+    cycles[0].append(S.column('N3', 2.0, 8.0, 0.7))                       # a second N3: the last one is copied
     for _ in range(5):
         cycles.append(S.next_cycle(cycles))
-    assert [c['N3']['minutes'] for c in cycles] == [15.0, 10.0, 5.0, 0.0, 0.0, 0.0]     # the last row from cycle 4 on
-    assert [c['R']['minutes'] for c in cycles] == [5.0, 10.0, 12.5, 15.0, 15.0, 15.0]
-    assert all(sum(v['minutes'] for v in c.values()) == 45.0 for c in cycles)
-    assert cycles[1]['N3']['sw_density'] == 6.0 and cycles[1]['N3']['amp_scale'] == 0.9   # copied from the last cycle
+    assert [minutes_of(c, 'N3') for c in cycles[1:]] == [[10.0], [5.0], [0.0], [0.0], [0.0]]   # last row from cycle 4 on
+    assert [minutes_of(c, 'R') for c in cycles[1:]] == [[10.0], [12.5], [15.0], [15.0], [15.0]]
+    assert all(sum(c['minutes'] for c in cycle) == 45.0 for cycle in cycles[1:])
+    assert cycles[1][3]['sw_density'] == 8.0 and cycles[1][3]['amp_scale'] == 0.7       # copied from the last cycle
+
+
+def test_add_a_stage():
+    cycle = S.next_cycle([])
+    assert S.new_column(cycle) == S.column('N2', 5.0, 0.0, 1.0)
+    cycle[2].update(sw_density=2.1, amp_scale=0.9)
+    assert S.new_column(cycle) == S.column('N2', 5.0, 2.1, 0.9)            # the cycle's last N2
+    assert S.new_column([S.column('N3', 10, 6.0)]) == S.column('N2', 5.0)  # no N2 in the cycle
 
 
 @pytest.mark.parametrize('name, measured', [('Younger adult', 3.8), ('Older adult', 3.6)])
@@ -228,6 +256,10 @@ def test_signal_size():
     assert S.signal_gb({'montage': '32 electrodes', 'recording_reference': 'Cz', 'blocks': cap}) == pytest.approx(
         31 * 450 * 60 * 256 * 8 / 1e9)
     assert S.signal_gb(S.scenario_params('Younger adult')) < S.MEMORY_NOTE_GB
+    # the note from 0.5 GB: 4 cycles of 45 min on 32 electrodes (0.71 GB), not on the PSG montage (0.11 GB)
+    four = S.cycles_to_blocks([S.next_cycle([])] * 4)
+    assert S.signal_gb({'montage': '32 electrodes', 'blocks': four}) > S.MEMORY_NOTE_GB
+    assert S.signal_gb({'montage': 'PSG', 'blocks': four}) < S.MEMORY_NOTE_GB
 
 
 @pytest.mark.parametrize('name', list(S.SCENARIOS))

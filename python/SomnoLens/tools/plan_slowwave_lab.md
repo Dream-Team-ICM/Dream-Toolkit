@@ -626,6 +626,21 @@ F3): the hypnospectrogram shows the slow waves and little else.
 Global waves start around FCz (± 1 cm), local waves around a random electrode of the cap (`local_share`, 0 by default).
 A setting for the origin of the global waves and a region for the local ones goes to SPEC as a TODO (phase 5).
 
+### A slow-wave shape closer to physiology: later (asked 2026-12-02)
+
+A second SPEC TODO (phase 5): rework the shape settings so the simulated waves look more like the recorded ones. The
+user's reference is Andrillon et al. 2021 (Nat Commun, Fig. 2a-b, the average wake and sleep slow waves and their
+topographies):
+- a sleep slow wave starts from a positive deflection before its trough (about +20 µV, 0.1 s before), then a steep
+  descent to the trough (about −55 µV, 0.15 s after the alignment point) and a slower return to a positive phase near
+  0.6 s; the generator's wave today starts at a down-going zero crossing, with no positive phase before it;
+- a wake slow wave is small (about −12 µV) and sharp: a brief positive peak just before a fast descent, then a slow
+  return;
+- their topographies differ: a central maximum in wake, a broad frontal one in sleep (with the TODO above on where the
+  waves start).
+To settle then: a positive phase before the trough (its height and duration, mean and SD between waves), possibly an
+asymmetric return, and scenario values read on the published averages.
+
 ### Tests (proposed level: quick + the page, `-m toolsw`, plus the page conventions and its execution, a Voila render)
 
 - 4d: cycles as columns there and back (the `cycle` key; former blocks still by the order rule; a cycle N3 → N2 → REM),
@@ -637,3 +652,11 @@ A setting for the origin of the global waves and a region for the local ones goe
   N3 than in W, alpha on O1 in W, sigma on F3 in N2 above REM, no step at a stage change (the sd over 1 s windows
   around it), a sweep over `sw_ptp_uV` keeps the background; every scenario valid; the page's background menu (the
   table or the single fields).
+
+### Done: phase 4d (2026-12-02)
+
+Implemented as above (confirmed by the user on 2026-12-02: a new column is N2, the background table and the
+distractors of the scenarios as proposed). Every dataset already written regenerates identically (the version-1
+fingerprints pass, the blocks the generator reads are unchanged). The mean-wave drawing takes 0.2-0.3 s; its marks are
+short words on the wave (negative half, positive half, trough, PTP) and the values sit in a panel on its right, so
+nothing overlaps on a small wake wave nor on a wide one. Voila renders the page in 3 s.

@@ -12,6 +12,9 @@ of the slow-wave lab page (lab_slowwave_detectors_voila).
 import base64
 import html
 import io
+import json
+import os
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import mne
@@ -709,6 +712,62 @@ def plot_preview_summary(dataset, channel):
     return fig
 
 
+SHAPE_Y_UV = 200.0      # the fixed axes of the shape schematic, widened only for a larger wave
+SHAPE_X_S = 2.0
+
+
+def plot_wave_shape(params):
+    """The mean slow wave of `params` (the Mean column of the page's shape table), short marks on it (the two
+    half-waves, the trough, the PTP) and their values in a panel on the right. The axes are fixed (+-200 uV, 2 s,
+    widened for a larger wave), so changing a mean changes the drawing."""
+    p = S.complete_params(params)
+    sfreq = 500.0
+    ptp, ratio = float(p['sw_ptp_uV']), float(p['sw_ratio'])
+    d_neg, d_pos, trough_pos = float(p['sw_d_neg_s']), float(p['sw_d_pos_s']), float(p['sw_trough_pos'])
+    depth = ptp / (1 + ratio)
+    height = ratio * depth
+    wave = depth * S.wave_template(sfreq, d_neg, d_pos, ratio, trough_pos)
+    lead = 0.25                                       # flat signal before the wave, so its start shows
+    end = d_neg + d_pos
+    y_lim = max(SHAPE_Y_UV, 1.2 * max(depth, height))
+    x_end = max(SHAPE_X_S, end + 0.6)
+    t = np.concatenate([[-lead], np.arange(len(wave)) / sfreq, [end, x_end]])
+    y = np.concatenate([[0.0], wave, [0.0, 0.0]])
+    fig, (ax, panel) = plt.subplots(1, 2, figsize=(5.4, 2.3), width_ratios=[3, 1.35], constrained_layout=True)
+    ax.axhline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8, linestyle='--')
+    ax.plot(t, y, color=SERIES_COLORS[0], linewidth=2)
+    arrow = dict(arrowstyle='<->', color=TEXT_COLOR, linewidth=0.8, shrinkA=0, shrinkB=0)
+    small = dict(fontsize=7, color=TEXT_COLOR)
+    # the two half-waves: arrows on the free side of the zero line
+    ax.annotate('', xy=(0, 0.45 * y_lim), xytext=(d_neg, 0.45 * y_lim), arrowprops=arrow)
+    ax.text(d_neg / 2, 0.5 * y_lim, 'negative half', ha='center', va='bottom', **small)
+    ax.annotate('', xy=(d_neg, -0.45 * y_lim), xytext=(end, -0.45 * y_lim), arrowprops=arrow)
+    ax.text(d_neg + d_pos / 2, -0.5 * y_lim, 'positive half', ha='center', va='top', **small)
+    # the trough, the PTP right of the wave
+    t_trough = trough_pos * d_neg
+    ax.plot([t_trough], [-depth], 'o', color=TEXT_COLOR, markersize=4)
+    ax.text(t_trough, -depth - 0.05 * y_lim, 'trough', ha='center', va='top', **small)
+    x_ptp = end + 0.12
+    ax.plot([t_trough, x_ptp], [-depth, -depth], color=REFERENCE_LINE_COLOR, linewidth=0.6, linestyle=':')
+    ax.plot([d_neg + d_pos / 2, x_ptp], [height, height], color=REFERENCE_LINE_COLOR, linewidth=0.6, linestyle=':')
+    ax.annotate('', xy=(x_ptp, -depth), xytext=(x_ptp, height), arrowprops=arrow)
+    ax.text(x_ptp + 0.04, (height - depth) / 2, 'PTP', ha='left', va='center', **small)
+    ax.set_xlim(-lead, x_end)
+    ax.set_ylim(-y_lim, y_lim)
+    ax.set_xlabel('Time (s)', fontsize=8)
+    ax.set_ylabel('µV (F3, linked mastoids)', fontsize=8)
+    ax.set_title('The mean slow wave', fontsize=9, color=TEXT_COLOR)
+    _style(ax)
+    panel.axis('off')
+    values = [('PTP', f'{ptp:g} µV'), ('positive / negative', f'{ratio:g}'), ('negative half', f'{d_neg:g} s'),
+              ('positive half', f'{d_pos:g} s'), ('trough position', f'{trough_pos:g}')]
+    for k, (name, value) in enumerate(values):
+        panel.text(0, 0.9 - 0.17 * k, name, fontsize=8, color=TEXT_COLOR, va='center', transform=panel.transAxes)
+        panel.text(1, 0.9 - 0.17 * k, value, fontsize=8, color=TEXT_COLOR, va='center', ha='right',
+                   fontweight='bold', transform=panel.transAxes)
+    return fig
+
+
 # --- outputs -------------------------------------------------------------------------------------------------------
 
 def fig_png(fig, dpi=100):
@@ -750,3 +809,49 @@ def report_html(title, intro_html, tables, figures):
         parts.append(f'<h2>{html.escape(name)}</h2><img src="data:image/png;base64,{data}" style="max-width:100%;">')
     parts.append('</body></html>')
     return '\n'.join(parts)
+
+
+# --- the runs already made in a lab folder -------------------------------------------------------------------------
+
+COMPARISON_COLUMNS = ['run', 'dataset', 'method', 'tolerance_s', 'values']
+
+
+def _values_text(values):
+    """A method's values (its overrides) as one comparable text."""
+    return json.dumps(values or {}, sort_keys=True)
+
+
+def previous_comparisons(lab_folder):
+    """What the runs of a lab folder compared: one row per run x dataset x method whose detections are on disk
+    (results/<run>/detections/<dataset>__<method>.tsv: a method that failed wrote none), with the run's tolerance and
+    that method's values (settings.json). Returns (DataFrame of COMPARISON_COLUMNS, problems): a run whose settings.json
+    cannot be read is a problem said to the user, not a crash."""
+    rows, problems = [], []
+    results = Path(lab_folder) / 'results'
+    runs = sorted(p for p in results.iterdir() if p.is_dir()) if results.is_dir() else []
+    for run_dir in runs:
+        try:
+            settings = json.loads((run_dir / 'settings.json').read_text(encoding='utf-8'))
+            tolerance = float(settings['tolerance_s'])
+            overrides = settings.get('overrides') or {}
+        except Exception as e:
+            problems.append(f'results/{run_dir.name}: its settings.json cannot be read ({type(e).__name__}: {e})')
+            continue
+        for path in sorted((run_dir / 'detections').glob('*__*.tsv')):
+            dataset, method = path.stem.rsplit('__', 1)
+            rows.append({'run': run_dir.name, 'dataset': dataset, 'method': method, 'tolerance_s': tolerance,
+                         'values': _values_text(overrides.get(method))})
+    return pd.DataFrame(rows, columns=COMPARISON_COLUMNS), problems
+
+
+def already_compared(previous, dataset, methods, tolerance_s, overrides=None):
+    """{run: [methods]}: the runs of `previous` (previous_comparisons) that scored `dataset` with one of `methods`, the
+    same tolerance and the same values for that method. The methods in the order of `methods`."""
+    overrides = overrides or {}
+    found = {}
+    rows = previous[previous['dataset'].map(os.path.normcase) == os.path.normcase(dataset)]
+    for row in rows.itertuples():
+        if (row.method in methods and abs(row.tolerance_s - tolerance_s) < 1e-9
+                and row.values == _values_text(overrides.get(row.method))):
+            found.setdefault(row.run, set()).add(row.method)
+    return {run: [m for m in methods if m in done] for run, done in found.items()}

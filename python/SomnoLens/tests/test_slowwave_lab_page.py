@@ -1,8 +1,10 @@
-"""The slow-wave lab page (lab_slowwave_detectors_voila), driven as a user would: the night in cycles (Add a cycle following
-a typical night, Remove), nothing drawn at opening, the preview on demand (wrong settings said instead of crashing, the
-trace following the slider and the window menu, a changed setting said until the next preview), a dataset and a sweep
-written in a lab folder (the sweep menu naming the settings of the shape table in full), two methods run on them, the
-outputs, a dataset removed. Synthetic signals only."""
+"""The slow-wave lab page (lab_slowwave_detectors_voila), driven as a user would: the night in cycles of free columns (Add a
+cycle following a typical night, Add a stage, a column's menu and its ×, Remove cycle), the size of the night and its
+memory note, the mean wave drawn beside the shape table, nothing else drawn at opening, the preview on demand (wrong
+settings said instead of crashing, the trace following the two sliders, a changed setting said until the next preview),
+a dataset and a sweep written in a lab folder (the sweep menu naming the settings of the shape table in full), the
+datasets to compare ticked in 5.1 (all at first, the earlier runs said), two methods run on them, the outputs, a dataset
+removed. Synthetic signals only."""
 import json
 
 import pandas as pd
@@ -21,33 +23,58 @@ def test_lab_page(tmp_path):
     with NotebookSession(PAGE) as nb:
         assert 'Click Preview' in nb.value('lbl_preview.value')      # nothing drawn while the page opens
         assert nb.value('img_trace.layout.display') == 'none'
-        # the Younger adult night: one cycle of 45 min
-        assert nb.value('len(CYCLE_ROWS)') == 1 and '45 min in 1 cycle' in nb.value('lbl_night.value')
+        # but the mean wave of the shape table, redrawn when a mean changes
+        shape = nb.value('hash(img_shape.value)')
+        assert nb.value('len(img_shape.value)') > 0
+        nb.set('P["sw_ratio"]', 1.0)
+        assert nb.value('hash(img_shape.value)') != shape
+        nb.set('P["sw_ratio"]', 0.6)
+        # the Younger adult night: one cycle of 45 min, its size said
+        assert nb.value('len(CYCLE_ROWS)') == 1
+        assert '45 min in 1 cycle, 0.03 GB of signal (PSG)' in nb.value('lbl_night.value')
         # Add a cycle: the minutes of the next cycle of a typical night, the slow waves per minute of the last one
         nb.click('btn_add_cycle')
-        assert nb.value('get_cycles()[1]') == {s: {'minutes': m, 'sw_density': d, 'amp_scale': 1.0} for s, m, d in
-                                               [('W', 1.0, 0.0), ('N1', 1.5, 0.0), ('N2', 22.5, 2.1), ('N3', 10.0, 5.8),
-                                                ('R', 10.0, 0.0)]}
+        assert nb.value('get_cycles()[1]') == [{'stage': s, 'minutes': m, 'sw_density': d, 'amp_scale': 1.0}
+                                               for s, m, d in [('W', 1.0, 0.0), ('N1', 1.5, 0.0), ('N2', 22.5, 2.1),
+                                                               ('N3', 10.0, 5.8), ('R', 10.0, 0.0)]]
         assert '90 min in 2 cycles' in nb.value('lbl_night.value')
-        nb.click("CYCLE_ROWS[1]['remove']")
+        # four cycles on 32 electrodes: 0.71 GB, the memory note
+        nb.click('btn_add_cycle')
+        nb.click('btn_add_cycle')
+        nb.set('dd_montage', '32 electrodes')
+        assert '0.71 GB of signal' in nb.value('lbl_night.value') and 'About 3 times' in nb.value('lbl_night.value')
+        nb.set('dd_montage', 'PSG')
+        assert 'About 3 times' not in nb.value('lbl_night.value')
+        for _ in range(3):
+            nb.click("CYCLE_ROWS[1]['remove']")
         assert nb.value('len(CYCLE_ROWS)') == 1 and nb.value("CYCLE_ROWS[0]['remove'].disabled")
+        # Add a stage: an N2 column of 5 min at the end of the cycle (its slow waves per minute those of the cycle's
+        # N2), its menu changes its stage, its × removes it
+        nb.click("CYCLE_ROWS[0]['add']")
+        assert nb.value('get_cycles()[0][5]') == {'stage': 'N2', 'minutes': 5.0, 'sw_density': 2.1, 'amp_scale': 1.0}
+        assert '50 min in 1 cycle' in nb.value('lbl_night.value')
+        nb.set("CYCLE_ROWS[0]['columns'][5]['stage']", 'W')
+        assert nb.value('[c["stage"] for c in get_cycles()[0]]') == ['W', 'N1', 'N2', 'N3', 'R', 'W']
+        nb.click("CYCLE_ROWS[0]['columns'][5]['remove']")
+        assert nb.value('len(get_cycles()[0])') == 5 and '45 min in 1 cycle' in nb.value('lbl_night.value')
         # settings that cannot be simulated: said under the cycles, then by the preview
-        nb.run("CYCLE_ROWS[0]['fields'][('N2', 'minutes')].value = 0.7")
-        assert 'cycle 1, N2: 0.7 min is not a multiple of 0.5' in nb.value('lbl_night.value')
+        nb.set("CYCLE_ROWS[0]['columns'][2]['fields']['minutes']", 0.7)
+        assert 'cycle 1, column 3 (N2): 0.7 min is not a multiple of 0.5' in nb.value('lbl_night.value')
         nb.click('btn_preview')
         assert 'multiple of 0.5' in nb.value('lbl_preview.value')
         nb.run("set_blocks([{'stage': 'N3', 'minutes': 2.0, 'sw_density': 6.0}])")
+        assert nb.value("CYCLE_ROWS[0]['columns'][0]['remove'].disabled")       # the only column of the cycle
         nb.click('btn_preview')
         assert 'slow waves' in nb.value('lbl_preview.value') and nb.value('lbl_stale.value') == ''
         assert '2 min (1 cycle: N3 2)' in nb.value('lbl_preview.value')
         assert nb.value('img_trace.layout.display') == '' and nb.value('len(img_summary.value)') > 0
         assert nb.value('lbl_drawing.value') == ''
-        # the slider redraws the trace alone, the window menu too and fits the slider to the window
+        # the slider redraws the trace alone, the window slider too and fits the first one to the window
         trace, summary = nb.value('hash(img_trace.value)'), nb.value('hash(img_summary.value)')
         nb.set('sl_preview_start', 60)
         assert nb.value('hash(img_trace.value)') != trace and nb.value('hash(img_summary.value)') == summary
         trace = nb.value('hash(img_trace.value)')
-        nb.set('dd_window', 60)
+        nb.set('sl_window', 60)
         assert nb.value('hash(img_trace.value)') != trace and nb.value('hash(img_summary.value)') == summary
         assert nb.value('[sl_preview_start.step, sl_preview_start.max, sl_preview_start.value]') == [20, 60, 60]
         # a setting changed after the preview is said, and no longer once it is back
@@ -70,7 +97,10 @@ def test_lab_page(tmp_path):
         assert sweep_menu['Trough position, SD between waves'] == 'sw_trough_pos_sd'
         nb.set('txt_sweep', '60, 140')
         nb.click('btn_sweep')
-        assert set(nb.value('list(sel_datasets.value)')) == {'young', 'young_sw_ptp_uV_60', 'young_sw_ptp_uV_140'}
+        # section 3 selects for Load / Remove only; 5.1 ticks every dataset written since the lab folder was picked
+        assert nb.value('list(sel_datasets.value)') == []
+        assert set(nb.value('run_datasets()')) == {'young', 'young_sw_ptp_uV_60', 'young_sw_ptp_uV_140'}
+        assert '3 of 3 datasets ticked' in nb.value('lbl_run_datasets.value')
 
         nb.click('btn_untick_all')
         nb.set('METHOD_BOXES["carrier2011"]', True)
@@ -80,11 +110,21 @@ def test_lab_page(tmp_path):
         assert 'Done, 3 dataset(s) x 2 method(s), 0 failed' in nb.value('lbl_run.value')
         nb.click('btn_run')
         assert 'choose another run name' in nb.value('lbl_run.value')
+        # 5.1 now says the run that compared each dataset the same way, until the tolerance changes
+        assert 'compared in first (carrier2011, muehlroth2019)' in nb.value('box_run_datasets.children[2].value')
+        assert 'already compared' in nb.value('lbl_run_datasets.value')
+        nb.set('txt_tolerance', 200)
+        assert 'already compared' not in nb.value('lbl_run_datasets.value')
+        nb.set('txt_tolerance', 150)
+        nb.set('box_run_datasets.children[0]', False)             # untick young
+        assert nb.value('run_datasets()') == ['young_sw_ptp_uV_140', 'young_sw_ptp_uV_60']
+        assert '2 of 3 datasets ticked' in nb.value('lbl_run_datasets.value')
 
         nb.set('sel_datasets', ('young_sw_ptp_uV_60',))
         nb.click('btn_remove')
         nb.click('btn_remove_yes')
         assert nb.value('[o[1] for o in sel_datasets.options]') == ['young', 'young_sw_ptp_uV_140']
+        assert nb.value('run_datasets()') == ['young_sw_ptp_uV_140']           # the ticks kept
 
     assert not (lab / 'young_sw_ptp_uV_60.json').exists() and not (lab / 'young_sw_ptp_uV_60.edf').exists()
     meta = json.loads((lab / 'young_sw_ptp_uV_140.json').read_text(encoding='utf-8'))

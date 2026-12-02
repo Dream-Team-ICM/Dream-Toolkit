@@ -2,6 +2,7 @@
 to injected waves, the metrics, the known answer of the younger / older adult scenarios (Muehlroth & Werkle-Bergner
 2020: a fixed 75 uV threshold loses the small waves of older adults, the 1.25 x mean rule does not), and the figures.
 Synthetic signals only."""
+import json
 import sys
 from pathlib import Path
 
@@ -202,7 +203,47 @@ def test_figures_render():
     figures += [C.plot_preview_trace(d, 'F3', 10.0, window, spectrogram) for window in (5, 10, 20, 30, 60, 120)]
     figures += [C.plot_preview_summary(d, 'C3'), C.plot_preview_trace(w, 'Fz', 0.0), C.plot_preview_summary(w, 'Fz'),
                 C.plot_preview_trace(none, 'F3', 100.0, 120), C.plot_preview_summary(none, 'F3')]
+    # the mean wave beside the shape table: the defaults, small fast waves, a wave larger than the fixed axes
+    figures += [C.plot_wave_shape(S.DEFAULT_PARAMS), C.plot_wave_shape(S.scenario_params('Wake local sleep')),
+                C.plot_wave_shape({'sw_ptp_uV': 600.0, 'sw_ratio': 1.5, 'sw_d_neg_s': 2.0, 'sw_d_pos_s': 2.5,
+                                   'sw_trough_pos': 0.2})]
     assert all(isinstance(f, matplotlib.figure.Figure) for f in figures)
+    big = figures[-1].axes[0]
+    assert big.get_ylim()[1] >= 1.2 * 600 / 2.5 * 1.5 and big.get_xlim()[1] >= 4.5    # widened for a larger wave
     for f in figures:
         plt.close(f)
     assert set(C.method_colors()) == set(L.METHODS)
+
+
+def write_run(lab, run, tolerance_s, overrides, detections):
+    """A run folder as the page writes it: settings.json, one detections file per dataset x method scored."""
+    folder = lab / 'results' / run
+    (folder / 'detections').mkdir(parents=True)
+    (folder / 'settings.json').write_text(json.dumps({'tolerance_s': tolerance_s, 'overrides': overrides}),
+                                          encoding='utf-8')
+    for dataset, method in detections:
+        (folder / 'detections' / f'{dataset}__{method}.tsv').write_text('neg_peak_s\n', encoding='utf-8')
+
+
+def test_previous_comparisons(tmp_path):
+    assert C.previous_comparisons(tmp_path)[0].empty                     # no results folder yet
+    write_run(tmp_path, 'first', 0.15, {}, [('young', 'carrier2011'), ('young', 'muehlroth2019'),
+                                            ('older_x', 'carrier2011')])
+    # another tolerance, other values for muehlroth2019; a dataset name holding '__'
+    write_run(tmp_path, 'second', 0.2, {}, [('young', 'carrier2011')])
+    write_run(tmp_path, 'third', 0.15, {'muehlroth2019': {'reference': 'average'}},
+              [('young', 'muehlroth2019'), ('a__b', 'carrier2011')])
+    (tmp_path / 'results' / 'broken' / 'detections').mkdir(parents=True)
+    (tmp_path / 'results' / 'broken' / 'settings.json').write_text('{not json', encoding='utf-8')
+    previous, problems = C.previous_comparisons(tmp_path)
+    assert len(previous) == 6 and len(problems) == 1 and 'broken' in problems[0]
+    assert set(previous.loc[previous['dataset'] == 'a__b', 'method']) == {'carrier2011'}
+    methods = ['carrier2011', 'muehlroth2019']
+    # same tolerance and values: run first only (a method that failed wrote no detections: not counted)
+    assert C.already_compared(previous, 'young', methods, 0.15) == {'first': ['carrier2011', 'muehlroth2019']}
+    assert C.already_compared(previous, 'young', ['muehlroth2019'], 0.15) == {'first': ['muehlroth2019']}
+    assert C.already_compared(previous, 'young', methods, 0.2) == {'second': ['carrier2011']}
+    assert C.already_compared(previous, 'young', methods, 0.15, {'muehlroth2019': {'reference': 'average'}}) == {
+        'first': ['carrier2011'], 'third': ['muehlroth2019']}
+    assert C.already_compared(previous, 'older_x', ['muehlroth2019'], 0.15) == {}
+    assert C.already_compared(previous, 'new', methods, 0.15) == {}
