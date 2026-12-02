@@ -21,8 +21,10 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 from scipy import signal
 
+import quality_lib as QL                   # the toolkit's hypnospectrogram (multitaper, colour scale)
 import slowwave_lib as L
 import slowwave_sim_lib as S
+from edf_io_lib import draw_hypnogram      # the toolkit's hypnogram, one look everywhere
 
 DEFAULT_TOLERANCE_S = 0.15
 # the EEG row of the fixed clinical display scales (qc_rejected_epochs_lib.DISPLAY_SCALE_UV['EEG']), copied: that library
@@ -517,45 +519,78 @@ def trough_locked_power(x, sfreq, troughs_s, baseline_mask, freqs=TF_FREQS, wind
     return times, freqs, db, len(idx)
 
 
-def plot_preview_trace(dataset, channel, start_s=0.0, window_s=30.0):
-    """The first image of the generator's preview, redrawn when the window moves: a timeline of the whole dataset (where
-    the slow waves, distractors and artefacts were injected, the stages, the window of the trace), then the trace of
-    `channel` in linked-mastoid reference from `start_s` (fixed clinical scale, the ground truth shaded)."""
+def preview_spectrogram(dataset, channel, x=None):
+    """The spectrogram of `channel` (linked mastoids) over the whole dataset, the toolkit's hypnospectrogram one
+    (multitaper on 30 s columns, quality_lib): (frequencies, column edges in minutes, dB (µV²/Hz), frequencies x columns),
+    or None when the dataset is shorter than one column. Computed once per preview and channel by the page."""
+    x = preview_channel(dataset, channel) if x is None else x
+    if len(x) < int(L.EPOCH_S * dataset['sfreq']):
+        return None
+    f, t_hours, sxx = QL.compute_hypnospectrogram_sxx(x, dataset['sfreq'], fmin=0.5, fmax=30)
+    edges = np.arange(len(t_hours) + 1) * L.EPOCH_S / 60     # one column per 30 s, from the start
+    return f, edges, sxx
+
+
+def plot_preview_trace(dataset, channel, start_s=0.0, window_s=30.0, spectrogram=None):
+    """The first image of the generator's preview, redrawn when the window moves. Over the whole night, on one time axis
+    (minutes): the hypnogram, the spectrogram of `channel` (`spectrogram` = preview_spectrogram's result, computed here
+    when not given) and where the slow waves, distractors and artefacts were injected, the trace's window framed on
+    each; then the trace of `channel` in linked-mastoid reference from `start_s` over `window_s` (fixed clinical scale,
+    the ground truth shaded). Kept low, so it stays on the screen with the controls above it."""
     sfreq = dataset['sfreq']
     x = preview_channel(dataset, channel)
+    if spectrogram is None:
+        spectrogram = preview_spectrogram(dataset, channel, x)
     truth = dataset['truth']
-    fig = plt.figure(figsize=(13, 4.6), layout='constrained')
-    grid = fig.add_gridspec(2, 1, height_ratios=[0.5, 1])
+    fig = plt.figure(figsize=(13, 4.2), layout='constrained')
+    # a thin right column holds the spectrogram's colour scale: every panel keeps the same width (aligned in time)
+    grid = fig.add_gridspec(4, 2, height_ratios=[0.75, 0.8, 0.5, 1.4], width_ratios=[1, 0.012])
     a = min(max(0, int(round(start_s * sfreq))), len(x) - 1)
     b = min(len(x), a + int(round(window_s * sfreq)))
     t = np.arange(a, b) / sfreq
+    duration_min = len(x) / sfreq / 60
+    window_min = (t[0] / 60, t[-1] / 60)
 
-    # the timeline of the whole dataset: one row per kind of event (a tick at each one), the stages, the trace's window
-    ax = fig.add_subplot(grid[0])
-    duration = len(x) / sfreq
+    # the hypnogram (edf_io_lib.draw_hypnogram: REM in red), the trace's window shaded
+    ax_hyp = fig.add_subplot(grid[0, 0])
+    stages = dataset['stages']
+    draw_hypnogram(ax_hyp, np.arange(len(stages) + 1) * L.EPOCH_S / 60, stages, x_axis=False, fontsize=7)
+    ax_hyp.axvspan(*window_min, color=TRUTH_COLOR, alpha=0.25, linewidth=0)
+    ax_hyp.set_xlim(0, duration_min)
+    ax_hyp.set_title(f'{channel}: the night (the shaded window = the trace below)', fontsize=9)
+
+    # the spectrogram (the toolkit's colour scale: viridis, flat columns grey), the window's edges in white
+    ax = fig.add_subplot(grid[1, 0], sharex=ax_hyp)
+    if spectrogram is not None:
+        f, edges, sxx = spectrogram
+        sxx, norm, cmap = QL.spectrogram_colour_scale(sxx)
+        df = f[1] - f[0] if len(f) > 1 else 1.0
+        mesh = ax.pcolormesh(edges, np.r_[f - df / 2, f[-1] + df / 2], sxx, norm=norm, cmap=cmap, shading='flat')
+        bar = fig.colorbar(mesh, cax=fig.add_subplot(grid[1, 1]))
+        bar.set_label('dB (µV²/Hz)', fontsize=7)
+        bar.ax.tick_params(labelsize=7)
+    for edge in window_min:
+        ax.axvline(edge, color='white', linewidth=1)
+    ax.set_ylabel('Hz', fontsize=8)
+    ax.tick_params(labelsize=7, labelbottom=False)
+
+    # where the events were injected: one thin row per kind (a tick at each one), the window shaded
+    ax = fig.add_subplot(grid[2, 0], sharex=ax_hyp)
     for row, (kind, (name, color)) in enumerate(reversed(list(TRUTH_SHADES.items()))):
         events = truth[truth['kind'] == kind]
-        times = events['neg_peak_s'].fillna((events['start_s'] + events['end_s']) / 2)
-        ax.vlines(times, row - 0.35, row + 0.35, color=color, linewidth=1.5)
-    ax.set_yticks(range(len(TRUTH_SHADES)), [n for n, _ in reversed(list(TRUTH_SHADES.values()))], fontsize=8)
-    edge = 0.0
-    for block in dataset['blocks']:
-        end = edge + block['minutes'] * 60
-        ax.text((edge + min(end, duration)) / 2, len(TRUTH_SHADES) - 0.4, block['stage'], ha='center', va='bottom',
-                fontsize=8, color=TEXT_COLOR)
-        if edge > 0:
-            ax.axvline(edge, color=REFERENCE_LINE_COLOR, linewidth=0.8)
-        edge = end
-    ax.axvspan(t[0], t[-1], facecolor='none', edgecolor=TEXT_COLOR, linewidth=1.2)
-    ax.set_xlim(0, duration)
-    ax.set_ylim(-0.6, len(TRUTH_SHADES) + 0.1)
-    ax.set_title('Where the events were injected (the frame = the trace below)', fontsize=9)
-    ax.set_xlabel('Time (s)', fontsize=8)
+        times = events['neg_peak_s'].fillna((events['start_s'] + events['end_s']) / 2) / 60
+        ax.vlines(times, row - 0.4, row + 0.4, color=color, linewidth=1)
+    ax.set_yticks(range(len(TRUTH_SHADES)), [n for n, _ in reversed(list(TRUTH_SHADES.values()))], fontsize=7)
+    ax.axvspan(*window_min, color=TRUTH_COLOR, alpha=0.25, linewidth=0)
+    ax.set_xlim(0, duration_min)
+    ax.set_ylim(-0.6, len(TRUTH_SHADES) - 0.4)
+    ax.set_xlabel('Time (min)', fontsize=8)
     _style(ax)
+    ax.tick_params(labelsize=7)
     ax.grid(False)
 
     # the trace, with what the truth holds shaded (times at the origin of each event)
-    ax = fig.add_subplot(grid[1])
+    ax = fig.add_subplot(grid[3, 0])
     for kind, (name, color) in TRUTH_SHADES.items():
         rows = truth[(truth['kind'] == kind) & (truth['end_s'] > t[0]) & (truth['start_s'] < t[-1])]
         for r in rows.itertuples():
@@ -574,8 +609,9 @@ def plot_preview_trace(dataset, channel, start_s=0.0, window_s=30.0):
 def plot_preview_summary(dataset, channel):
     """The second image of the generator's preview, in linked-mastoid reference: the injected slow waves on `channel`
     aligned on their trough (noise-free) beside the power around those troughs on the signal as written (dB against the
-    stages holding slow waves), their topography (32 electrodes) or their PTP per channel (PSG), the PSD and the
-    time-frequency map of the whole dataset, and the distributions of the true PTP, negative half-wave and slopes."""
+    stages holding slow waves), their topography (32 electrodes) or their PTP per channel (PSG), the PSD, and the
+    distributions of the true PTP, negative half-wave and slopes. The spectrogram of the whole dataset is in the first
+    image (plot_preview_trace)."""
     sfreq = dataset['sfreq']
     x = preview_channel(dataset, channel)
     clean = preview_channel(dataset, channel, clean_signal(dataset))
@@ -626,7 +662,7 @@ def plot_preview_summary(dataset, channel):
     ax.set_ylabel('Frequency (Hz)', fontsize=8)
 
     # where the waves are: the topography of their mean negative peak, or their PTP per channel
-    ax = fig.add_subplot(grid[1, 0])
+    ax = fig.add_subplot(grid[1, 0:2])
     waves = tw[tw['kind'] == 'sw']
     if dataset['params']['montage'] == '32 electrodes' and not waves.empty:
         values = np.array([-waves[waves['channel'] == c]['true_neg_amp_uV'].mean() for c in eeg])
@@ -645,7 +681,7 @@ def plot_preview_summary(dataset, channel):
         _style(ax)
 
     # the PSD (uV^2/Hz, log guarded)
-    ax = fig.add_subplot(grid[1, 1])
+    ax = fig.add_subplot(grid[1, 2:4])
     f, p = signal.welch(x, sfreq, nperseg=min(len(x), int(4 * sfreq)))
     keep = (f >= 0.3) & (f <= 40)
     ax.loglog(f[keep], np.where(p[keep] > 0, p[keep], np.nan), color=TEXT_COLOR, linewidth=1.2)
@@ -653,19 +689,6 @@ def plot_preview_summary(dataset, channel):
     ax.set_xlabel('Frequency (Hz)', fontsize=8)
     ax.set_ylabel('µV²/Hz', fontsize=8)
     _style(ax)
-
-    # the time-frequency map of the whole dataset (display convention: viridis, dB (uV^2/Hz))
-    ax = fig.add_subplot(grid[1, 2:4])
-    nperseg = int(4 * sfreq)
-    if len(x) >= 2 * nperseg:
-        f, tt, sxx = signal.spectrogram(x, sfreq, nperseg=nperseg, noverlap=int(3 * sfreq))
-        keep = f <= 20
-        db = 10 * np.log10(np.where(sxx[keep] > 0, sxx[keep], np.nan))
-        mesh = ax.pcolormesh(tt, f[keep], db, cmap='viridis', shading='auto')
-        fig.colorbar(mesh, ax=ax, label='dB (µV²/Hz)')
-    ax.set_title(f'Time-frequency, {channel}', fontsize=9)
-    ax.set_xlabel('Time (s)', fontsize=8)
-    ax.set_ylabel('Frequency (Hz)', fontsize=8)
 
     # the distributions: what an absolute threshold cuts, and the slopes the detectors are compared with
     histograms = [(sw['true_ptp_uV'], f'True PTP on {channel} (µV)'),

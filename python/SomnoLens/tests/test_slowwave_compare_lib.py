@@ -173,6 +173,14 @@ def test_trough_locked_power_shows_a_burst_after_the_troughs():
     assert abs(db[f3, after] - db[f3, before]) < 2
 
 
+def test_preview_spectrogram_one_column_per_epoch():
+    d = S.generate(S.scenario_params('Younger adult'), max_minutes=2)          # 3 min: 6 epochs of 30 s
+    f, edges, sxx = C.preview_spectrogram(d, 'F3')
+    assert len(d['stages']) == 6 and np.allclose(edges, np.arange(7) * 0.5)      # minutes
+    assert sxx.shape == (len(f), 6) and f.min() >= 0.5 and f.max() <= 30
+    assert np.isfinite(sxx).all()
+
+
 def test_stage_mask():
     mask = C.stage_mask(['W', 'N2', 'N3'], 3 * 30 * 10, 10, ('N2', 'N3'))
     assert not mask[:300].any() and mask[300:].all()
@@ -188,10 +196,12 @@ def test_figures_render():
     w = S.generate(S.scenario_params('Wake local sleep'), max_minutes=1)
     ew = C.evaluate(w, ['andrillon2021', 'inventory_all'], dataset_name='wake')
     figures.append(C.plot_channel_metric(ew['metrics'], 'wake', '32 electrodes'))
-    # the generator's preview: PSG, 32 electrodes, no slow wave at all
+    # the generator's preview: PSG, 32 electrodes, no slow wave at all, every window of the page's menu
     none = S.generate(S.scenario_params('No slow waves'), max_minutes=1)
-    figures += [C.plot_preview_trace(d, 'F3', 10.0), C.plot_preview_summary(d, 'C3'),
-                C.plot_preview_trace(w, 'Fz', 0.0), C.plot_preview_summary(w, 'Fz'), C.plot_preview_summary(none, 'F3')]
+    spectrogram = C.preview_spectrogram(d, 'F3')
+    figures += [C.plot_preview_trace(d, 'F3', 10.0, window, spectrogram) for window in (5, 10, 20, 30, 60, 120)]
+    figures += [C.plot_preview_summary(d, 'C3'), C.plot_preview_trace(w, 'Fz', 0.0), C.plot_preview_summary(w, 'Fz'),
+                C.plot_preview_trace(none, 'F3', 100.0, 120), C.plot_preview_summary(none, 'F3')]
     assert all(isinstance(f, matplotlib.figure.Figure) for f in figures)
     for f in figures:
         plt.close(f)

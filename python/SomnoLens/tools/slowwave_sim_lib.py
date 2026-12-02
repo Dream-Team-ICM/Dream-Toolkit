@@ -23,6 +23,10 @@ background, so a sweep over one parameter compares like with like.
 A slow wave's trough lies at `sw_trough_pos` of its negative half-wave (0.5 = the middle, the half-sine of version 1).
 The trough positions draw from a 7th stream, only when their sd is above 0: a dataset written by version 1 regenerates
 identically.
+
+The night is a list of stage blocks. The page shows it as sleep cycles (W, N1, N2, N3, REM in that order, each with its
+minutes, slow waves per minute and amplitude factor): cycles_to_blocks / blocks_to_cycles go from one to the other, so
+the generator and the datasets keep their blocks.
 """
 import copy
 import datetime
@@ -70,9 +74,14 @@ DEFAULT_PARAMS = {
     'sfreq': 256,
     'recording_reference': 'ideal',          # or an electrode name (FCz, Cz, ...)
     'seed': 1,
-    # a dataset is a list of stage blocks; minutes in multiples of 0.5 (30 s epochs)
-    'blocks': [{'stage': 'N2', 'minutes': 25.0, 'sw_density': 2.5, 'amp_scale': 1.0},
-               {'stage': 'N3', 'minutes': 10.0, 'sw_density': 7.0, 'amp_scale': 1.0}],
+    # a dataset is a list of stage blocks; minutes in multiples of 0.5 (30 s epochs). By default one sleep cycle of
+    # 45 min (CYCLE_DEFAULTS[0], half a classical cycle so the preview stays fast), 2.1 and 5.8 slow waves per minute of
+    # N2 and N3: ~3.8 per minute of N2 + N3 as measured in younger adults (scenario Younger adult)
+    'blocks': [{'stage': 'W', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0},
+               {'stage': 'N1', 'minutes': 2.5, 'sw_density': 0.0, 'amp_scale': 1.0},
+               {'stage': 'N2', 'minutes': 17.5, 'sw_density': 2.1, 'amp_scale': 1.0},
+               {'stage': 'N3', 'minutes': 15.0, 'sw_density': 5.8, 'amp_scale': 1.0},
+               {'stage': 'R', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0}],
     # slow waves: PTP on F3 in linked-mastoid reference (a global wave from the nominal origin), mean and sd
     'sw_ptp_uV': 123.0, 'sw_ptp_sd_uV': 30.0,
     'sw_ratio': 0.6, 'sw_ratio_sd': 0.1,     # height of the positive half-wave / depth of the negative one
@@ -107,21 +116,30 @@ SCENARIOS = {
     'Younger adult': {
         'source': 'Muehlroth et al. 2019 (Sci Rep), Results and Fig. 4a; Muehlroth & Werkle-Bergner 2020, Table 2: '
                   'frontal slow oscillations in linked-mastoid reference, median PTP ~123 uV, ~0.79 Hz, ~3.8 /min of '
-                  'NREM. The N2 / N3 split, the per-stage densities and the distractors are first guesses.',
+                  'NREM. One sleep cycle of 45 min (half a classical one); the N2 / N3 densities (2.1 / 5.8 per min) '
+                  'keep ~3.8 /min of N2 + N3. The stage durations, the N2 / N3 split and the distractors are first '
+                  'guesses.',
         'params': {'distractor_density': 6.0},
     },
     'Older adult': {
-        'source': 'Same papers: median PTP ~75 uV, ~0.78 Hz, ~3.6 /min of NREM, little N3 (3.8 % of TST). The N2 / N3 '
-                  'split, the per-stage densities and the distractors are first guesses.',
+        'source': 'Same papers: median PTP ~75 uV, ~0.78 Hz, ~3.6 /min of NREM, little N3 (3.8 % of TST). One sleep '
+                  'cycle of 45 min with 1.5 min of N3 (3.75 % of sleep); the N2 / N3 densities (3.4 / 6.5 per min) give '
+                  '~3.6 /min of N2 + N3. The stage durations, the N2 / N3 split and the distractors are first guesses.',
         'params': {'sw_ptp_uV': 75.0, 'sw_ptp_sd_uV': 20.0, 'sw_d_pos_s': 0.73, 'distractor_density': 6.0,
-                   'blocks': [{'stage': 'N2', 'minutes': 30.0, 'sw_density': 3.4, 'amp_scale': 1.0},
-                              {'stage': 'N3', 'minutes': 2.0, 'sw_density': 6.5, 'amp_scale': 1.0}]},
+                   'blocks': [{'stage': 'W', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0},
+                              {'stage': 'N1', 'minutes': 4.0, 'sw_density': 0.0, 'amp_scale': 1.0},
+                              {'stage': 'N2', 'minutes': 26.5, 'sw_density': 3.4, 'amp_scale': 1.0},
+                              {'stage': 'N3', 'minutes': 1.5, 'sw_density': 6.5, 'amp_scale': 1.0},
+                              {'stage': 'R', 'minutes': 8.0, 'sw_density': 0.0, 'amp_scale': 1.0}]},
     },
     'No slow waves': {
-        'source': 'Negative control: the Younger adult background and distractors with no slow wave.',
+        'source': 'Negative control: the Younger adult night, background and distractors with no slow wave.',
         'params': {'distractor_density': 6.0,
-                   'blocks': [{'stage': 'N2', 'minutes': 25.0, 'sw_density': 0.0, 'amp_scale': 1.0},
-                              {'stage': 'N3', 'minutes': 10.0, 'sw_density': 0.0, 'amp_scale': 1.0}]},
+                   'blocks': [{'stage': 'W', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0},
+                              {'stage': 'N1', 'minutes': 2.5, 'sw_density': 0.0, 'amp_scale': 1.0},
+                              {'stage': 'N2', 'minutes': 17.5, 'sw_density': 0.0, 'amp_scale': 1.0},
+                              {'stage': 'N3', 'minutes': 15.0, 'sw_density': 0.0, 'amp_scale': 1.0},
+                              {'stage': 'R', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0}]},
     },
     'Trains in N3': {
         'source': 'First guess: slow oscillations in trains of 3 to 8 waves (~0.8 Hz), dense N3.',
@@ -226,6 +244,91 @@ def stages_per_epoch(blocks):
     for b in blocks:
         out += [b['stage']] * int(round(b['minutes'] * 60 / EPOCH_S))
     return out
+
+
+# --- the night as sleep cycles (how the page shows the blocks) -----------------------------------------------------
+
+STAGE_NAMES = {'W': 'W', 'N1': 'N1', 'N2': 'N2', 'N3': 'N3', 'R': 'REM'}
+# the minutes of each stage in the successive cycles of a typical night: less N3 and more REM from cycle to cycle, on a
+# 45 min base (a classical cycle lasts ~90 min, halved so the preview stays fast). The W of cycle 1 is the sleep
+# latency, the later ones a brief awakening between cycles. The last row is repeated for cycles 5 and beyond.
+CYCLE_DEFAULTS = [{'W': 5.0, 'N1': 2.5, 'N2': 17.5, 'N3': 15.0, 'R': 5.0},
+                  {'W': 1.0, 'N1': 1.5, 'N2': 22.5, 'N3': 10.0, 'R': 10.0},
+                  {'W': 1.0, 'N1': 1.5, 'N2': 25.0, 'N3': 5.0, 'R': 12.5},
+                  {'W': 1.0, 'N1': 1.5, 'N2': 27.5, 'N3': 0.0, 'R': 15.0}]
+
+
+def empty_cycle():
+    """A cycle with every stage at 0 min: {stage: {minutes, sw_density, amp_scale}} for each stage of STAGES."""
+    return {stage: {'minutes': 0.0, 'sw_density': 0.0, 'amp_scale': 1.0} for stage in STAGES}
+
+
+def blocks_to_cycles(blocks):
+    """The blocks shown as cycles: a new cycle starts when a block's stage does not come after the previous block's in
+    W, N1, N2, N3, REM. Two cycles that only follow each other in that order (N2 alone, then N3 alone) come back as one:
+    the same signal."""
+    cycles, last = [], None
+    for b in complete_params({'blocks': blocks})['blocks']:
+        rank = STAGES.index(b['stage'])
+        if last is None or rank <= last:
+            cycles.append(empty_cycle())
+        cycles[-1][b['stage']] = {'minutes': float(b['minutes']), 'sw_density': float(b['sw_density']),
+                                  'amp_scale': float(b['amp_scale'])}
+        last = rank
+    return cycles
+
+
+def cycles_to_blocks(cycles):
+    """The blocks of `cycles`, each stage of a cycle with minutes above 0 in the order of STAGES. Raises ValueError naming
+    the cycle and the stage of every problem."""
+    blocks, problems = [], []
+    if not cycles:
+        problems.append('no sleep cycle')
+    for k, cycle in enumerate(cycles, 1):
+        found = 0
+        for stage in STAGES:
+            v = cycle.get(stage) or {'minutes': 0.0}
+            minutes = float(v['minutes'])
+            if minutes < 0 or abs(minutes * 2 - round(minutes * 2)) > 1e-9:
+                problems.append(f'cycle {k}, {STAGE_NAMES[stage]}: {minutes:g} min is not a multiple of 0.5 '
+                                f'(30 s epochs)')
+            elif minutes > 0:
+                found += 1
+                blocks.append({'stage': stage, 'minutes': minutes, 'sw_density': float(v.get('sw_density', 0.0)),
+                               'amp_scale': float(v.get('amp_scale', 1.0))})
+            if v.get('sw_density', 0.0) < 0 or v.get('amp_scale', 1.0) < 0:
+                problems.append(f'cycle {k}, {STAGE_NAMES[stage]}: negative density or amplitude factor')
+        if not found and not any(f'cycle {k},' in p for p in problems):
+            problems.append(f'cycle {k} is empty (every stage at 0 min)')
+    if problems:
+        raise ValueError('; '.join(problems))
+    return blocks
+
+
+def next_cycle(cycles):
+    """The cycle "Add a cycle" appends: the minutes of the next row of CYCLE_DEFAULTS (the last row from cycle 4 on), the
+    slow waves per minute and amplitude factors of the last cycle."""
+    new = empty_cycle()
+    minutes = CYCLE_DEFAULTS[min(len(cycles), len(CYCLE_DEFAULTS) - 1)]
+    for stage in STAGES:
+        if cycles:
+            new[stage]['sw_density'] = float(cycles[-1][stage]['sw_density'])
+            new[stage]['amp_scale'] = float(cycles[-1][stage]['amp_scale'])
+        new[stage]['minutes'] = minutes[stage]
+    return new
+
+
+MEMORY_NOTE_GB = 1.0
+
+
+def signal_gb(params):
+    """The size of a dataset's signal in GB (written channels x samples x 8 bytes), from its settings, before generating:
+    a long night on 32 electrodes takes memory (the preview copies part of it)."""
+    p = complete_params(params)
+    names = MONTAGES.get(p['montage'], [])
+    n_channels = len(names) - (p['recording_reference'] in names)
+    minutes = sum(float(b.get('minutes', 0)) for b in p['blocks'])
+    return n_channels * minutes * 60 * float(p['sfreq']) * 8 / 1e9
 
 
 # --- spatial model -------------------------------------------------------------------------------------------------

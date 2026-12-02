@@ -166,8 +166,68 @@ def test_write_read_and_regenerate(tmp_path):
 
 def test_shortened_dataset_regenerates_as_itself():
     d = S.generate(S.scenario_params('Younger adult'), max_minutes=2)
-    assert [b['minutes'] for b in d['params']['blocks']] == [1.5, 0.5]
+    assert [b['minutes'] for b in d['params']['blocks']] == [0.5, 0.5, 1.0, 0.5, 0.5]     # each block kept >= 0.5 min
     assert np.array_equal(S.generate(d['params'])['data'], d['data'])
+
+
+# --- the night as sleep cycles (phase 4c) --------------------------------------------------------------------------
+
+def test_cycles_and_blocks_there_and_back():
+    for name in S.SCENARIOS:
+        blocks = S.scenario_params(name)['blocks']
+        assert len(S.blocks_to_cycles(blocks)) == 1
+        assert S.cycles_to_blocks(S.blocks_to_cycles(blocks)) == blocks
+    # a dataset written before the cycles (N2 then N3) is one cycle; a stage coming back starts the next one
+    former = [{'stage': 'N2', 'minutes': 25.0, 'sw_density': 2.5, 'amp_scale': 1.0},
+              {'stage': 'N3', 'minutes': 10.0, 'sw_density': 7.0, 'amp_scale': 1.0},
+              {'stage': 'N2', 'minutes': 5.0, 'sw_density': 1.0, 'amp_scale': 0.8},
+              {'stage': 'R', 'minutes': 3.0, 'sw_density': 0.0, 'amp_scale': 1.0}]
+    cycles = S.blocks_to_cycles(former)
+    assert len(cycles) == 2 and cycles[0]['N3']['minutes'] == 10.0 and cycles[1]['N2']['amp_scale'] == 0.8
+    assert cycles[0]['R']['minutes'] == 0.0 and cycles[1]['N3']['minutes'] == 0.0
+    assert S.cycles_to_blocks(cycles) == former
+
+
+def test_cycle_checks_name_the_cycle_and_the_stage():
+    good = S.blocks_to_cycles(S.DEFAULT_PARAMS['blocks'])[0]
+    wrong = {**good, 'N2': {'minutes': 0.7, 'sw_density': 2.0, 'amp_scale': 1.0}}
+    with pytest.raises(ValueError, match=r'cycle 2, N2: 0\.7 min is not a multiple of 0\.5'):
+        S.cycles_to_blocks([good, wrong])
+    with pytest.raises(ValueError, match='cycle 2 is empty'):
+        S.cycles_to_blocks([good, S.empty_cycle()])
+    with pytest.raises(ValueError, match='cycle 1, REM: negative density'):
+        S.cycles_to_blocks([{**good, 'R': {'minutes': 5.0, 'sw_density': -1.0, 'amp_scale': 1.0}}])
+    with pytest.raises(ValueError, match='no sleep cycle'):
+        S.cycles_to_blocks([])
+
+
+def test_add_a_cycle_follows_a_typical_night():
+    cycles = [S.next_cycle([])]
+    assert {s: v['minutes'] for s, v in cycles[0].items()} == S.CYCLE_DEFAULTS[0]
+    cycles[0]['N3'].update(sw_density=6.0, amp_scale=0.9)
+    for _ in range(5):
+        cycles.append(S.next_cycle(cycles))
+    assert [c['N3']['minutes'] for c in cycles] == [15.0, 10.0, 5.0, 0.0, 0.0, 0.0]     # the last row from cycle 4 on
+    assert [c['R']['minutes'] for c in cycles] == [5.0, 10.0, 12.5, 15.0, 15.0, 15.0]
+    assert all(sum(v['minutes'] for v in c.values()) == 45.0 for c in cycles)
+    assert cycles[1]['N3']['sw_density'] == 6.0 and cycles[1]['N3']['amp_scale'] == 0.9   # copied from the last cycle
+
+
+@pytest.mark.parametrize('name, measured', [('Younger adult', 3.8), ('Older adult', 3.6)])
+def test_night_scenarios_keep_the_measured_density(name, measured):
+    """Muehlroth et al. 2019 / Muehlroth & Werkle-Bergner 2020: ~3.8 and ~3.6 slow waves per minute of N2 + N3."""
+    nrem = [b for b in S.scenario_params(name)['blocks'] if b['stage'] in ('N2', 'N3')]
+    density = sum(b['minutes'] * b['sw_density'] for b in nrem) / sum(b['minutes'] for b in nrem)
+    assert density == pytest.approx(measured, abs=0.05)
+    assert sum(b['minutes'] for b in S.scenario_params(name)['blocks']) == 45.0
+
+
+def test_signal_size():
+    cap = S.cycles_to_blocks([S.next_cycle([])] * 10)                     # 7.5 h
+    assert S.signal_gb({'montage': '32 electrodes', 'blocks': cap}) == pytest.approx(32 * 450 * 60 * 256 * 8 / 1e9)
+    assert S.signal_gb({'montage': '32 electrodes', 'recording_reference': 'Cz', 'blocks': cap}) == pytest.approx(
+        31 * 450 * 60 * 256 * 8 / 1e9)
+    assert S.signal_gb(S.scenario_params('Younger adult')) < S.MEMORY_NOTE_GB
 
 
 @pytest.mark.parametrize('name', list(S.SCENARIOS))

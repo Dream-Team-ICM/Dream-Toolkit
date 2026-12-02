@@ -473,3 +473,11 @@ Asked after the user's checks of phase 4b on *Younger adult* and *No slow waves*
   cycle field, the Window menu (trace redrawn, slider step and end), the sweep menu's full names.
 - The tests built on the *Younger adult* scenario are rerun: its night changes (W, N1, REM added), their expected values
   may need it.
+
+### Done (2026-12-02)
+
+Implemented as above (confirmed by the user on 2026-12-02). The version-1 fingerprints are unchanged, Voila renders the
+page in 4 s. Measured on the 45 min default cycle: the spectrogram 0.1 s (once per preview and channel), the first image
+0.3 s. The night's length and a wrong cycle value are said under the cycles as they are typed. Seen on the first night,
+to keep in mind: the distractors are placed per minute of the whole night, so W, N1 and REM get them too (their density
+is one setting for every stage, as before the cycles).
