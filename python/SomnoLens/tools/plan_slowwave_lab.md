@@ -191,6 +191,9 @@ folder.
 4b. Slopes, trough position, trough-locked time-frequency, preview on demand (section 12). Quick + standard tests.
 4c. Night structure in cycles, the Mean / SD table, the preview's window and hypnospectrogram (section 13). Quick +
     standard tests.
+4d. Free stage columns in a cycle, the preview's controls, the size of a dataset, the slow-wave shape described, a
+    table of the datasets to compare (section 14). Quick + standard tests.
+4e. The background by stage, generator version 3 (section 14). Quick + standard tests.
 5. Documentation: SPEC (the page and its libraries, the catalogue, *Tests*; *Planned modules → Slow-wave and spindle
    extraction* updated; two TODOs: *Bernardi 2018 on high-density montages* and *Slow waves on bipolar derivations*,
    section 10), CLAUDE.md one line (to confirm).
@@ -481,3 +484,156 @@ page in 4 s. Measured on the 45 min default cycle: the spectrogram 0.1 s (once p
 0.3 s. The night's length and a wrong cycle value are said under the cycles as they are typed. Seen on the first night,
 to keep in mind: the distractors are placed per minute of the whole night, so W, N1 and REM get them too (their density
 is one setting for every stage, as before the cycles).
+
+## 14. Phases 4d and 4e: free stage columns, the datasets of a run, a background by stage (asked 2026-12-02)
+
+Eight remarks after phase 4c, settled with the user on 2026-12-02. Two phases, each its own commit: **4d** the page
+(points 1 to 5 and 7), **4e** version 3 of the generator (point 8). Point 6 (where the slow waves start) is not done
+now: a SPEC TODO at phase 5.
+
+### 4d.1 Night structure: free stage columns (point 1)
+
+- Each column of a cycle has its own stage menu (W, N1, N2, N3, REM) on top and a × under it (greyed when the cycle has
+  one column left). Under each cycle, **Add a stage** (a column at the end of the cycle) and **Remove cycle** (was
+  *Remove*). Any sequence can be typed (N3 → N2 → REM, an awakening in the middle of a cycle).
+
+  ```
+  Cycle 1          [W ▾]  [N1 ▾]  [N2 ▾]  [N3 ▾]  [REM ▾]
+  minutes            5     2.5    17.5     15      5
+  slow waves /min    0      0      2.1     5.8     0
+  amplitude ×        1      1       1       1      1
+                     ×      ×       ×       ×      ×
+  [+ Add a stage]  [- Remove cycle]
+  ```
+
+- A new column: N2, 5 min, the slow waves per minute and the amplitude factor of the cycle's last N2 column (0 and 1
+  when it has none). To annotate if another default suits better.
+- A cycle becomes an ordered list of columns ({stage, minutes, sw_density, amp_scale}), the generator's stage blocks in
+  a row. `cycles_to_blocks` keeps the columns above 0 min in their order and writes in each block the number of its
+  cycle (`'cycle': k`, a key the generator does not read). `blocks_to_cycles` groups by that key, so a night comes back
+  exactly as typed (the former limit, two cycles shown back as one, goes). Blocks without the key (every dataset
+  written so far, the scenarios) keep today's rule: a new cycle when a stage does not come after the previous one in
+  W, N1, N2, N3, REM. **Every dataset already written regenerates identically**: the blocks the generator reads do not
+  change.
+- *Add a cycle* as today: the columns of the next row of `CYCLE_DEFAULTS` in the order W, N1, N2, N3, REM, each stage
+  with the slow waves per minute and amplitude of the last cycle (its last column of that stage).
+- The checks name the cycle and the column (*cycle 2, column 6 (N2): 0.7 min is not a multiple of 0.5*). The help line
+  under the cycles says how the columns work.
+
+### 4d.2 Preview controls (points 2 and 3)
+
+- The orange *Settings changed since the preview* line moves above the Preview button.
+- The window becomes a slider: *Window (s)* over 5, 10, 20, 30, 60, 120 (`SelectionSlider`, default 30), under the
+  channel menu and above *Trace from (s)*. The trace is redrawn when it is released, like the other slider.
+
+### 4d.3 The size of a dataset (point 4)
+
+Not a bug: the note appeared above 1 GB of signal, 4.5 h on 32 electrodes at 256 Hz (6 cycles of 45 min; 4 cycles =
+0.7 GB). Measured: simulating takes about 3 times the signal in memory (45 min on 32 electrodes: 0.18 GB of signal,
+0.54 GB at the peak, 3.6 s). So:
+- the line under the cycles always gives the size: *The night: 180 min in 4 cycles, 0.71 GB of signal (32
+  electrodes).*;
+- the orange note from 0.5 GB of signal (`MEMORY_NOTE_GB = 0.5`): *about 3 times as much memory while it is
+  simulated: the preview and the run take memory and time.* Measured again after phase 4e.
+
+### 4d.4 The slow-wave shape described (point 5)
+
+- A fourth column in the Mean / SD table, short:
+  - PTP on F3 (µV): *trough to positive peak, F3 against linked mastoids*;
+  - Positive / negative: *positive peak height / trough depth (0.6 = 60 %)*;
+  - Negative half (s): *from the down-going to the up-going zero crossing*;
+  - Positive half (s): *from the up-going zero crossing to the end of the wave*;
+  - Trough position: *where the trough lies in the negative half (0.5 = the middle, lower = a steeper descent)*.
+- A small schematic of the mean wave beside the table (`slowwave_compare_lib.plot_wave_shape(params)`, about 4 × 2 in,
+  in an Image widget): the wave of the means (`wave_template`), the PTP as a vertical arrow, the two half-waves as
+  brackets with their durations, the trough marked with its position, the positive peak with the ratio. Fixed axes
+  (±200 µV, 2.5 s, widened when the wave is larger), so changing a mean changes the drawing. Redrawn when a mean
+  changes (about 0.1 s, to measure). Drawn when the page opens: one small image in an Image widget (the Output widget
+  is what stopped Voila).
+
+### 4d.5 The datasets of a run (point 7)
+
+- Section 3's list only serves *Load its settings* and *Remove datasets* (nothing selected by default). Section 5 gets
+  its own table, **5.1 Datasets to compare**, one row per dataset of the lab folder:
+
+  ```
+  [✓] young               PSG, 45 min, Younger adult        compared in run_20261202_1530 (carrier2011, muehlroth2019)
+  [✓] young_sw_ptp_uV_60  PSG, 45 min, sweep sw_ptp_uV = 60
+  [ ] cap_local           32 electrodes, 20 min, Wake local sleep
+  [Tick all] [Untick all]    2 of 3 datasets ticked.
+  ⚠ young was already compared with ticked methods, the same tolerance and the same values (run_20261202_1530): the
+    run computes it again in its own folder.
+  ```
+
+- Ticks: all ticked when the lab folder is picked, a dataset added later is ticked, the ticks are kept otherwise.
+- *Compared in*: the runs of `results/` holding the detections of that dataset by a ticked method
+  (`detections/<dataset>__<method>.tsv`: a method that failed does not count), with the same tolerance and the same
+  values for that method (`settings.json`). Two functions in `slowwave_compare_lib`: `previous_comparisons(lab_folder)`
+  (one row per run × dataset × method; an unreadable `settings.json` is said in orange) and `already_compared(...)`.
+  Updated when the datasets, the ticked methods, the tolerance or the Advanced values change, and after a run.
+  Informative only: it blocks nothing (each run is a folder of its own).
+- *Run comparison* takes the ticked datasets, in the order of the table.
+
+### 4e. The background by stage (point 8, generator version 3)
+
+Today the background is the same in every stage (one 1/f noise, alpha only in W and only at Oz, spindles faint from
+F3): the hypnospectrogram shows the slow waves and little else.
+
+- A new setting `background`: `'by stage'` (the scenarios and the page) or `'uniform'` (versions 1 and 2: `bg_uV`,
+  `bg_exponent`, `alpha_uV`, `spindle_density`, `spindle_uV`, `distractor_density`, the same in every stage).
+  `DEFAULT_PARAMS['background'] = 'uniform'`: a dataset written before version 3 has no such key and **regenerates
+  identically** (the version-1 fingerprints, plus a version-2 one taken before the change). `LIB_VERSION = 3`.
+- In 2.4, a *Background* menu: *by stage*, or *the same in every stage (versions 1–2)* for a dataset loaded from
+  before. *By stage* shows a table, stages in columns, each value at the source's origin:
+
+  ```
+                                W     N1    N2    N3    REM
+  1/f noise (µV)               10    10    12    14     8
+  1/f exponent                 1.6   2.0   2.4   2.8   2.2
+  alpha at Oz (µV, 8-12 Hz)    12     4     0     0     2
+  theta at Cz (µV, 4-7 Hz)      2     8     4     2     6
+  beta at Cz (µV, 15-30 Hz)     4     2     1    0.5    2
+  spindles (/min)               0     0     4     2     0
+  spindle amplitude (µV)       20    20    20    15    20
+  distractors (/min)            0     2     6    10     1
+  ```
+
+  First guesses to annotate, guided by the AASM stage definitions (alpha in W, theta in N1 and REM, spindles in N2,
+  delta in N3) and Lendner et al. 2020 (the aperiodic slope is steeper in sleep than in wake). They are tuned on the
+  hypnospectrogram of the default night, compared by eye with the user's example, and that image is shown to the user
+  before staging. *Shared between sites*, *Amplifier floor* and the distractors' amplitude × and duration × stay one
+  value each.
+- How it is built:
+  - the 1/f noise is generated block by block with the spectrum of its stage (the same spatial model: 8 smooth sources
+    whose origins are drawn once, an independent part per electrode), blended over 1 s at each stage change with
+    equal-power weights, so its amplitude has neither a dip nor a step;
+  - alpha, theta and beta: one smooth spectral bump each (10, 5.5 and 20 Hz) over the night, multiplied by the
+    amplitude of the stage, ramped over 1 s at a change. Alpha from Oz with an 8 cm spread (O1 71 %, F3 14 % through
+    the mastoids), theta from Cz (8 cm: C3 59 %, F3 41 %), beta from Cz (10 cm, broad);
+  - spindles per stage, half slow and frontal (11–13 Hz, Fz, 6 cm: F3 64 %), half fast and central (13–15 Hz, Cz,
+    6 cm): the sigma band shows on F3 as on C3;
+  - distractors per minute of each stage (none in W: the remark of phase 4c);
+  - two more random streams (theta, beta): `spawn(9)` keeps the seven of today, so a sweep still compares like with
+    like.
+- Scenarios: all take `'by stage'` and the table. *Younger adult*, *Older adult*, *No slow waves*: their 6 distractors
+  per minute of the whole night give way to the distractors row (265 instead of 270 on the default night). *Wake local
+  sleep*: its W column keeps its current values (1/f 8 µV, alpha 10 µV). *Trains in N3* and *Isolated waves in N2* get
+  the distractors of their stage (10 and 6 /min, today 0): to annotate if they should stay without.
+- Not in this phase: sweeping a cell of the stage table (the sweep menu keeps the single settings).
+
+### Point 6 (where the slow waves start): later
+
+Global waves start around FCz (± 1 cm), local waves around a random electrode of the cap (`local_share`, 0 by default).
+A setting for the origin of the global waves and a region for the local ones goes to SPEC as a TODO (phase 5).
+
+### Tests (proposed level: quick + the page, `-m toolsw`, plus the page conventions and its execution, a Voila render)
+
+- 4d: cycles as columns there and back (the `cycle` key; former blocks still by the order rule; a cycle N3 → N2 → REM),
+  the new column's default, the checks naming the column, `signal_gb` and the note at 0.5 GB,
+  `previous_comparisons` / `already_compared` on a results folder built by hand (a failed method does not count, nor
+  another tolerance), `plot_wave_shape`. The page: Add a stage, a column's menu and its ×, the window slider, the run
+  table (ticks, the note after a run, a run on the ticked datasets only), section 3's selection apart.
+- 4e: version-1 and version-2 fingerprints unchanged; `'uniform'` written = absent; by stage: the PSD slope steeper in
+  N3 than in W, alpha on O1 in W, sigma on F3 in N2 above REM, no step at a stage change (the sd over 1 s windows
+  around it), a sweep over `sw_ptp_uV` keeps the background; every scenario valid; the page's background menu (the
+  table or the single fields).
