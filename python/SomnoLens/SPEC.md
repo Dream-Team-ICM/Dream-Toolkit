@@ -2,7 +2,7 @@
 
 ## Project overview
 
-**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, near-identical channels, preprocessing with epoch flagging and rejection, spectral features. The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
+**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, near-identical channels, preprocessing with epoch flagging and rejection, spectral features. A lab page, outside the chain, compares slow-wave detection methods on simulated recordings (*Tool descriptions → Lab*). The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
 
 **Name**: SomnoLens since 2026-10-29, formerly `Inspect_EDF` (the name of its first tool; the tool-1 files `1_inspect_edf_*` keep it). The conda environment was renamed `inspect_edf` → `somnolens` at the same time. Always write "SomnoLens" next to "EEG" or "sleep": "somnolens" is a common word (sleepiness in Danish, Swedish, Norwegian). Reports written before the rename keep the former absolute paths.
 
@@ -43,6 +43,9 @@ SomnoLens/
 │   ├── preprocessing_lib.py                     # Tool 7's preprocessing, flagging, tables + figures, shared with 0 (+ 8 via qc lib)
 │   ├── autoreject_lib.py                        # Tool 8bis's decision rule, tables + figures, shared with 0
 │   ├── spectral_lib.py                          # Tool 9's spectral features, tables, figures + report pieces, shared with 0
+│   ├── slowwave_sim_lib.py                      # Slow-wave lab: simulated datasets with a known ground truth (generator, scenarios)
+│   ├── slowwave_lib.py                          # Slow-wave lab: re-referencing, detectors, selection rules, catalogue of methods
+│   ├── slowwave_compare_lib.py                  # Slow-wave lab: scoring against the truth, metrics, figures, report
 │   ├── 1_inspect_edf_voila.ipynb                # EDF parameter inspector (Voila GUI)
 │   ├── 1_inspect_edf_perdataset.py              # Batch EDF inspection per dataset
 │   ├── 1_inspect_edf_perparticipant.py          # Batch EDF inspection per participant
@@ -64,6 +67,7 @@ SomnoLens/
 │   ├── ui_lib.py                                # The look of every Voila page: headers, colours, buttons, widths, progress bars
 │   ├── 8bis_reject_automatically_voila.ipynb   # Automatic epoch rejection (channel-first then epoch, Voila GUI)
 │   ├── 9_spectral_features_voila.ipynb        # Spectral features: band power + aperiodic fit (Voila GUI)
+│   ├── lab_slowwave_detectors_voila.ipynb     # Lab, outside the chain: slow-wave detectors compared on simulated signals
 │   ├── generate_test_data.py                  # Inject controlled defects into a clean EDF (test fixtures; its
 │   │                                          # injectors are reused by tests/synthetic.py)
 │   ├── test_data/                             # Real EDF fixtures + generated defective files + manifest (local
@@ -363,7 +367,7 @@ a test is added or changed).
 change that only adds tests or touches no tool: quick; a change to a tool: standard on that tool and its
 downstream ones; before a merge or after a change to a shared module: full). **Tool markers** `tool0`, `tool1`,
 `tool3`, `tool3bis`, `tool4`, `tool5`, `tool5bis`, `tool6`, `tool6bis`, `tool7`, `tool8`, `tool8bis`, `tool9` select the tests
-of the tools concerned. Selection rule: the modified tool + every tool downstream in the chain
+of the tools concerned (`toolsw`: the slow-wave lab, outside the chain, ~30 s). Selection rule: the modified tool + every tool downstream in the chain
 (5 → 5bis → 6 → 7 → 8bis → 8 → 9) + every tool importing a modified shared module
 (`participant_selection_lib` → 5 to 9, `qc_rejected_epochs_lib` → 0, 8, 8bis, 9, `edf_io_lib` → 0, 1, 1bis, 3, 3bis,
 5 to 9 (every library imports it: custom stages, the hypnogram), `recording_lib` / `brainvision_lib` / `curry_lib` → every tool
@@ -536,6 +540,17 @@ test must point it at a copied `preproc_epo`.
   band-pass ran twice before 2026-11-19), `test_quality_lib.py`, `test_preprocessing_lib.py` (+ tool 7's band-pass equal to
   MNE's zero-phase filter), `test_autoreject_settings.py`, `test_spectral_settings.py` and `test_study_files_lib.py` (quick:
   the comparisons, the records, the fingerprint).
+- the slow-wave lab (marker `toolsw`, synthetic signals only, *Tool descriptions → Lab*): `test_slowwave_sim_lib.py`
+  (quick: the seed, the truth against the signal, the F3 amplitude in linked mastoids, the mastoid fraction, trains, local
+  waves, propagation, the recording reference, the files read back, the cycles and blocks there and back, the versions-1
+  and -2 fingerprints taken before each change, the background by stage: each stage's spectrum, no step at a change, the
+  noise kept when a reference electrode is added), `test_slowwave_lib.py` (quick: each detector finds clean waves, the
+  re-references, YASA's slope, the rules on hand-made tables, Claudia's inventory loop, the papers' values equal to the
+  rules' defaults, a changed value reaching its detector or rule, the presets, the philosophies, the variants),
+  `test_slowwave_compare_lib.py` (quick: the truth in each reference, the matching, the metrics, the true slopes,
+  Muehlroth's finding on whole nights: a fixed 75 µV threshold loses the older adults' waves, the 1.25 × mean rule does
+  not; the trough-locked map, the figures, the runs already made), `test_slowwave_lab_page.py` (standard: the page driven
+  from the cycles to two runs, presets and variants side by side).
 - `refactor_check.py` (a script, not a test) + `test_refactor_check.py` (quick): the **before / after check**
   of the tool-0 redesign, which moves code into shared libraries. `save <label>` copies every output of the
   chain folders (`%TEMP%/dtk_tests/<dataset>/data`, recordings excluded) to `%TEMP%/dtk_refactor/<label>/`;
@@ -632,6 +647,10 @@ instead of restating them. Only tool-specific deltas are kept inline.
     `UI.help_html(text)`. **Any other long text of a widget HTML** (one that can wrap): `UI.text_block(html)`.
     The three, and the boxes, set their own line height (1.4): a widget HTML otherwise spaces wrapped lines like
     one-line fields (28 px, kept on purpose for a short label beside a field).
+  - **A figure drawn while the page runs goes in an Image widget** (PNG bytes), never in an Output widget capturing
+    during the run: Voila 0.5 stopped there for good, the next cell never sent (the slow-wave lab, commit 1a6def8;
+    nbclient, which the tests use, does not have the problem, so only a Voila render shows it). After a click, an Output
+    is fine.
   - **Suffix menus** (2026-11-03): `menu, fill = UI.suffix_menu(field, info)` puts a menu of the companion
     suffixes found in front of a suffix text field (tools 3, 3bis, 4, 5, 6, 7;
     tool 0 keeps its per-recording hypnogram menu with *Other file…*). Each option is `suffix  (n/N)`, n = the
@@ -1473,6 +1492,9 @@ instead of restating them. Only tool-specific deltas are kept inline.
   - **One hypnospectrogram palette, `viridis`** (`quality_lib.SPECTROGRAM_CMAP`, tool 0's former choice; tool
     6 had `RdBu_r`), dead columns grey (`DEAD_EPOCH_COLOR`), the colour rule above, and **a colour scale on
     each** labelled `dB (µV²/Hz)` (tool 6's per-channel / median figures, tool 0's navigator).
+  - **A change against a reference: a diverging map** (2026-12-01, the slow-wave lab's trough-locked time-frequency
+    map): power in dB against a reference, `RdBu_r` with 0 dB white and symmetric limits, a colour scale `dB vs
+    <reference>`. `viridis` stays for absolute power.
   - **Scored events**: one colour per family (`macrostructure_lib.EVENT_COLORS` / `event_family`: apnea red,
     hypopnea orange, arousal yellow, desaturation blue, limb / movement green, other violet), an event type
     not mapped by tool 4 grey on tool 5's night figure.
@@ -3983,6 +4005,159 @@ only* after a decision change equal to a full run. Its central check of the excl
 the kept channels, every per-file and database table equal to what the former clean-epo route produced, thirds excepted)
 retired with the former golden on 2026-11-19, once proven (git history).
 
+### Lab: comparing slow-wave detectors on simulated signals (`lab_slowwave_detectors_voila.ipynb`, `slowwave_sim_lib.py`, `slowwave_lib.py`, `slowwave_compare_lib.py`)
+
+Built on 2026-12-01 and 12-02 (`tools/plan_slowwave_lab.md`, phases 1 to 4g). A **lab page, not a step of the chain**: it
+compares slow-wave detection methods on simulated recordings whose slow waves are known (a ground truth), to decide
+which methods the future chain tool offers (*Planned modules → Slow-wave and spindle extraction*). It reads no study:
+its first picker is a **Lab folder** (an exception, like tool 1bis), where its datasets and results are kept. Its mode on
+real recordings is the next step (*Planned modules → Slow-wave lab: follow-ups*). No participant, so no Skip: each run
+writes its own folder.
+
+**Three libraries** (edit them, never the notebook):
+- `slowwave_sim_lib.py`: the generator, the scenarios, the ground truth, the dataset files.
+- `slowwave_lib.py`: re-referencing, the four detectors, the selection rules, the catalogue of methods, the values a
+  user can change, the variants. Meant to be reused by the chain tool.
+- `slowwave_compare_lib.py`: the truth in a method's reference, matching, metrics, the figures of the page and of the
+  report, the runs already made in a lab folder.
+
+**The generator** (`slowwave_sim_lib`, `LIB_VERSION` 3):
+- **Montages**: *PSG* (F3, C3, O1 + M1, M2) or the Brain Products 32-channel cap (TP9 / TP10 as the mastoids), positions
+  from MNE's `colin27_1005`. Default 256 Hz.
+- **Spatial model**: every source (a slow wave, a rhythm, a spindle, a blink) has an origin and a Gaussian spread, its
+  amplitude falls with the distance. The mastoids are electrodes like the others. A *global* wave starts around FCz
+  (`origin_jitter_cm`, 1 cm), its spread set so that a mastoid sees `mastoid_fraction` (0.25) of what F3 sees; a *local*
+  wave (`local_share`, 0 by default) around a random electrode of the cap but the mastoids (3 cm). Optional propagation
+  (`speed_m_s`, 0). Potentials against a point at infinity (the *ideal* reference: each method re-references anyway) or
+  against a `recording_reference` electrode, subtracted from every channel and not written.
+- **Amplitude convention**: `sw_ptp_uV` is the PTP on F3 in linked-mastoid reference of a global wave from the nominal
+  origin (Muehlroth et al. 2019's convention). A wave from elsewhere keeps its strength at its origin.
+- **Template**: a negative half-wave (`sw_d_neg_s`, its trough at `sw_trough_pos` of it: 0.5 = the half-sine of version 1,
+  elsewhere two quarter-sines) then a positive half-sine (`sw_d_pos_s`, height `sw_ratio` × the depth). Each wave draws
+  each measure from a normal law (the mean and the SD between waves), kept within limits (PTP ≥ 1 µV, ratio ≥ 0,
+  half-waves ≥ 0.05 s, trough position 0.15-0.85). The SD is not a bound: a third of the waves lie beyond the mean ± SD,
+  and the origin jitter moves what F3 shows by about ±10 %.
+- **Placement**: *isolated* (a minimal gap), *trains* (3 to 6 waves in a row, a jitter between them) or *mixed* (a
+  share in trains). **Distractors**: smaller, faster delta waves (0.3 × the amplitude, 0.5 × the durations), in the truth
+  as `distractor`. **Artefacts**: blinks in W, sweat drifts, movement bursts, in the truth as `artefact`.
+- **The night**: a list of stage blocks (stage, minutes in steps of 0.5, slow waves per minute, amplitude factor). The
+  page shows it as **sleep cycles**, each an ordered list of columns: `cycles_to_blocks` writes each block's `cycle`
+  number (the generator does not read it, the signal does not depend on it) and `blocks_to_cycles` groups by it, so a
+  night comes back as typed; blocks without it (the scenarios, the datasets written before) are cut into cycles by the
+  stage order W, N1, N2, N3, REM. `CYCLE_DEFAULTS`: a typical night on a **45 min base** (half a classical cycle, so the
+  preview stays fast), less N3 and more REM from cycle to cycle; `next_cycle` (*Add a cycle*), `new_column` (*Add a
+  stage*: N2, 5 min).
+- **The background**: `background` = `'uniform'` (versions 1 and 2: one 1/f noise `bg_uV` / `bg_exponent` floored at 0.3
+  Hz, alpha in W at Oz, spindles in N2 / N3 at Cz, distractors per minute of the whole night) or `'by stage'` (the
+  scenarios and the page): the table `stage_background` (`STAGE_BACKGROUND`, rows `STAGE_BACKGROUND_ROWS`, stages in
+  columns). The 1/f noise of each block has the RMS and the exponent of its stage, flat below 1 Hz
+  (`STAGE_NOISE_FLOOR_HZ`), drawn block by block and blended over `CROSSFADE_S` (1 s) with equal-power weights (neither a
+  dip nor a step); alpha (Oz, 8 cm), theta and beta (Cz, 8 and 10 cm), as RMS at their origin, on for the whole stage,
+  ramped over 1 s at a change; spindles per minute, half slow and frontal (Fz, 11-13 Hz), half fast and central (Cz,
+  13-15 Hz), their value the peak at the origin; distractors per minute of each stage. The values are first guesses
+  (alpha in W, theta in N1 and REM, spindles in N2, a steeper aperiodic slope in deep sleep: AASM, Lendner et al. 2020),
+  the noise's RMS set so that its power at 2 Hz stays the uniform background's: louder, it made waves of its own (Carrier's
+  precision fell to 0.65) and hid the effect of a fixed threshold in older adults. To check against real recordings.
+  `bg_spatial_corr`, `white_uV` and the distractors' amplitude and duration factors are one value for every stage.
+- **Random streams**: one seed split into nine streams (background, alpha, spindles, slow waves, distractors, artefacts,
+  trough positions, theta, beta), so changing the slow waves keeps the background (a sweep compares like with like). By
+  stage, each noise source and each electrode draws from its own spawned stream: a recording-reference electrode added
+  last leaves the montage's noise as it is.
+- **Versions: a dataset regenerates identically from its JSON** (the Run regenerates every dataset instead of reading its
+  EDF). 1: the first. 2: the trough position (drawn from the 7th stream only when its SD is above 0). 3: the background by
+  stage (a JSON without `background` means `'uniform'`). A change of the generator is gated by a setting whose absence
+  means the former behaviour, and the tests hold fingerprints of version-1 and version-2 datasets taken before each change.
+- **Scenarios** (`SCENARIOS`, each with its source, the background by stage): *Younger adult* (Muehlroth 2019: PTP ~123 µV,
+  ~3.8 /min of NREM: N2 2.1 and N3 5.8 /min on one 45 min cycle), *Older adult* (PTP ~75 µV, ~3.6 /min, 1.5 min of N3),
+  *No slow waves* (negative control), *Trains in N3*, *Isolated waves in N2*, *Wake local sleep* (Andrillon 2021, 32
+  electrodes, local waves). Only the two adult scenarios come from measured values.
+- **Files** (`write_dataset`, the JSON written last = the dataset is complete): `<name>.edf` (edfio, a range of at
+  least ±500 µV), `<name>_Hypnogram_remapped.txt`, `<name>_truth.tsv` (one row per event: kind `sw` / `distractor` /
+  `artefact`, subtype, extent, train, stage, origin, spread, the times at the origin, durations, amplitude, ratio, trough
+  position, PTP on F3 in linked mastoids), `<name>_truth_channels.tsv` (event × electrode: gain, delay, start, trough
+  time), `<name>.json` (the settings, the library version, the counts, the warnings). `signal_gb` gives a dataset's size
+  before generating it: the page says it under the cycles and warns from `MEMORY_NOTE_GB` (0.5 GB; simulating takes about
+  `MEMORY_PEAK_FACTOR` = 3 times the signal, measured).
+
+**The methods** (`slowwave_lib`). A method = a re-reference + a **detector** (finds candidate waves) + a **selection
+rule** (keeps some). Detectors: `yasa` (`yasa.sw_detect`, presets `YASA_PRESETS`), `inventory` (Claudia's
+`2_allw_detect.py`, continuous or per 30 s epoch), `andrillon` (Andrillon 2021: Chebyshev 1-10 Hz, exclusions),
+`muehlroth` (Muehlroth 2019: 0.5-1 Hz cycles in NREM). Rules: `none`, `morphology`, `ptp75`, `top` (morphology + the top
+X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's, no morphology), `mean125`, `exgauss`
+(Arthur's), `muehlroth`. Every detector returns the same columns (`COLUMNS`), with three slopes in µV/s: `slope_down`,
+`slope_up_zc` (YASA's `Slope`) and `slope_up`.
+- **Philosophies** (how a method selects): `1` absolute threshold, `2` relative threshold (set by the recording's own
+  waves), `none` no selection: the inventory alone, the most an inventory-based method can find (its recall ceiling).
+  The former "exhaustive inventory" was only the first step of an algorithm, never a philosophy (2026-12-02). Runs made
+  before hold the former codes `3` / `3 + 2` in their `metrics.tsv`.
+- **The catalogue** (`METHODS`, 14). The page shows and ticks `DEFAULT_METHODS`: YASA (on Carrier 2011), inventory + top X
+  %, Arthur's ex-Gaussian, Andrillon 2021, Muehlroth 2019. The others wait unticked in *Other methods*: inventory + PTP ≥
+  75 µV, inventory + 1.25 × mean PTP, and the inventory without selection (all waves, + morphology, per epoch +
+  morphology).
+- **YASA is one algorithm with presets** (`YASA_METHODS`, named after their paper in `PRESET_NAMES`: Carrier 2011,
+  Massimini 2004, YASA defaults, and the team's scripts Thomas, Carl and Thomas, Noemie). A preset sets the values and
+  the stages searched (Thomas, Noemie: N1, N2, N3, REM). The presets are catalogue entries: their ids do not change and
+  their labels read `YASA (Carrier 2011)`.
+- **The values a user can change**: the thresholds and bands of `DETECTOR_VALUES` and `RULE_VALUES`, listed with their
+  paper's value by `paper_values(method)`. A method's spec holds `settings` (the detector's) and `rule_settings` (the
+  rule's, passed as arguments whose defaults are the papers'); `method_spec` merges the overrides. With the papers'
+  values every output is what it was before the values could be changed (tested).
+- **Variants**: `set_variants({id: (base, label)})` puts the page's variants in the catalogue before a run (the former
+  ones removed). Ids: in the order of the page, the first line of a method keeps its id, the next ones get `_v2`, `_v3`
+  (`variant_id`), labels `#2`, `#3`.
+
+**Scoring** (`slowwave_compare_lib`):
+- The truth a method is compared with is measured in **its own reference** on the noise-free signal of the injected
+  waves (`true_waves`: amplitudes, the three true slopes, `inverted` when the reference sees the wave more than the
+  channel). A method is judged on the waves of the stages it searches; its densities are per minute of those stages.
+- **Matching**, per channel, one to one, the closest first: a detection hits an injected slow wave when its negative peak
+  lies within ±tolerance of the wave's (150 ms by default); otherwise it is counted on a distractor, an artefact (inside
+  its window ± tolerance) or the background.
+- **Metrics** per method × dataset × channel, and `all` (`METRIC_COLUMNS`): recall, precision, F1, true and detected
+  densities, timing (median |Δt| and bias), measured / true PTP, negative half-wave and slopes (medians over the hits),
+  detections on distractors, on artefacts, on the background (and per minute). No specificity: a continuous signal has no
+  countable negatives. Reading them: the precision depends on what the truth calls a slow wave (the distractors are
+  not), the recall on the scenario's amplitudes, and detected / true density = recall / precision.
+- **Figures**: recall by true PTP (one panel per philosophy, the 75 and 140 µV lines), the average detected waves vs the
+  injected ones, method × dataset tables, recall per channel (a topography on 32 electrodes, bars on PSG), each metric
+  against a swept setting. Colours: a method's place in its philosophy group (`method_colors`).
+- **The runs already made** (`previous_comparisons`, `already_compared`): a dataset × method counts as compared when its
+  detections file is on disk, with the same tolerance and the same changed values; an unreadable `settings.json` is said.
+
+**The page** (`tools/ui_lib.py` conventions):
+1. **Lab folder**.
+2. **Generator**: 2.1 montage, recording reference, scenario (its source under it); 2.2 *Night structure* (one grid per
+   cycle, a stage menu and a × per column, *Add a stage*, *Remove cycle*, *Add a cycle*; under them the night's length,
+   the size of its signal, a wrong value as it is typed); 2.3 *Slow waves* (the Mean / SD between waves table with a short
+   description per row and a drawing of the mean wave beside it, `plot_wave_shape`, redrawn when a mean changes;
+   placement; local waves); 2.4 *Background* (*by stage*: the stage table; *the same in every stage*: the single settings,
+   shown for a dataset loaded from versions 1-2); 2.5 *Distractors and artefacts*; *Advanced* (mastoid fraction, origin
+   jitter, propagation, sampling rate, seed); 2.6 *Preview*, on demand: **Preview** simulates the whole dataset *Add
+   dataset* would write. A first image: the hypnogram, the channel's multitaper hypnospectrogram (computed once per preview
+   and channel), the injected events, the trace of a window (fixed ±150 µV scale), a window slider (5-120 s) and a start
+   slider redrawing it alone. A second image of summaries: the injected waves aligned on their trough, the trough-locked
+   time-frequency map (Morlet 2-30 Hz, dB against the stages holding slow waves, `RdBu_r`), the topography (or bars), the
+   PSD with tool 6's frequency bands and Hz ticks, histograms of the true PTP, the negative half-wave and the true slopes.
+   A setting changed since the preview is said in orange above the button.
+3. **Datasets**: *Add dataset*, *Add sweep datasets* (one dataset per value of one setting, `<name>_<setting>_<value>`;
+   the cells of the stage table are not swept, and by stage the menu leaves out the uniform background's settings), the
+   list of the lab folder (*Load its settings*, *Remove datasets* after a confirmation).
+4. **Methods**: the groups by philosophy; under each ticked method a closed **Values** box (its thresholds and bands at
+   its paper's values, min and max side by side, a changed value said in its title, **Paper values**); YASA's Preset menu
+   in its box, its line named *YASA* with the preset beside it; **Add a variant** under each shown method, **Remove** on a
+   variant; *Other methods*; *Tick all* / *Untick all* on the shown methods; the tolerance; the catalogue table;
+   *Advanced*: one reference or one scope of the relative rules for every method.
+5. **Run**: 5.1 the datasets to compare (all ticked when the lab folder is picked, a dataset added later ticked, each
+   row naming the runs that already compared it the same way: informative only); 5.2 the run regenerates each ticked
+   dataset from its JSON (a dataset written by another version is said in the log), runs every ticked method (a failure
+   is recorded, the others go on) and writes `results/<run>/`: `settings.json` (datasets, methods, tolerance, `overrides` =
+   the changed values only, `variants`, library version), `metrics.tsv` (the data before the report),
+   `detections/<dataset>__<method>.tsv`, `figures/`, `report.html`. A min above its max is refused at Run, the method and
+   the value named.
+
+**Voila**: the figures go in Image widgets (*Cross-cutting → Voila page conventions*); nothing heavy is drawn while the
+page opens (the small drawing of the mean wave only). Tests: marker `toolsw` (*How to run → Tests*).
+
 ## Recording formats
 
 Adapted from 2026-11-06 to 2026-11-19 by `tools/plan_brainvision.md` (deleted at the end, in the git history: what was
@@ -4079,7 +4254,8 @@ Modules still in development. The quality-overview (6), preprocessing (7) and QC
 What can silently give a wrong result comes first, then what forces a full reprocess, then the features. Each item is
 a section below. Update this list when an item is done.
 
-1. *Slow-wave and spindle extraction*. The licence waits for it.
+1. *Slow-wave and spindle extraction*: the slow-wave lab's real mode first (*Slow-wave lab: follow-ups*), then the
+   chain tool. The licence waits for it.
 2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then *Code
    review of 2026-10-24: silent cases left* (same reason), then features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
@@ -4335,13 +4511,66 @@ navigation as fast as now (keep the static PNG as a fallback toggle), the backen
 
 ### Slow-wave and spindle extraction (TODO)
 
-A new feature tool for the sleep microstructure: detection of slow waves and spindles. Everything is still to
-design (inputs, detection method, outputs). It comes before the distribution: the licence step waits for it
-(user decision, 2026-11-02).
+A new feature tool for the sleep microstructure: detection of slow waves and spindles. It comes before the distribution:
+the licence step waits for it (user decision, 2026-11-02).
 
-Before designing it, discuss feature by feature how it uses tool 7's preprocessing (filters, re-reference, resampling,
-epoching, flagging) or does without it: a detection may have its own signal needs, so do not assume it starts from
-`_all-epo.fif` as tool 9 does (user request, 2026-11-05).
+**The slow-wave lab comes first** (*Tool descriptions → Lab: comparing slow-wave detectors*, built 2026-12-01 → 12-02):
+it compares the detection methods on simulated recordings whose waves are known, then (next step) on real recordings,
+and decides which methods and which values the chain tool offers. Its library `slowwave_lib.py` (detectors, rules,
+catalogue) is meant to be the chain tool's.
+
+Before designing the chain tool, discuss feature by feature how it uses tool 7's preprocessing (filters, re-reference,
+resampling, epoching, flagging) or does without it: a detection may have its own signal needs, so do not assume it
+starts from `_all-epo.fif` as tool 9 does (user request, 2026-11-05).
+
+### Slow-wave lab: follow-ups (TODO, `tools/plan_slowwave_lab.md` until the real mode is done)
+
+- **The real mode (next, phase 6 of the plan)**: a study folder, a participant, the channels (tool 2's configuration and
+  reference), the hypnogram (`pick_hypno_suffix`), every ticked method, no ground truth: the agreement between methods
+  (the same matching), densities and PTP distributions per stage, average waveforms, the trace with each method's
+  detections. Its own questions (tool 7's filtering and flagged epochs used or not) are settled then. It also checks the
+  generator's guesses on real nights: the trough position ((trough − start) / negative half-wave from the detection
+  tables), the background by stage (its hypnospectrogram beside a real one), the scenarios' densities. No run on real
+  data without asking first.
+- **Where the slow waves start** (asked 2026-12-02): today a global wave starts around FCz (± 1 cm) and a local one around
+  any electrode of the cap. Wanted: a setting for the origin of the global waves and a region for the local ones
+  (frontal, central, parietal, occipital).
+- **A slow-wave shape closer to physiology** (asked 2026-12-02, reference: Andrillon et al. 2021, Fig. 2a-b, the average
+  wake and sleep slow waves and their topographies): a sleep slow wave starts from a positive deflection before its
+  trough (about +20 µV, 0.1 s before), then a steep descent (to about −55 µV) and a slower return to a positive phase near
+  0.6 s; a wake slow wave is small (about −12 µV) and sharp, a brief positive peak right before a fast descent; the
+  topography is central in wake, broadly frontal in sleep. Today the template starts at a down-going zero crossing from a
+  flat line with an angle (a little broadband power at its start on the trough-locked map). To settle then: a positive
+  phase before the trough (its height and duration, mean and SD between waves), an asymmetric return, scenario values
+  read on the published averages. As every generator change: a new version, the former datasets regenerating identically.
+- **An algorithm editor**: every parameter of a detector and of a rule (filter type and order, resampling, ...), beyond
+  the thresholds and bands of the Values boxes (asked 2026-12-02).
+- **Sweeps over a cell of the stage background table** (the sweep menu takes the single settings only).
+- **Spindles**: the generator already writes discrete spindles; putting their times in the ground truth would let the
+  same lab compare spindle detectors. With it, **spindle / slow-wave coupling** (decided 2026-12-01): a share of the slow
+  waves carrying a spindle at a set delay after the trough. In real sleep the spindles gather on the up state that follows
+  the trough (Mölle 2002, Staresina 2015) and the coupling changes with age (Helfrich 2018); the trough-locked
+  time-frequency map would show it (flat in the spindle band today: the spindles are placed at random).
+
+### Slow waves on bipolar derivations (TODO, decided 2026-12-01)
+
+The absolute thresholds (Carrier, Massimini, AASM's 75 µV) were set on referential derivations (mastoid). A slow wave is
+spatially broad: a bipolar derivation between two neighbouring electrodes keeps only their difference, so the wave is
+much smaller, and its polarity depends on which electrode sees it more. The team's Thomas4Carl script applies YASA's
+40 / 75 µV to `F3-C3`, `C3-O1`, `C3-T7/T3`, ...: most waves are missed, differently on each derivation. To do once the
+user has looked at such data (with *Recordings exported with derived channels* above):
+1. If the file allows a referential derivation (a mastoid sharing the reference part, the rule of
+   `tools/plan_bipolar_montages.md`), use it with the usual thresholds.
+2. Otherwise: detect on the longest antero-posterior chain, rebuilt exactly by summing the chain (`F3-C3` + `C3-O1` =
+   `F3-O1`); no transverse derivation (polarity uncertain); a relative rule instead of absolute thresholds; a note that
+   densities and amplitudes compare only within a study using the same montage.
+3. A bipolar option in the lab's generator to choose that relative rule, then a copy of Thomas4Carl's script with it,
+   beside the original in `tools/example_slowwave_scripts/`.
+
+### Bernardi 2018 on high-density montages (TODO)
+
+Bernardi et al. 2018 classify the slow waves by their spatial extent (type I / II waves), which needs high-density EEG.
+Not in the lab's first version; its 32-electrode montage (local and global waves) will be the test bench.
 
 ### Distribution and licensing (TODO)
 

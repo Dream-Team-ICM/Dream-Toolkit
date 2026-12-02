@@ -1,7 +1,8 @@
 # Plan: a lab page to compare slow-wave detectors on simulated signals
 
-Status: **questions answered (2026-12-01), waiting for confirmation before implementing.** The defaults of section 11
-can be annotated. SPEC.md, *Planned modules → Slow-wave and spindle extraction*, will point here.
+Status (2026-12-02): **phases 1 to 5 done** (the lab page, its libraries, the documentation: SPEC.md *Tool descriptions →
+Lab* and *Planned modules → Slow-wave lab: follow-ups*, TESTS.md section 14). Next: **phase 6, the real mode**. This plan
+is deleted once phase 6 is done.
 
 ## 1. Goal
 

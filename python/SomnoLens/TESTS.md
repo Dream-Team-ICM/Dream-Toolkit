@@ -446,6 +446,31 @@ by the test (no real recording):
 The thresholds themselves were set on local recordings (three 62-channel naps, two 32-channel nights, twelve PSG nights), which
 never enter the repository.
 
+### 14. The slow-wave lab
+
+The lab page compares slow-wave detection methods on simulated recordings whose slow waves are known. Its four test files
+(marker `toolsw`, about 30 seconds, simulated signals only) check:
+
+- **The simulation says what it holds**: the same seed gives the same recording; each injected wave is in the signal
+  exactly where its ground truth says, with the asked amplitude on F3 in linked-mastoid reference; a mastoid sees a
+  quarter of a frontal wave; trains, local waves, the propagation delay and the recording reference behave as set;
+  changing the slow waves leaves the background untouched, so a sweep compares like with like.
+- **A dataset written earlier comes back identical**: the lab recomputes every dataset from its settings at each run, so
+  two datasets of each former version of the generator were fingerprinted before each change and must regenerate bit for
+  bit.
+- **The background by stage**: the aperiodic slope steeper in N3 than in N2 and in wake, more high frequencies awake,
+  the spindles in N2 on F3, theta in REM, alpha on O1 awake; no jump or dip of the noise at a stage change.
+- **The detectors and rules**: each detector finds clean waves at their place; each selection rule keeps what it should on
+  small tables worked by hand (the top 20 % gives exactly Claudia's former p80); a value changed in the page reaches its
+  detector or rule, and the papers' values give what the methods gave before; a variant is scored like its method with
+  its own values.
+- **The scoring**: the matching, the metrics and the true slopes on hand-made cases; and a published result reproduced:
+  on whole simulated nights, a fixed 75 µV threshold loses many of the older adults' waves while the 1.25 × mean rule
+  does not (Muehlroth & Werkle-Bergner 2020).
+- **The page**, driven as a user would (standard level): the night in cycles, the background menu, the preview, datasets
+  and a sweep written, the datasets to compare, a changed value said and refused when wrong, YASA presets and variants
+  compared side by side, the run's tables and settings.
+
 ## Smaller checks
 
 | Area | What is checked |
