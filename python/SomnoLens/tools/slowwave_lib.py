@@ -561,17 +561,17 @@ def _method(label, philosophy, detector, rule, reference, include, source, setti
 
 
 METHODS = {
-    'yasa_default': _method('YASA defaults', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'yasa_default': _method('YASA (defaults)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                             'yasa.sw_detect 0.8 defaults (after Massimini 2004, Carrier 2011)',
                             {'preset': 'yasa_default'}),
-    'carrier2011': _method('Carrier 2011 (YASA)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'carrier2011': _method('YASA (Carrier 2011)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                            'Carrier et al. 2011 thresholds through yasa.sw_detect', {'preset': 'carrier2011'}),
-    'massimini2004': _method('Massimini 2004 (YASA)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'massimini2004': _method('YASA (Massimini 2004)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                              'Massimini et al. 2004 thresholds through yasa.sw_detect (band from 0.3 Hz)',
                              {'preset': 'massimini2004'}),
-    'thomas_carl': _method('Thomas, Carl (YASA)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'thomas_carl': _method('YASA (Thomas, Carl)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                            'Thomas4Carl_extract_features (detect_slow_waves)', {'preset': 'thomas_carl'}),
-    'thomas_noemie': _method('Thomas, Noemie (YASA)', '1', 'yasa', 'none', 'contralateral mastoid',
+    'thomas_noemie': _method('YASA (Thomas, Noemie)', '1', 'yasa', 'none', 'contralateral mastoid',
                              ('N1', 'N2', 'N3', 'R'), 'Thomas4Noemie_EDF_extract_features (yasa.sw_detect call)',
                              {'preset': 'thomas_noemie'}),
     'inventory_all': _method('Inventory, all waves', 'none', 'inventory', 'none', 'contralateral mastoid', ALL_STAGES,
@@ -607,6 +607,9 @@ DEFAULT_METHODS = ['carrier2011', 'inventory_top', 'arthur_exgauss', 'andrillon2
 # the presets of the one YASA algorithm of the page (its Preset menu, Carrier 2011 first): one detector, other values,
 # other stages for Thomas Noemie
 YASA_METHODS = ['carrier2011', 'massimini2004', 'yasa_default', 'thomas_carl', 'thomas_noemie']
+# their names in the Preset menu: the paper (or the team's script) the values come from
+PRESET_NAMES = {'carrier2011': 'Carrier 2011', 'massimini2004': 'Massimini 2004', 'yasa_default': 'YASA defaults',
+                'thomas_carl': 'Thomas, Carl', 'thomas_noemie': 'Thomas, Noemie'}
 
 
 def variant_id(base, k):

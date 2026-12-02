@@ -811,3 +811,6 @@ under another id and label, the former variants removed at each call). The page 
 (its tick, its Values box, the Preset menu for YASA, Add a variant under the shown methods, Remove on a variant); the
 ids follow the order of the page, and every change reaches section 5's table through `METHOD_HOOKS`. A run calls
 `set_variants` before scoring and writes `variants` in `settings.json`. Voila renders the page in 4 s.
+Then (asked the same day): every YASA line is named `YASA`, its preset beside it by the paper's name
+(`PRESET_NAMES`: Carrier 2011, Massimini 2004, YASA defaults, Thomas, Carl, Thomas, Noemie, the Preset menu too); the
+catalogue labels, which name the methods in figures and tables, read `YASA (Carrier 2011)` and so on.

@@ -157,14 +157,20 @@ def test_lab_page(tmp_path):
         nb.set("slot_of('carrier2011')['fields']['amp_ptp'][0]", 400.0)
         nb.set('txt_run', 'second')
         nb.click('btn_run')
-        assert 'Carrier 2011 (YASA), PTP (µV): the min is above the max' in nb.value('lbl_run.value')
+        assert 'YASA (Carrier 2011), PTP (µV): the min is above the max' in nb.value('lbl_run.value')
         nb.click("slot_of('carrier2011')['paper_button']")
         assert nb.value("slot_of('carrier2011')['box'].titles[0]") == 'Values'
         # variants of YASA: a second line on Carrier is numbered; its preset changed to Thomas Carl, its values and
         # its name follow; a third line on Carrier with another PTP
         nb.set("slot_of('muehlroth2019')['checkbox']", False)
         nb.click("MAIN_SLOTS[0]['add']")
-        assert nb.value("[s['label'] for s in MAIN_SLOTS[0]['variants']]") == ['Carrier 2011 (YASA) #2']
+        assert nb.value("[s['label'] for s in MAIN_SLOTS[0]['variants']]") == ['YASA (Carrier 2011) #2']
+        # every YASA line is named YASA, its preset (the paper) beside it
+        assert nb.value("[s['checkbox'].description for s in (MAIN_SLOTS[0], *MAIN_SLOTS[0]['variants'])]") == [
+            'YASA', 'YASA']
+        assert 'Carrier 2011 #2' in nb.value("MAIN_SLOTS[0]['variants'][0]['preset_text'].value")
+        assert nb.value("[label for label, _m in MAIN_SLOTS[0]['preset'].options]") == [
+            'Carrier 2011', 'Massimini 2004', 'YASA defaults', 'Thomas, Carl', 'Thomas, Noemie']
         nb.set("MAIN_SLOTS[0]['variants'][0]['preset']", 'thomas_carl')
         assert nb.value("slot_of('thomas_carl')['fields']['freq_sw'][0].value") == 0.5
         assert nb.value("slot_of('thomas_carl')['box'].titles[0]") == 'Values'
@@ -196,10 +202,10 @@ def test_lab_page(tmp_path):
     assert second['methods'] == ['carrier2011', 'thomas_carl', 'carrier2011_v2']
     assert second['datasets'] == ['young_sw_ptp_uV_140']
     assert second['overrides'] == {'carrier2011_v2': {'settings': {'amp_ptp': [60.0, 350.0]}}}
-    assert second['variants'] == {'carrier2011_v2': {'base': 'carrier2011', 'label': 'Carrier 2011 (YASA) #2'}}
+    assert second['variants'] == {'carrier2011_v2': {'base': 'carrier2011', 'label': 'YASA (Carrier 2011) #2'}}
     metrics = pd.read_csv(lab / 'results' / 'second' / 'metrics.tsv', sep='\t')
     assert set(metrics['method']) == {'carrier2011', 'thomas_carl', 'carrier2011_v2'}
     f3 = metrics[metrics['channel'] == 'F3'].set_index('method')
     assert f3.loc['carrier2011_v2', 'n_detected'] >= f3.loc['carrier2011', 'n_detected']     # a lower PTP threshold
-    assert f3.loc['carrier2011_v2', 'label'] == 'Carrier 2011 (YASA) #2'
+    assert f3.loc['carrier2011_v2', 'label'] == 'YASA (Carrier 2011) #2'
     assert json.loads((run / 'settings.json').read_text(encoding='utf-8'))['overrides'] == {}

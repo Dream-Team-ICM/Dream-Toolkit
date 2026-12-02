@@ -313,6 +313,7 @@ def test_presets_and_philosophies():
     """One YASA algorithm with five presets (one detector, other values; Thomas Noemie other stages too); two
     philosophies of selection, the inventory alone as the recall ceiling."""
     assert L.YASA_METHODS[0] == 'carrier2011' and all(L.METHODS[m]['detector'] == 'yasa' for m in L.YASA_METHODS)
+    assert set(L.PRESET_NAMES) == set(L.YASA_METHODS) and L.PRESET_NAMES['carrier2011'] == 'Carrier 2011'
     assert {m for m, spec in L.METHODS.items() if spec['detector'] == 'yasa'} == set(L.YASA_METHODS)
     assert L.METHODS['thomas_noemie']['include'] == ('N1', 'N2', 'N3', 'R')
     assert L.METHODS['carrier2011']['include'] == ('N2', 'N3')
@@ -325,8 +326,8 @@ def test_variants_are_methods_with_their_own_values():
     d = S.generate(S.scenario_params('Younger adult'), max_minutes=3)
     args = (d['data'], d['ch_names'], d['sfreq'], d['stages'], ('M1', 'M2'))
     try:
-        L.set_variants({'carrier2011_v2': ('carrier2011', 'Carrier 2011 (YASA) #2')})
-        assert L.METHODS['carrier2011_v2']['label'] == 'Carrier 2011 (YASA) #2'
+        L.set_variants({'carrier2011_v2': ('carrier2011', 'YASA (Carrier 2011) #2')})
+        assert L.METHODS['carrier2011_v2']['label'] == 'YASA (Carrier 2011) #2'
         assert L.paper_values('carrier2011_v2') == L.paper_values('carrier2011')
         changed = {'settings': {'amp_ptp': (40, 350), 'amp_neg': (20, 200)}}
         variant = L.run_method('carrier2011_v2', *args, overrides=changed)
@@ -334,7 +335,7 @@ def test_variants_are_methods_with_their_own_values():
         assert set(variant['method']) == {'carrier2011_v2'}
         pd.testing.assert_frame_equal(variant.drop(columns='method'), base.drop(columns='method'))
         # the next set replaces the former variants
-        L.set_variants({'thomas_carl_v2': ('thomas_carl', 'Thomas, Carl (YASA) #2')})
+        L.set_variants({'thomas_carl_v2': ('thomas_carl', 'YASA (Thomas, Carl) #2')})
         assert 'carrier2011_v2' not in L.METHODS and 'thomas_carl_v2' in L.METHODS
         with pytest.raises(ValueError, match='not a method of the catalogue'):
             L.set_variants({'x_v2': ('thomas_carl_v2', 'nested')})
