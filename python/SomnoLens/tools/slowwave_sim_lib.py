@@ -27,6 +27,13 @@ identically.
 The night is a list of stage blocks. The page shows it as sleep cycles, each an ordered list of columns (a stage, its
 minutes, slow waves per minute and amplitude factor): cycles_to_blocks / blocks_to_cycles go from one to the other, so
 the generator keeps its blocks (each one also carries the number of its cycle, which the generator does not read).
+
+The background (version 3) is either the same in every stage (`background` 'uniform', versions 1 and 2: one 1/f noise,
+alpha in W, spindles in N2 / N3, distractors per minute of the whole night) or set stage by stage ('by stage', the
+scenarios and the page: the `stage_background` table, see STAGE_BACKGROUND). A dataset written before version 3 has no
+`background` key and keeps its uniform background, so it regenerates identically. By stage, the 1/f noise of each block
+has the spectrum of its stage and the rhythms the amplitude of the stage, both blended over CROSSFADE_S at a stage
+change; theta and beta draw from an 8th and a 9th stream.
 """
 import copy
 import datetime
@@ -38,8 +45,9 @@ import edfio
 import mne
 import numpy as np
 import pandas as pd
+from scipy.fft import next_fast_len
 
-LIB_VERSION = 2                     # 2: the trough position (truth column trough_pos)
+LIB_VERSION = 3                     # 2: the trough position (truth column trough_pos); 3: the background by stage
 EPOCH_S = 30
 STAGES = ('W', 'N1', 'N2', 'N3', 'R')
 PLACEMENTS = ('isolated', 'trains', 'mixed')
@@ -63,6 +71,42 @@ EDGE_S = 2.0                        # no event within 2 s of the recording edges
 EVENT_GAP_S = 0.3                   # distractors and artefacts kept this far from any other event
 PLACE_ATTEMPTS = 500
 TROUGH_POS_RANGE = (0.15, 0.85)     # where a trough may lie in its negative half-wave (a drawn value is clipped to it)
+
+# --- the background by stage (version 3) ---
+BACKGROUNDS = ('uniform', 'by stage')
+CROSSFADE_S = 1.0                   # a stage change blends the backgrounds of the two stages over 1 s
+# the 1/f noise by stage is flat below 1 Hz: its exponent shapes 1-40 Hz, where the aperiodic slope is measured, and the
+# delta of sleep comes from the slow waves and the distractors (in the truth), not from an unlabelled drift
+STAGE_NOISE_FLOOR_HZ = 1.0
+# the rows of the stage table: (key, what it is). The amplitudes are at the source's origin (the 1/f noise: its sd on
+# every electrode)
+STAGE_BACKGROUND_ROWS = [('bg_uV', '1/f noise (µV)'), ('bg_exponent', '1/f exponent'),
+                         ('alpha_uV', 'alpha at Oz (µV, 8-12 Hz)'), ('theta_uV', 'theta at Cz (µV, 4-7 Hz)'),
+                         ('beta_uV', 'beta at Cz (µV, 15-30 Hz)'), ('spindle_density', 'spindles (/min)'),
+                         ('spindle_uV', 'spindle amplitude (µV)'), ('distractor_density', 'distractors (/min)')]
+# first guesses (decided with the user on 2026-12-02, to check against real recordings in the real mode): alpha in W,
+# theta in N1 and REM, spindles in N2, delta in N3 (AASM), the aperiodic slope steeper in sleep than in wake (Lendner et
+# al. 2020); the delta of N2 / N3 comes from the slow waves and the distractors (both in the truth), not from the noise.
+# The noise sd keeps its power at 2 Hz at the level of the uniform background's (W and REM a little lower): louder, it
+# made waves of its own (Carrier's precision fell to 0.65) and hid the effect of a fixed threshold in older adults
+STAGE_BACKGROUND = {
+    'W': {'bg_uV': 4.5, 'bg_exponent': 1.6, 'alpha_uV': 12.0, 'theta_uV': 2.0, 'beta_uV': 4.0,
+          'spindle_density': 0.0, 'spindle_uV': 20.0, 'distractor_density': 0.0},
+    'N1': {'bg_uV': 5.0, 'bg_exponent': 2.0, 'alpha_uV': 4.0, 'theta_uV': 8.0, 'beta_uV': 2.0,
+           'spindle_density': 0.0, 'spindle_uV': 20.0, 'distractor_density': 2.0},
+    'N2': {'bg_uV': 6.0, 'bg_exponent': 2.4, 'alpha_uV': 0.0, 'theta_uV': 4.0, 'beta_uV': 1.0,
+           'spindle_density': 4.0, 'spindle_uV': 20.0, 'distractor_density': 6.0},
+    'N3': {'bg_uV': 6.5, 'bg_exponent': 2.8, 'alpha_uV': 0.0, 'theta_uV': 2.0, 'beta_uV': 0.5,
+           'spindle_density': 2.0, 'spindle_uV': 15.0, 'distractor_density': 10.0},
+    'R': {'bg_uV': 4.5, 'bg_exponent': 2.2, 'alpha_uV': 2.0, 'theta_uV': 6.0, 'beta_uV': 2.0,
+          'spindle_density': 0.0, 'spindle_uV': 20.0, 'distractor_density': 1.0},
+}
+# the rhythms by stage: (key, origin, spread in cm, centre and width of their spectral bump in Hz). Alpha spreads wider
+# than in the uniform background so the frontal channels see a little of it through the mastoids
+STAGE_RHYTHMS = [('alpha_uV', 'Oz', 8.0, 10.0, 0.8), ('theta_uV', 'Cz', 8.0, 5.5, 1.5), ('beta_uV', 'Cz', 10.0, 20.0, 4.0)]
+# spindles by stage: half slow and frontal, half fast and central (origin, spread in cm, frequency range in Hz)
+SLOW_SPINDLES = ('Fz', 6.0, (11.0, 13.0))
+FAST_SPINDLES = ('Cz', 6.0, (13.0, 15.0))
 
 # positions in metres (MNE's colin27_1005, the former standard_1005)
 POSITIONS = mne.channels.make_standard_montage('colin27_1005').get_positions()['ch_pos']
@@ -99,9 +143,13 @@ DEFAULT_PARAMS = {
     'train_share': 0.5,                      # mixed only: share of the waves in trains
     'train_min': 3, 'train_max': 6, 'train_gap_sd_s': 0.05,
     'min_gap_s': 1.0,                        # between two units (an isolated wave or a train)
-    # distractors: smaller, faster delta waves, not slow waves
+    # distractors: smaller, faster delta waves, not slow waves (the density: uniform background only, by stage it is a
+    # row of the stage table)
     'distractor_density': 0.0, 'distractor_amp_scale': 0.3, 'distractor_dur_scale': 0.5,
-    # background
+    # background: 'uniform' = versions 1 and 2 (what a dataset written then means, having no such key); the scenarios and
+    # the page use 'by stage' and the table below. Shared by both: bg_spatial_corr, white_uV
+    'background': 'uniform',
+    'stage_background': copy.deepcopy(STAGE_BACKGROUND),
     'bg_exponent': 2.0, 'bg_uV': 10.0, 'bg_spatial_corr': 0.5, 'white_uV': 0.7,
     'alpha_uV': 8.0,                         # W blocks only, occipital
     'spindle_density': 3.0, 'spindle_uV': 15.0,   # per minute of N2 and N3, centroparietal
@@ -111,21 +159,24 @@ DEFAULT_PARAMS = {
     'movement_bursts': 0, 'movement_uV': 300.0,
 }
 
-# scenarios = documented overrides of DEFAULT_PARAMS. Only Younger / Older adult come from measured values.
+# scenarios = documented overrides of DEFAULT_PARAMS. Only Younger / Older adult come from measured values. All take the
+# background by stage (STAGE_BACKGROUND, first guesses: alpha in W, theta in N1 and REM, spindles in N2, distractors
+# mostly in N2 and N3).
 SCENARIOS = {
     'Younger adult': {
         'source': 'Muehlroth et al. 2019 (Sci Rep), Results and Fig. 4a; Muehlroth & Werkle-Bergner 2020, Table 2: '
                   'frontal slow oscillations in linked-mastoid reference, median PTP ~123 uV, ~0.79 Hz, ~3.8 /min of '
                   'NREM. One sleep cycle of 45 min (half a classical one); the N2 / N3 densities (2.1 / 5.8 per min) '
-                  'keep ~3.8 /min of N2 + N3. The stage durations, the N2 / N3 split and the distractors are first '
-                  'guesses.',
-        'params': {'distractor_density': 6.0},
+                  'keep ~3.8 /min of N2 + N3. The stage durations, the N2 / N3 split, the background by stage and the '
+                  'distractors are first guesses.',
+        'params': {'background': 'by stage'},
     },
     'Older adult': {
         'source': 'Same papers: median PTP ~75 uV, ~0.78 Hz, ~3.6 /min of NREM, little N3 (3.8 % of TST). One sleep '
                   'cycle of 45 min with 1.5 min of N3 (3.75 % of sleep); the N2 / N3 densities (3.4 / 6.5 per min) give '
-                  '~3.6 /min of N2 + N3. The stage durations, the N2 / N3 split and the distractors are first guesses.',
-        'params': {'sw_ptp_uV': 75.0, 'sw_ptp_sd_uV': 20.0, 'sw_d_pos_s': 0.73, 'distractor_density': 6.0,
+                  '~3.6 /min of N2 + N3. The stage durations, the N2 / N3 split, the background by stage and the '
+                  'distractors are first guesses.',
+        'params': {'background': 'by stage', 'sw_ptp_uV': 75.0, 'sw_ptp_sd_uV': 20.0, 'sw_d_pos_s': 0.73,
                    'blocks': [{'stage': 'W', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0},
                               {'stage': 'N1', 'minutes': 4.0, 'sw_density': 0.0, 'amp_scale': 1.0},
                               {'stage': 'N2', 'minutes': 26.5, 'sw_density': 3.4, 'amp_scale': 1.0},
@@ -134,7 +185,7 @@ SCENARIOS = {
     },
     'No slow waves': {
         'source': 'Negative control: the Younger adult night, background and distractors with no slow wave.',
-        'params': {'distractor_density': 6.0,
+        'params': {'background': 'by stage',
                    'blocks': [{'stage': 'W', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0},
                               {'stage': 'N1', 'minutes': 2.5, 'sw_density': 0.0, 'amp_scale': 1.0},
                               {'stage': 'N2', 'minutes': 17.5, 'sw_density': 0.0, 'amp_scale': 1.0},
@@ -142,21 +193,24 @@ SCENARIOS = {
                               {'stage': 'R', 'minutes': 5.0, 'sw_density': 0.0, 'amp_scale': 1.0}]},
     },
     'Trains in N3': {
-        'source': 'First guess: slow oscillations in trains of 3 to 8 waves (~0.8 Hz), dense N3.',
-        'params': {'placement': 'trains', 'train_min': 3, 'train_max': 8, 'sw_ptp_uV': 100.0,
+        'source': 'First guess: slow oscillations in trains of 3 to 8 waves (~0.8 Hz), dense N3, the distractors of '
+                  'N3.',
+        'params': {'background': 'by stage', 'placement': 'trains', 'train_min': 3, 'train_max': 8,
+                   'sw_ptp_uV': 100.0,
                    'blocks': [{'stage': 'N3', 'minutes': 20.0, 'sw_density': 12.0, 'amp_scale': 1.0}]},
     },
     'Isolated waves in N2': {
-        'source': 'First guess: large isolated waves in N2 (K-complex-like).',
-        'params': {'placement': 'isolated', 'sw_ptp_uV': 120.0,
+        'source': 'First guess: large isolated waves in N2 (K-complex-like), the distractors of N2.',
+        'params': {'background': 'by stage', 'placement': 'isolated', 'sw_ptp_uV': 120.0,
                    'blocks': [{'stage': 'N2', 'minutes': 20.0, 'sw_density': 3.0, 'amp_scale': 1.0}]},
     },
     'Wake local sleep': {
         'source': 'Andrillon et al. 2021 (wake, 32+ electrodes): selection threshold ~31 uV (top 10 %), 3 to 8 /min, '
-                  'frontal or local waves. Durations, shares and background are first guesses.',
-        'params': {'montage': '32 electrodes', 'sw_ptp_uV': 40.0, 'sw_ptp_sd_uV': 10.0,
+                  'frontal or local waves. Durations, shares and background (W, alpha 10 uV) are first guesses.',
+        'params': {'background': 'by stage', 'montage': '32 electrodes', 'sw_ptp_uV': 40.0, 'sw_ptp_sd_uV': 10.0,
                    'sw_d_neg_s': 0.2, 'sw_d_neg_sd_s': 0.05, 'sw_d_pos_s': 0.3, 'sw_d_pos_sd_s': 0.08,
-                   'local_share': 0.5, 'local_amp_scale': 1.0, 'alpha_uV': 10.0, 'bg_uV': 8.0,
+                   'local_share': 0.5, 'local_amp_scale': 1.0,
+                   'stage_background': {'W': {'alpha_uV': 10.0}},
                    'blocks': [{'stage': 'W', 'minutes': 20.0, 'sw_density': 5.0, 'amp_scale': 1.0}]},
     },
 }
@@ -167,10 +221,15 @@ NAME_RE = re.compile(r'[A-Za-z0-9_\-]+')
 # --- parameters ----------------------------------------------------------------------------------------------------
 
 def complete_params(params):
-    """`params` over DEFAULT_PARAMS (a dataset written by an older version keeps working when a setting is added)."""
+    """`params` over DEFAULT_PARAMS (a dataset written by an older version keeps working when a setting is added). The
+    stage table is completed value by value: a scenario gives only what it changes."""
     full = copy.deepcopy(DEFAULT_PARAMS)
-    full.update(copy.deepcopy(params or {}))
+    given = copy.deepcopy(params or {})
+    table = given.pop('stage_background', None) or {}
+    full.update(given)
     full['blocks'] = [{'sw_density': 0.0, 'amp_scale': 1.0, **b} for b in full['blocks']]
+    for stage, values in table.items():
+        full['stage_background'].setdefault(stage, {}).update(values)
     return full
 
 
@@ -201,6 +260,15 @@ def check_params(params):
             problems.append(f'block {i}: negative density or amplitude scale')
     if p['placement'] not in PLACEMENTS:
         problems.append(f"placement {p['placement']!r} not in {', '.join(PLACEMENTS)}")
+    if p['background'] not in BACKGROUNDS:
+        problems.append(f"background {p['background']!r} not in {', '.join(BACKGROUNDS)}")
+    for stage in STAGES:
+        values = p['stage_background'].get(stage, {})
+        for key, label in STAGE_BACKGROUND_ROWS:
+            if key not in values:
+                problems.append(f'stage background, {STAGE_NAMES[stage]}: no {label}')
+            elif values[key] < 0:
+                problems.append(f'stage background, {STAGE_NAMES[stage]}: {label} must not be negative')
     if p['train_min'] < 2 or p['train_max'] < p['train_min']:
         problems.append('trains need 2 <= train_min <= train_max')
     for key in ('train_share', 'local_share', 'bg_spatial_corr'):
@@ -412,9 +480,9 @@ def _peak(center, width):
     return lambda f: np.exp(-0.5 * ((f - center) / width) ** 2)
 
 
-def _power_law(exponent):
-    """Aperiodic activity: power ~ 1/f**exponent (amplitude ~ f**-exponent/2), floored at 0.3 Hz."""
-    return lambda f: np.maximum(f, 0.3) ** (-exponent / 2.0)
+def _power_law(exponent, floor_hz=0.3):
+    """Aperiodic activity: power ~ 1/f**exponent (amplitude ~ f**-exponent/2), flat below `floor_hz`."""
+    return lambda f: np.maximum(f, floor_hz) ** (-exponent / 2.0)
 
 
 def wave_template(sfreq, d_neg, d_pos, ratio, trough_pos=0.5):
@@ -534,7 +602,8 @@ def _channel_rows(event_id, origin, spread_m, start_s, trough_s, names, speed, s
 
 def generate(params, max_minutes=None, progress=None):
     """One simulated dataset. `max_minutes` shortens the blocks in proportion (tests). `progress(done, total)` is
-    called once per electrode of the background. Returns a dict: data (written channels x samples, uV), ch_names,
+    called once per electrode of the background (by stage: once per block x electrode). Returns a dict: data (written
+    channels x samples, uV), ch_names,
     sfreq, stages (per 30 s epoch), truth, truth_channels (DataFrames), params (complete), rendered_names (the electrodes
     the truth covers), global_spread_cm, warnings (list of str)."""
     p = check_params(params)
@@ -546,9 +615,12 @@ def generate(params, max_minutes=None, progress=None):
     stages = stages_per_epoch(blocks)
     n = int(round(len(stages) * EPOCH_S * sfreq))
     total_s = n / sfreq
-    # spawn(7) gives the same first six streams as version 1's spawn(6): the trough positions came with version 2
-    streams = np.random.SeedSequence(int(p['seed'])).spawn(7)
-    rng_bg, rng_alpha, rng_spindle, rng_sw, rng_dist, rng_art, rng_trough = [np.random.default_rng(s) for s in streams]
+    # spawn(9) gives the same first six streams as version 1's spawn(6) and the same seven as version 2's spawn(7): the
+    # trough positions came with version 2, theta and beta (background by stage) with version 3
+    streams = np.random.SeedSequence(int(p['seed'])).spawn(9)
+    (rng_bg, rng_alpha, rng_spindle, rng_sw, rng_dist, rng_art, rng_trough, rng_theta,
+     rng_beta) = [np.random.default_rng(s) for s in streams]
+    by_stage = p['background'] == 'by stage'
     warnings = []
 
     spread_global = global_spread_m(montage, p['mastoid_fraction'])
@@ -604,10 +676,12 @@ def generate(params, max_minutes=None, progress=None):
             warnings.append(f"{skipped} of {n_waves} slow waves of block {b['stage']} ({b['minutes']} min) could not be "
                             f"placed: the density is too high for the block, lower it or the minimal gap")
 
-    # distractors: smaller, faster delta waves (global), kept EVENT_GAP_S from the slow waves
+    # distractors: smaller, faster delta waves (global), kept EVENT_GAP_S from the slow waves; per minute of the whole
+    # night (uniform background) or of each stage (by stage)
     for (b0, b1), b in zip(block_bounds, blocks):
         t0, t1 = max(b0, EDGE_S), min(b1, total_s - EDGE_S)
-        n_dist = int(round(p['distractor_density'] * b['minutes']))
+        density = p['stage_background'][b['stage']]['distractor_density'] if by_stage else p['distractor_density']
+        n_dist = int(round(density * b['minutes']))
         for _ in range(n_dist):
             ptp, ratio, d_neg, d_pos = _draw_wave(rng_dist, p, p['distractor_amp_scale'] * b['amp_scale'],
                                                   p['distractor_dur_scale'])
@@ -676,9 +750,15 @@ def generate(params, max_minutes=None, progress=None):
     channels = pd.DataFrame(channels, columns=TRUTH_CHANNEL_COLUMNS)
 
     # the signal, in the ideal reference
-    data = _background(rng_bg, p, names, n, sfreq, progress)
-    data += _alpha(rng_alpha, p, names, n, sfreq, blocks)
-    data += _spindles(rng_spindle, p, names, n, sfreq, blocks, block_bounds)
+    if by_stage:
+        data = _background_by_stage(rng_bg, p, names, n, sfreq, blocks, progress)
+        for rng, rhythm in zip((rng_alpha, rng_theta, rng_beta), STAGE_RHYTHMS):
+            data += _rhythm_by_stage(rng, p, rhythm, names, n, sfreq, blocks)
+        data += _spindles_by_stage(rng_spindle, p, names, n, sfreq, blocks, block_bounds)
+    else:
+        data = _background(rng_bg, p, names, n, sfreq, progress)
+        data += _alpha(rng_alpha, p, names, n, sfreq, blocks)
+        data += _spindles(rng_spindle, p, names, n, sfreq, blocks, block_bounds)
     data += render_events(truth, channels, names, sfreq, n, kinds=('sw', 'distractor', 'blink'))
     data += _noise_artefacts(rng_art, truth, channels, names, n, sfreq)
 
@@ -753,6 +833,118 @@ def _spindles(rng, p, names, n, sfreq, blocks, block_bounds):
             end = min(start + m, n)
             course[start:end] += (np.sin(2 * np.pi * freq * np.arange(m) / sfreq) * np.hanning(m))[:end - start]
     return np.outer(p['spindle_uV'] * gains(POSITIONS[SPINDLE_ORIGIN], SPINDLE_SPREAD_CM / 100, names), course)
+
+
+# --- the background by stage (version 3) ---------------------------------------------------------------------------
+
+def _block_samples(blocks, n, sfreq):
+    """The (start, end) sample of each block (as _stage_mask counts them)."""
+    bounds, start = [], 0
+    for b in blocks:
+        end = min(start + int(round(b['minutes'] * 60 * sfreq)), n)
+        bounds.append((start, end))
+        start = end
+    return bounds
+
+
+def _crossfade_weights(start, end, n, half):
+    """The weights of a block's noise over [start - half, end + half) (clipped to the recording): 1 inside, a quarter
+    sine up at its start and a quarter cosine down at its end. The squared weights of two neighbouring blocks sum to 1
+    sample by sample (equal power): two independent noises blended keep their amplitude, with neither a dip nor a step."""
+    lo, hi = max(0, start - half), min(n, end + half)
+    w = np.ones(hi - lo)
+    ramp = (np.arange(2 * half) + 0.5) / (2 * half)
+    if start > 0:
+        w[:2 * half] = np.sin(np.pi / 2 * ramp)
+    if end < n:
+        w[-2 * half:] = np.cos(np.pi / 2 * ramp)
+    return lo, hi, w
+
+
+def _background_by_stage(rng, p, names, n, sfreq, blocks, progress):
+    """1/f noise with the spectrum of each block's stage (its sd `bg_uV` and `bg_exponent` in the stage table), on the
+    spatial model of _background (BACKGROUND_SOURCES smooth sources whose origins are drawn once, mixed with an
+    independent part per electrode), generated block by block and blended over CROSSFADE_S at each change; plus the white
+    amplifier floor. Each source and each electrode draws from its own stream (spawned in order): a recording-reference
+    electrode added last leaves the montage's noise as it is."""
+    out = np.zeros((len(names), n))
+    origins = [POSITIONS[LOCAL_ORIGINS[rng.integers(len(LOCAL_ORIGINS))]] + rng.normal(0, 0.01, 3)
+               for _ in range(BACKGROUND_SOURCES)]
+    source_rngs, electrode_rngs = rng.spawn(BACKGROUND_SOURCES), rng.spawn(len(names))
+    source_gains = [gains(o, BACKGROUND_SPREAD_CM / 100, names) for o in origins]
+    c = p['bg_spatial_corr']
+    half = int(round(CROSSFADE_S / 2 * sfreq))
+    done, total = 0, len(blocks) * len(names)
+    for (start, end), b in zip(_block_samples(blocks, n, sfreq), blocks):
+        values = p['stage_background'][b['stage']]
+        lo, hi, w = _crossfade_weights(start, end, n, half)
+        shape = _power_law(values['bg_exponent'], STAGE_NOISE_FLOOR_HZ)
+        # each piece is drawn on a length the FFT handles fast, then cut (a block plus its blend can be a prime-heavy
+        # length that made the FFT three times slower)
+        n_fft = next_fast_len(hi - lo, real=True)
+        if values['bg_uV'] > 0:
+            smooth = np.zeros((len(names), hi - lo))
+            for g, source_rng in zip(source_gains, source_rngs):
+                smooth += np.outer(g, _shaped_noise(source_rng, n_fft, sfreq, shape)[:hi - lo])
+            sd = smooth.std(axis=1, keepdims=True)
+            smooth = np.divide(smooth, sd, out=np.zeros_like(smooth), where=sd > 0)
+        for i in range(len(names)):
+            if values['bg_uV'] > 0:
+                independent = _shaped_noise(electrode_rngs[i], n_fft, sfreq, shape)[:hi - lo]
+                out[i, lo:hi] += values['bg_uV'] * w * (np.sqrt(1 - c) * independent + np.sqrt(c) * smooth[i])
+            done += 1
+            if progress:
+                progress(done, total)
+    for i in range(len(names)):
+        out[i] += p['white_uV'] * electrode_rngs[i].standard_normal(n)
+    return out
+
+
+def _stage_envelope(blocks, n, sfreq, values):
+    """The amplitude of each block's stage (`values`: {stage: amplitude}) sample by sample, ramped linearly over
+    CROSSFADE_S at each change."""
+    env = np.zeros(n)
+    bounds = _block_samples(blocks, n, sfreq)
+    for (start, end), b in zip(bounds, blocks):
+        env[start:end] = values[b['stage']]
+    half = int(round(CROSSFADE_S / 2 * sfreq))
+    for (start, _), before, b in zip(bounds[1:], blocks[:-1], blocks[1:]):
+        lo, hi = max(0, start - half), min(n, start + half)
+        env[lo:hi] = np.linspace(values[before['stage']], values[b['stage']], hi - lo)
+    return env
+
+
+def _rhythm_by_stage(rng, p, rhythm, names, n, sfreq, blocks):
+    """One rhythm of STAGE_RHYTHMS (alpha, theta or beta): a smooth spectral bump over the night at the amplitude of each
+    stage, from its origin."""
+    key, origin, spread_cm, centre, width = rhythm
+    values = {stage: p['stage_background'][stage][key] for stage in STAGES}
+    if not any(values[b['stage']] > 0 for b in blocks):
+        return np.zeros((len(names), n))
+    course = _shaped_noise(rng, n, sfreq, _peak(centre, width)) * _stage_envelope(blocks, n, sfreq, values)
+    return np.outer(gains(POSITIONS[origin], spread_cm / 100, names), course)
+
+
+def _spindles_by_stage(rng, p, names, n, sfreq, blocks, block_bounds):
+    """Sleep spindles (0.5-2 s) per minute of each stage at the amplitude of the stage (the stage table), each slow and
+    frontal or fast and central with the same chance (SLOW_SPINDLES, FAST_SPINDLES)."""
+    courses = {'slow': np.zeros(n), 'fast': np.zeros(n)}
+    for (b0, b1), b in zip(block_bounds, blocks):
+        values = p['stage_background'][b['stage']]
+        for _ in range(int(round(values['spindle_density'] * b['minutes']))):
+            kind = 'slow' if rng.random() < 0.5 else 'fast'
+            low, high = (SLOW_SPINDLES if kind == 'slow' else FAST_SPINDLES)[2]
+            dur = rng.uniform(0.5, 2.0)
+            m = int(dur * sfreq)
+            start = int(rng.uniform(b0, max(b0, b1 - dur)) * sfreq)
+            freq = rng.uniform(low, high)
+            end = min(start + m, n)
+            spindle = np.sin(2 * np.pi * freq * np.arange(m) / sfreq) * np.hanning(m)
+            courses[kind][start:end] += values['spindle_uV'] * spindle[:end - start]
+    out = np.zeros((len(names), n))
+    for kind, (origin, spread_cm, _) in (('slow', SLOW_SPINDLES), ('fast', FAST_SPINDLES)):
+        out += np.outer(gains(POSITIONS[origin], spread_cm / 100, names), courses[kind])
+    return out
 
 
 def _noise_artefacts(rng, truth, channels, names, n, sfreq):

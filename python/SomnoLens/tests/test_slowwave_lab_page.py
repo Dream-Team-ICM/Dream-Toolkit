@@ -29,6 +29,20 @@ def test_lab_page(tmp_path):
         nb.set('P["sw_ratio"]', 1.0)
         assert nb.value('hash(img_shape.value)') != shape
         nb.set('P["sw_ratio"]', 0.6)
+        # the background by stage: its table shown, the single settings of the uniform one hidden and out of the sweeps
+        assert nb.value('dd_background.value') == 'by stage'
+        assert nb.value('[stage_table.layout.display, box_uniform.layout.display]') == ['', 'none']
+        assert 'bg_uV' not in nb.value('[k for _label, k in dd_sweep.options]')
+        nb.set("STAGE_FIELDS[('N3', 'bg_exponent')]", 3.0)
+        assert nb.value("get_params()['stage_background']['N3']['bg_exponent']") == 3.0
+        # a dataset of versions 1-2 (no background key) is loaded as the same in every stage
+        nb.run('set_params({})')
+        assert nb.value('dd_background.value') == 'uniform'
+        assert nb.value('[stage_table.layout.display, box_uniform.layout.display]') == ['none', '']
+        assert 'bg_uV' in nb.value('[k for _label, k in dd_sweep.options]')
+        nb.set('dd_scenario', 'Older adult')
+        nb.set('dd_scenario', 'Younger adult')
+        assert nb.value("get_params()['stage_background']['N3']['bg_exponent']") == 2.8
         # the Younger adult night: one cycle of 45 min, its size said
         assert nb.value('len(CYCLE_ROWS)') == 1
         assert '45 min in 1 cycle, 0.03 GB of signal (PSG)' in nb.value('lbl_night.value')

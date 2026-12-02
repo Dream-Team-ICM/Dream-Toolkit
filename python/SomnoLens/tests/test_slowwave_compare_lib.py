@@ -23,7 +23,9 @@ pytestmark = [pytest.mark.quick, pytest.mark.toolsw]
 
 def quiet(**changes):
     p = S.scenario_params('Younger adult')
-    p.update(bg_uV=0.0, white_uV=0.0, alpha_uV=0.0, spindle_density=0.0, distractor_density=0.0, sw_ptp_sd_uV=0.0,
+    # the uniform background (versions 1-2), switched off
+    p.update(background='uniform', bg_uV=0.0, white_uV=0.0, alpha_uV=0.0, spindle_density=0.0, distractor_density=0.0,
+             sw_ptp_sd_uV=0.0,
              sw_ratio_sd=0.0, sw_d_neg_sd_s=0.0, sw_d_pos_sd_s=0.0, origin_jitter_cm=0.0)
     p.update(changes)
     return p
@@ -127,10 +129,11 @@ def test_average_waveform():
 
 def test_fixed_threshold_loses_the_waves_of_older_adults():
     """Muehlroth & Werkle-Bergner 2020 (Table 2): with a fixed 75 uV threshold the density of older adults collapses,
-    with the individually adjusted one it hardly moves. Reproduced on the two scenarios (same true density)."""
+    with the individually adjusted one it hardly moves. Reproduced on the two scenarios (same true density), whole
+    nights: ~30 waves in 12 min left the gap to the draw."""
     recall = {}
     for name in ('Younger adult', 'Older adult'):
-        d = S.generate(S.scenario_params(name), max_minutes=12)
+        d = S.generate(S.scenario_params(name))
         ev = C.evaluate(d, ['carrier2011', 'muehlroth2019'], dataset_name=name)
         assert ev['failed'] == {}
         f3 = ev['metrics'][ev['metrics']['channel'] == 'F3'].set_index('method')

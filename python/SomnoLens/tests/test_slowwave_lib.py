@@ -119,7 +119,8 @@ def clean():
     """Six isolated slow waves of 180 uV PTP (F3, linked mastoids) in 3 min of N3, a white floor only (YASA skips a
     channel with no signal at all)."""
     p = S.scenario_params('Younger adult')
-    p.update(bg_uV=0.0, alpha_uV=0.0, spindle_density=0.0, distractor_density=0.0, sw_ptp_uV=180.0, sw_ptp_sd_uV=0.0,
+    p.update(background='uniform', bg_uV=0.0, alpha_uV=0.0, spindle_density=0.0, distractor_density=0.0, sw_ptp_uV=180.0,
+             sw_ptp_sd_uV=0.0,
              sw_ratio_sd=0.0, sw_d_neg_sd_s=0.0, sw_d_pos_sd_s=0.0, origin_jitter_cm=0.0,
              blocks=[{'stage': 'N3', 'minutes': 3.0, 'sw_density': 2.0}])
     return S.generate(p)

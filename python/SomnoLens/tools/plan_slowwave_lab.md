@@ -660,3 +660,25 @@ distractors of the scenarios as proposed). Every dataset already written regener
 fingerprints pass, the blocks the generator reads are unchanged). The mean-wave drawing takes 0.2-0.3 s; its marks are
 short words on the wave (negative half, positive half, trough, PTP) and the values sit in a panel on its right, so
 nothing overlaps on a small wake wave nor on a wide one. Voila renders the page in 3 s.
+
+### Done: phase 4e (2026-12-02)
+
+Implemented as above, with what tuning on the hypnospectrogram changed (shown to the user before staging):
+- the 1/f noise by stage is flat below 1 Hz (`STAGE_NOISE_FLOOR_HZ`): floored at 0.3 Hz like the uniform one, an exponent
+  of 2.4-2.8 put most of it under 1 Hz, a drift of about 40 µV that bent the slow waves;
+- its SD is W 4.5, N1 5, N2 6, N3 6.5, REM 4.5 µV (the table above said 10, 10, 12, 14, 8), so its power at 2 Hz stays
+  that of the uniform background. At the planned values the noise made waves of its own (Carrier's precision 0.65) and
+  hid the effect of a fixed threshold. With these, on whole 45 min nights (seeds 1 and 2), Carrier's recall goes from
+  0.70-0.73 in younger to 0.31-0.42 in older adults while Muehlroth's stays at 0.88-0.92 and 0.89-0.90 (the finding of
+  Muehlroth & Werkle-Bergner 2020), precision about 1;
+- theta's bump is wider (± 1.5 Hz, a narrow line before); *Wake local sleep* keeps the default 1/f of W, alpha 10 µV;
+- each source and electrode of the noise draws from its own stream (a recording-reference electrode added last leaves
+  the montage's noise, tested), each piece on a fast FFT length (`next_fast_len`), then cut;
+- the sweep menu leaves out the single settings of the uniform background when the background is by stage.
+
+Versions 1 and 2 regenerate identically (their fingerprints, the version-2 ones taken before the change). The test of
+the fixed threshold in older adults now runs on whole nights (12 min held about 30 waves: the gap depended on the draw).
+Measured on 45 min: generation PSG 1.0 s (uniform 0.8 s), 32 electrodes 6.6 s (4.1 s); memory still about 3 times the
+signal. Asked on the way: the true PTP spreads beyond the mean ± SD because the SD is that of a normal draw (a third of
+the waves beyond it) and the origin jitter moves what F3 sees (0.88-1.11 of the drawn PTP, exactly 1 without jitter),
+not because of the noise (the true PTP is measured on the noise-free signal): said in the help line of 2.3.

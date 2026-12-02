@@ -19,7 +19,9 @@ pytestmark = [pytest.mark.quick, pytest.mark.toolsw]
 def quiet(**changes):
     """The Younger adult scenario with no background, no rhythm and no variability: the slow waves alone."""
     p = S.scenario_params('Younger adult')
-    p.update(bg_uV=0.0, white_uV=0.0, alpha_uV=0.0, spindle_density=0.0, distractor_density=0.0, sw_ptp_sd_uV=0.0,
+    # the uniform background (versions 1-2), switched off
+    p.update(background='uniform', bg_uV=0.0, white_uV=0.0, alpha_uV=0.0, spindle_density=0.0, distractor_density=0.0,
+             sw_ptp_sd_uV=0.0,
              sw_ratio_sd=0.0, sw_d_neg_sd_s=0.0, sw_d_pos_sd_s=0.0, origin_jitter_cm=0.0)
     p.update(changes)
     return p
@@ -267,6 +269,7 @@ def test_every_scenario_generates(name):
     d = S.generate(S.scenario_params(name), max_minutes=1)
     assert np.isfinite(d['data']).all() and d['data'].shape[0] == len(d['ch_names'])
     assert S.SCENARIOS[name]['source']
+    assert d['params']['background'] == 'by stage'
 
 
 def test_check_params_names_the_problems():
@@ -278,6 +281,91 @@ def test_check_params_names_the_problems():
         S.check_params({'recording_reference': 'XX'})
     with pytest.raises(ValueError, match='sw_trough_pos must be between'):
         S.check_params({'sw_trough_pos': 0.95})
+    with pytest.raises(ValueError, match="background 'loud' not in"):
+        S.check_params({'background': 'loud'})
+    with pytest.raises(ValueError, match=r'stage background, REM: theta at Cz \(µV, 4-7 Hz\) must not be negative'):
+        S.check_params({'stage_background': {'R': {'theta_uV': -1.0}}})
+
+
+# --- the background by stage (version 3) ---------------------------------------------------------------------------
+
+def test_the_stage_table_is_completed_value_by_value():
+    p = S.scenario_params('Wake local sleep')
+    assert p['stage_background']['W']['alpha_uV'] == 10.0
+    assert p['stage_background']['W']['bg_uV'] == S.STAGE_BACKGROUND['W']['bg_uV']
+    assert p['stage_background']['N3'] == S.STAGE_BACKGROUND['N3']
+    assert S.complete_params({})['background'] == 'uniform'          # a JSON written before version 3
+
+
+def by_stage_night(**table):
+    """Two minutes of W, N2, N3 and REM, background by stage, no event: the background alone."""
+    p = S.complete_params({'background': 'by stage', 'stage_background': table,
+                           'blocks': [{'stage': s, 'minutes': 2.0} for s in ('W', 'N2', 'N3', 'R')]})
+    for stage in S.STAGES:
+        p['stage_background'][stage]['distractor_density'] = 0.0
+    return S.generate(p)
+
+
+def block_psd(d, name, k, fmax=40.0):
+    """The Welch PSD (uV^2/Hz) of block k (2 min each) on `name`, linked mastoids."""
+    from scipy.signal import welch
+    sf = int(d['sfreq'])
+    x = linked(d, name)[k * 120 * sf + 2 * sf:(k + 1) * 120 * sf - 2 * sf]
+    f, pxx = welch(x, sf, nperseg=4 * sf)
+    keep = (f >= 0.5) & (f <= fmax)
+    return f[keep], pxx[keep]
+
+
+def band(f, pxx, low, high):
+    return pxx[(f >= low) & (f <= high)].mean()
+
+
+def test_each_stage_has_its_spectrum():
+    d = by_stage_night()
+    w, n2, n3, rem = [block_psd(d, 'F3', k) for k in range(4)]
+    slopes = {}
+    for stage, (f, pxx) in zip(('W', 'N2', 'N3', 'R'), (w, n2, n3, rem)):
+        fit = (f >= 2) & (f <= 30)
+        slopes[stage] = -np.polyfit(np.log10(f[fit]), np.log10(pxx[fit]), 1)[0]
+    assert slopes['N3'] > slopes['N2'] > slopes['W'] + 0.4            # the aperiodic slope steeper in deeper sleep
+    assert band(*w, 20, 30) > 4 * band(*n3, 20, 30)                    # more beta / high frequencies awake
+    assert band(*n2, 11, 15) > 2 * band(*rem, 11, 15)                  # spindles in N2, seen on F3
+    assert band(*rem, 4, 7) > 2 * band(*n3, 4, 7)                      # theta in REM
+    o1_w, o1_n2 = block_psd(d, 'O1', 0), block_psd(d, 'O1', 1)
+    assert band(*o1_w, 9, 11) > 10 * band(*o1_n2, 9, 11)              # occipital alpha awake
+
+
+def test_a_stage_change_has_neither_step_nor_dip():
+    # equal-power weights: the squared weights of two neighbouring blocks sum to 1
+    n, half = 4000, 128
+    _, hi_a, w_a = S._crossfade_weights(0, 2000, n, half)
+    lo_b, _, w_b = S._crossfade_weights(2000, n, n, half)
+    overlap = w_a[lo_b:hi_a] ** 2 + w_b[:hi_a - lo_b] ** 2
+    assert np.allclose(overlap, 1.0)
+    # the noise of two stages with the same spectrum keeps its sd across 20 changes (the rhythms switched off)
+    same = {'bg_uV': 6.0, 'bg_exponent': 2.4, 'alpha_uV': 0.0, 'theta_uV': 0.0, 'beta_uV': 0.0,
+            'spindle_density': 0.0, 'distractor_density': 0.0}
+    p = S.complete_params({'background': 'by stage', 'stage_background': {'N2': same, 'N3': same}, 'white_uV': 0.0,
+                           'blocks': [{'stage': s, 'minutes': 0.5} for s in ('N2', 'N3') * 10]})
+    d = S.generate(p)
+    sf = int(d['sfreq'])
+    x = channel(d, 'C3')
+    sd = np.array([x[k:k + sf // 2].std() for k in range(0, len(x) - sf // 2, sf // 2)])     # 0.5 s windows
+    at_change = np.array([sd[60 * k - 1:60 * k + 1].mean() for k in range(1, 20)])    # the second around each change
+    assert 0.8 < np.median(at_change) / np.median(sd) < 1.2
+    # a rhythm's amplitude ramps over CROSSFADE_S
+    env = S._stage_envelope([{'stage': 'W', 'minutes': 0.5}, {'stage': 'N2', 'minutes': 0.5}], 60 * sf, sf,
+                            {'W': 10.0, 'N2': 0.0, 'N1': 0, 'N3': 0, 'R': 0})
+    ramp = env[30 * sf - sf // 2:30 * sf + sf // 2]
+    assert env[0] == 10.0 and env[-1] == 0.0 and np.all(np.diff(ramp) < 0) and ramp[0] == 10.0
+
+
+def test_by_stage_keeps_the_noise_when_a_reference_electrode_is_added():
+    """Each electrode draws from its own stream: FCz rendered for the recording reference leaves the montage's noise."""
+    p = S.complete_params({'background': 'by stage', 'blocks': [{'stage': 'N2', 'minutes': 0.5},
+                                                                {'stage': 'R', 'minutes': 0.5}]})
+    ideal, fcz = S.generate(p), S.generate(dict(p, recording_reference='FCz'))
+    assert np.allclose(linked(fcz, 'F3'), linked(ideal, 'F3'), atol=1e-9)
 
 
 # --- the trough position (version 2) -------------------------------------------------------------------------------
@@ -307,11 +395,12 @@ VERSION_1 = {
 }
 
 
-def fingerprint(d):
-    """The signal (rounded to 1e-6 uV) and the truth tables, without the trough_pos column version 1 did not have."""
+def fingerprint(d, drop=('trough_pos',)):
+    """The signal (rounded to 1e-6 uV) and the truth tables, without the truth columns of `drop` (by default the
+    trough_pos column version 1 did not have)."""
     h = hashlib.sha256()
     h.update(np.round(d['data'], 6).tobytes())
-    h.update(d['truth'][[c for c in d['truth'].columns if c != 'trough_pos']].round(9).to_csv(index=False).encode())
+    h.update(d['truth'][[c for c in d['truth'].columns if c not in drop]].round(9).to_csv(index=False).encode())
     h.update(d['truth_channels'].round(9).to_csv(index=False).encode())
     return h.hexdigest()
 
@@ -320,6 +409,35 @@ def fingerprint(d):
 def test_version_1_datasets_regenerate_identically(name):
     params, expected = VERSION_1[name]
     assert fingerprint(S.generate(params)) == expected
+
+
+# two datasets of version 2 (before the background by stage), their fingerprints taken on 2026-12-02 before the change:
+# trough positions drawn, and blocks carrying their cycle number as the page writes them since phase 4d
+V2_BASE = dict(V1_BASE, sw_trough_pos=0.4, sw_trough_pos_sd=0.1)
+VERSION_2 = {
+    'psg_trough': (dict(V2_BASE, placement='mixed', distractor_density=6.0, blink_density=4.0, movement_bursts=1,
+                        sweat_episodes=1,
+                        blocks=[{'stage': 'W', 'minutes': 0.5, 'sw_density': 0.0, 'amp_scale': 1.0},
+                                {'stage': 'N2', 'minutes': 1.0, 'sw_density': 4.0, 'amp_scale': 1.0},
+                                {'stage': 'N3', 'minutes': 1.0, 'sw_density': 8.0, 'amp_scale': 1.0},
+                                {'stage': 'R', 'minutes': 0.5, 'sw_density': 0.0, 'amp_scale': 1.0}]),
+                   'ebea92b7a917e362b67a02efb05c9fb88bb9f23df8f9124b37965cfda73e724c'),
+    'cap_cycles': (dict(V2_BASE, montage='32 electrodes', recording_reference='Cz', local_share=0.3,
+                        distractor_density=6.0,
+                        blocks=[{'stage': 'N2', 'minutes': 1.0, 'sw_density': 2.1, 'amp_scale': 1.0, 'cycle': 1},
+                                {'stage': 'N3', 'minutes': 0.5, 'sw_density': 5.8, 'amp_scale': 1.0, 'cycle': 1},
+                                {'stage': 'R', 'minutes': 0.5, 'sw_density': 0.0, 'amp_scale': 1.0, 'cycle': 1},
+                                {'stage': 'N2', 'minutes': 0.5, 'sw_density': 2.1, 'amp_scale': 0.8, 'cycle': 2}]),
+                   'a8991bdc71068e751b7d24193f481ae5ab0d1938829f2d172af2cf65522c9fdb'),
+}
+
+
+@pytest.mark.parametrize('name', list(VERSION_2))
+def test_version_2_datasets_regenerate_identically(name):
+    params, expected = VERSION_2[name]
+    assert fingerprint(S.generate(params), drop=()) == expected
+    # 'uniform' written out is what a JSON without the setting means
+    assert fingerprint(S.generate(dict(params, background='uniform')), drop=()) == expected
 
 
 def test_wave_template_trough_position():
