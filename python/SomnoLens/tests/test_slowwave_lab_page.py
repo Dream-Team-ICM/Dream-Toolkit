@@ -1,6 +1,7 @@
-"""The slow-wave lab page (lab_slowwave_detectors_voila), driven as a user would: the preview at opening, wrong settings
-said instead of crashing, a dataset and a sweep written in a lab folder, two methods run on them, the outputs, a dataset
-removed. Synthetic signals only."""
+"""The slow-wave lab page (lab_slowwave_detectors_voila), driven as a user would: nothing drawn at opening, the preview
+on demand (wrong settings said instead of crashing, the trace following the slider, a changed setting said until the
+next preview), a dataset and a sweep written in a lab folder, two methods run on them, the outputs, a dataset removed.
+Synthetic signals only."""
 import json
 
 import pandas as pd
@@ -17,11 +18,26 @@ def test_lab_page(tmp_path):
     lab = tmp_path / 'lab'
     lab.mkdir()
     with NotebookSession(PAGE) as nb:
-        assert 'slow waves' in nb.value('lbl_preview.value')         # the Younger adult scenario, previewed
-        # settings that cannot be simulated: said in the preview
+        assert 'Click Preview' in nb.value('lbl_preview.value')      # nothing drawn while the page opens
+        assert nb.value('img_trace.layout.display') == 'none'
+        # settings that cannot be simulated: said by the preview
         nb.run("BLOCK_ROWS[0]['minutes'].value = 0.7")
+        nb.click('btn_preview')
         assert 'multiple of 0.5' in nb.value('lbl_preview.value')
         nb.run("set_blocks([{'stage': 'N3', 'minutes': 2.0, 'sw_density': 6.0}])")
+        nb.click('btn_preview')
+        assert 'slow waves' in nb.value('lbl_preview.value') and nb.value('lbl_stale.value') == ''
+        assert nb.value('img_trace.layout.display') == '' and nb.value('len(img_summary.value)') > 0
+        assert nb.value('lbl_drawing.value') == ''
+        # the slider redraws the trace alone
+        trace, summary = nb.value('hash(img_trace.value)'), nb.value('hash(img_summary.value)')
+        nb.set('sl_preview_start', 60)
+        assert nb.value('hash(img_trace.value)') != trace and nb.value('hash(img_summary.value)') == summary
+        # a setting changed after the preview is said, and no longer once it is back
+        nb.set('P["sw_ptp_uV"]', 80.0)
+        assert 'Settings changed since the preview' in nb.value('lbl_stale.value')
+        nb.set('P["sw_ptp_uV"]', 123.0)
+        assert nb.value('lbl_stale.value') == ''
         nb.click('btn_add')
         assert 'pick the lab folder first' in nb.value('lbl_add.value')
 

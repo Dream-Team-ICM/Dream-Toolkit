@@ -19,6 +19,10 @@ The amplitude a user sets is the peak-to-peak of a slow wave on F3 in linked-mas
 
 Each part of the signal draws from its own random stream (one seed, split): changing the slow waves keeps the same
 background, so a sweep over one parameter compares like with like.
+
+A slow wave's trough lies at `sw_trough_pos` of its negative half-wave (0.5 = the middle, the half-sine of version 1).
+The trough positions draw from a 7th stream, only when their sd is above 0: a dataset written by version 1 regenerates
+identically.
 """
 import copy
 import datetime
@@ -31,7 +35,7 @@ import mne
 import numpy as np
 import pandas as pd
 
-LIB_VERSION = 1
+LIB_VERSION = 2                     # 2: the trough position (truth column trough_pos)
 EPOCH_S = 30
 STAGES = ('W', 'N1', 'N2', 'N3', 'R')
 PLACEMENTS = ('isolated', 'trains', 'mixed')
@@ -54,6 +58,7 @@ HEAD_SPAN_M = 0.25                  # longest distance on the scalp, bounds a pr
 EDGE_S = 2.0                        # no event within 2 s of the recording edges (filter edge effects)
 EVENT_GAP_S = 0.3                   # distractors and artefacts kept this far from any other event
 PLACE_ATTEMPTS = 500
+TROUGH_POS_RANGE = (0.15, 0.85)     # where a trough may lie in its negative half-wave (a drawn value is clipped to it)
 
 # positions in metres (MNE's colin27_1005, the former standard_1005)
 POSITIONS = mne.channels.make_standard_montage('colin27_1005').get_positions()['ch_pos']
@@ -73,6 +78,9 @@ DEFAULT_PARAMS = {
     'sw_ratio': 0.6, 'sw_ratio_sd': 0.1,     # height of the positive half-wave / depth of the negative one
     'sw_d_neg_s': 0.55, 'sw_d_neg_sd_s': 0.1,
     'sw_d_pos_s': 0.72, 'sw_d_pos_sd_s': 0.15,
+    # where the trough lies in the negative half-wave: 0.5 = the middle (descent and rise to zero equally steep),
+    # below 0.5 = a steeper descent
+    'sw_trough_pos': 0.5, 'sw_trough_pos_sd': 0.0,
     'mastoid_fraction': 0.25,                # share of a frontal global wave a mastoid sees (decided 2026-12-01)
     'origin_jitter_cm': 1.0,
     'local_share': 0.0, 'local_spread_cm': 3.0, 'local_amp_scale': 0.5,
@@ -184,7 +192,11 @@ def check_params(params):
         problems.append('mastoid_fraction must be between 0 and 1 (both excluded)')
     if p['sw_d_neg_s'] <= 0 or p['sw_d_pos_s'] <= 0:
         problems.append('the half-wave durations must be positive')
+    low, high = TROUGH_POS_RANGE
+    if not low <= p['sw_trough_pos'] <= high:
+        problems.append(f'sw_trough_pos must be between {low} and {high}')
     for key in ('sw_ptp_uV', 'sw_ptp_sd_uV', 'sw_ratio', 'sw_ratio_sd', 'sw_d_neg_sd_s', 'sw_d_pos_sd_s',
+                'sw_trough_pos_sd',
                 'origin_jitter_cm', 'local_spread_cm', 'local_amp_scale', 'speed_m_s', 'train_gap_sd_s', 'min_gap_s',
                 'distractor_density', 'distractor_amp_scale', 'distractor_dur_scale', 'bg_exponent', 'bg_uV',
                 'white_uV', 'alpha_uV', 'spindle_density', 'spindle_uV', 'blink_density', 'blink_uV',
@@ -197,7 +209,8 @@ def check_params(params):
 
 
 def scaled_blocks(blocks, max_minutes):
-    """The blocks shortened in proportion to `max_minutes` in all (the live preview), each kept >= 0.5 min."""
+    """The blocks shortened in proportion to `max_minutes` in all (short datasets for the tests), each kept >= 0.5
+    min."""
     total = sum(b['minutes'] for b in blocks)
     if max_minutes is None or total <= max_minutes:
         return copy.deepcopy(blocks)
@@ -277,11 +290,19 @@ def _power_law(exponent):
     return lambda f: np.maximum(f, 0.3) ** (-exponent / 2.0)
 
 
-def wave_template(sfreq, d_neg, d_pos, ratio):
-    """One slow wave of unit depth starting at a down-going zero crossing (sample 0): a negative half-sine of d_neg s,
-    then a positive one of d_pos s and height `ratio`."""
+def wave_template(sfreq, d_neg, d_pos, ratio, trough_pos=0.5):
+    """One slow wave of unit depth starting at a down-going zero crossing (sample 0): a negative half-wave of d_neg s
+    with its trough at `trough_pos` of it, then a positive half-sine of d_pos s and height `ratio`. At 0.5 the negative
+    half-wave is a half-sine (version 1, kept as written so former datasets regenerate identically). Elsewhere it is
+    two quarter-sines meeting at the trough: the descent over trough_pos x d_neg, the rise over the rest."""
     t = np.arange(int(round((d_neg + d_pos) * sfreq))) / sfreq
-    return np.where(t < d_neg, -np.sin(np.pi * t / d_neg), ratio * np.sin(np.pi * (t - d_neg) / d_pos))
+    positive = ratio * np.sin(np.pi * (t - d_neg) / d_pos)
+    if trough_pos == 0.5:
+        return np.where(t < d_neg, -np.sin(np.pi * t / d_neg), positive)
+    t_trough = trough_pos * d_neg
+    descent = -np.sin(np.pi / 2 * t / t_trough)
+    rise = -np.cos(np.pi / 2 * (t - t_trough) / (d_neg - t_trough))
+    return np.where(t < t_trough, descent, np.where(t < d_neg, rise, positive))
 
 
 def blink_template(sfreq, duration):
@@ -332,6 +353,14 @@ def _draw_wave(rng, p, scale_ptp, scale_dur):
     return ptp, ratio, d_neg, d_pos
 
 
+def _draw_troughs(rng, p, size):
+    """The trough positions of `size` waves: the mean when the sd is 0 (nothing drawn, so the stream of version 1
+    datasets is untouched), else drawn and clipped to TROUGH_POS_RANGE."""
+    if p['sw_trough_pos_sd'] <= 0:
+        return [float(p['sw_trough_pos'])] * size
+    return [float(v) for v in np.clip(rng.normal(p['sw_trough_pos'], p['sw_trough_pos_sd'], size), *TROUGH_POS_RANGE)]
+
+
 def _origin(rng, p, extent):
     """Where a wave starts: around FCz (global) or around a random electrode of the cap (local)."""
     centre = POSITIONS[GLOBAL_ORIGIN] if extent == 'global' else POSITIONS[LOCAL_ORIGINS[rng.integers(len(LOCAL_ORIGINS))]]
@@ -343,24 +372,27 @@ def _origin(rng, p, extent):
 # ground truth: one row per event (times at its origin), one row per event x electrode (what each electrode sees)
 TRUTH_COLUMNS = ['event_id', 'kind', 'subtype', 'extent', 'train_id', 'train_pos', 'stage', 'origin_x_m', 'origin_y_m',
                  'origin_z_m', 'spread_cm', 'start_s', 'neg_peak_s', 'mid_crossing_s', 'pos_peak_s', 'end_s', 'd_neg_s',
-                 'd_pos_s', 'amp_uV', 'ratio', 'ptp_ref_uV']
+                 'd_pos_s', 'amp_uV', 'ratio', 'trough_pos', 'ptp_ref_uV']
 TRUTH_CHANNEL_COLUMNS = ['event_id', 'channel', 'gain', 'delay_s', 'start_s', 'neg_peak_s']
 
 
 def _wave_rows(event_id, kind, extent, train_id, train_pos, stage, origin, spread_m, start_sample, sfreq, d_neg, d_pos,
-               amp, ratio, ptp_ref):
+               amp, ratio, ptp_ref, trough_pos=0.5):
     """The ground-truth row of a slow wave or a distractor (times at the origin, on samples)."""
     n = int(round((d_neg + d_pos) * sfreq))
     start = start_sample / sfreq
     return {'event_id': event_id, 'kind': kind, 'subtype': '', 'extent': extent, 'train_id': train_id,
             'train_pos': train_pos, 'stage': stage, 'origin_x_m': origin[0], 'origin_y_m': origin[1],
-            'origin_z_m': origin[2], 'spread_cm': spread_m * 100, 'start_s': start, 'neg_peak_s': start + d_neg / 2,
-            'mid_crossing_s': start + d_neg, 'pos_peak_s': start + d_neg + d_pos / 2, 'end_s': (start_sample + n) / sfreq,
-            'd_neg_s': d_neg, 'd_pos_s': d_pos, 'amp_uV': amp, 'ratio': ratio, 'ptp_ref_uV': ptp_ref}
+            'origin_z_m': origin[2], 'spread_cm': spread_m * 100, 'start_s': start,
+            'neg_peak_s': start + trough_pos * d_neg, 'mid_crossing_s': start + d_neg,
+            'pos_peak_s': start + d_neg + d_pos / 2, 'end_s': (start_sample + n) / sfreq,
+            'd_neg_s': d_neg, 'd_pos_s': d_pos, 'amp_uV': amp, 'ratio': ratio, 'trough_pos': trough_pos,
+            'ptp_ref_uV': ptp_ref}
 
 
-def _channel_rows(event_id, origin, spread_m, start_s, d_neg, names, speed, sfreq, gain_override=None):
-    """One ground-truth row per electrode: its gain, its delay (on samples) and the times seen on it."""
+def _channel_rows(event_id, origin, spread_m, start_s, trough_s, names, speed, sfreq, gain_override=None):
+    """One ground-truth row per electrode: its gain, its delay (on samples) and the times seen on it (`trough_s` = the
+    trough's time after the start, None for an artefact)."""
     g = gains(origin, spread_m, names) if gain_override is None else gain_override
     rows = []
     for name, gain in zip(names, g):
@@ -369,12 +401,12 @@ def _channel_rows(event_id, origin, spread_m, start_s, d_neg, names, speed, sfre
             delay = round(np.linalg.norm(POSITIONS[name] - origin) / speed * sfreq) / sfreq
         rows.append({'event_id': event_id, 'channel': name, 'gain': float(gain), 'delay_s': delay,
                      'start_s': start_s + delay,
-                     'neg_peak_s': start_s + delay + d_neg / 2 if d_neg is not None else np.nan})
+                     'neg_peak_s': start_s + delay + trough_s if trough_s is not None else np.nan})
     return rows
 
 
 def generate(params, max_minutes=None, progress=None):
-    """One simulated dataset. `max_minutes` shortens the blocks in proportion (live preview). `progress(done, total)` is
+    """One simulated dataset. `max_minutes` shortens the blocks in proportion (tests). `progress(done, total)` is
     called once per electrode of the background. Returns a dict: data (written channels x samples, uV), ch_names,
     sfreq, stages (per 30 s epoch), truth, truth_channels (DataFrames), params (complete), rendered_names (the electrodes
     the truth covers), global_spread_cm, warnings (list of str)."""
@@ -387,8 +419,9 @@ def generate(params, max_minutes=None, progress=None):
     stages = stages_per_epoch(blocks)
     n = int(round(len(stages) * EPOCH_S * sfreq))
     total_s = n / sfreq
-    streams = np.random.SeedSequence(int(p['seed'])).spawn(6)
-    rng_bg, rng_alpha, rng_spindle, rng_sw, rng_dist, rng_art = [np.random.default_rng(s) for s in streams]
+    # spawn(7) gives the same first six streams as version 1's spawn(6): the trough positions came with version 2
+    streams = np.random.SeedSequence(int(p['seed'])).spawn(7)
+    rng_bg, rng_alpha, rng_spindle, rng_sw, rng_dist, rng_art, rng_trough = [np.random.default_rng(s) for s in streams]
     warnings = []
 
     spread_global = global_spread_m(montage, p['mastoid_fraction'])
@@ -414,6 +447,7 @@ def generate(params, max_minutes=None, progress=None):
         skipped = 0
         for size in _unit_sizes(rng_sw, p, n_waves):
             waves = [_draw_wave(rng_sw, p, b['amp_scale'], 1.0) for _ in range(size)]
+            troughs = _draw_troughs(rng_trough, p, size)
             gaps = np.abs(rng_sw.normal(0, p['train_gap_sd_s'], size - 1)) if size > 1 else np.array([])
             extent = 'local' if rng_sw.random() < p['local_share'] else 'global'
             origin = _origin(rng_sw, p, extent)
@@ -434,8 +468,10 @@ def generate(params, max_minutes=None, progress=None):
                 ptp_ref = ptp * local_scale
                 amp = ptp_ref / ((1 + ratio) * frontal_gain)
                 truth.append(_wave_rows(event_id, 'sw', extent, train_id if size > 1 else 0, k + 1 if size > 1 else 0,
-                                        b['stage'], origin, spread, sample, sfreq, d_neg, d_pos, amp, ratio, ptp_ref))
-                channels += _channel_rows(event_id, origin, spread, sample / sfreq, d_neg, names, speed, sfreq)
+                                        b['stage'], origin, spread, sample, sfreq, d_neg, d_pos, amp, ratio, ptp_ref,
+                                        troughs[k]))
+                channels += _channel_rows(event_id, origin, spread, sample / sfreq, troughs[k] * d_neg, names, speed,
+                                          sfreq)
                 sample += lengths[k] + (gap_samples[k] if k < size - 1 else 0)
         if skipped:
             warnings.append(f"{skipped} of {n_waves} slow waves of block {b['stage']} ({b['minutes']} min) could not be "
@@ -458,7 +494,8 @@ def generate(params, max_minutes=None, progress=None):
             amp = ptp / ((1 + ratio) * frontal_gain)
             truth.append(_wave_rows(event_id, 'distractor', 'global', 0, 0, b['stage'], origin, spread_global, sample,
                                     sfreq, d_neg, d_pos, amp, ratio, ptp))
-            channels += _channel_rows(event_id, origin, spread_global, sample / sfreq, d_neg, names, speed, sfreq)
+            channels += _channel_rows(event_id, origin, spread_global, sample / sfreq, 0.5 * d_neg, names, speed,
+                                      sfreq)
 
     # artefacts: blinks in W (frontal, positive), movement bursts (all channels), sweat episodes (slow drift)
     artefact_rows = []
@@ -499,7 +536,8 @@ def generate(params, max_minutes=None, progress=None):
                       'spread_cm': spread * 100 if spread is not None else np.nan,
                       'start_s': start, 'neg_peak_s': np.nan, 'mid_crossing_s': np.nan,
                       'pos_peak_s': (start + end) / 2 if subtype == 'blink' else np.nan, 'end_s': end,
-                      'd_neg_s': np.nan, 'd_pos_s': np.nan, 'amp_uV': amp, 'ratio': np.nan, 'ptp_ref_uV': np.nan})
+                      'd_neg_s': np.nan, 'd_pos_s': np.nan, 'amp_uV': amp, 'ratio': np.nan, 'trough_pos': np.nan,
+                      'ptp_ref_uV': np.nan})
         if factors is not None:
             gain = factors
         else:
@@ -621,7 +659,9 @@ def render_events(truth, truth_channels, names, sfreq, n_samples, kinds=('sw',))
     per_event = dict(tuple(truth_channels[truth_channels['event_id'].isin(wanted['event_id'])].groupby('event_id')))
     for row in wanted.itertuples():
         if row.kind in ('sw', 'distractor'):
-            shape = row.amp_uV * wave_template(sfreq, row.d_neg_s, row.d_pos_s, row.ratio)
+            # a truth table written by version 1 has no trough_pos: its troughs are in the middle
+            shape = row.amp_uV * wave_template(sfreq, row.d_neg_s, row.d_pos_s, row.ratio,
+                                               getattr(row, 'trough_pos', 0.5))
         else:
             shape = row.amp_uV * blink_template(sfreq, row.end_s - row.start_s)
         rows = per_event.get(row.event_id)

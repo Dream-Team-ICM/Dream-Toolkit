@@ -1,6 +1,7 @@
 """The slow-wave lab's generator (slowwave_sim_lib): simulated datasets whose slow waves are known. The ground truth must
 say exactly what the signal holds, the user-facing amplitude must be what F3 shows in linked-mastoid reference, and a
 change of one setting must leave the rest of the signal as it was. Synthetic signals only."""
+import hashlib
 import sys
 from pathlib import Path
 
@@ -163,7 +164,7 @@ def test_write_read_and_regenerate(tmp_path):
         S.write_dataset(d, tmp_path, 'young 1min')
 
 
-def test_preview_regenerates_as_preview():
+def test_shortened_dataset_regenerates_as_itself():
     d = S.generate(S.scenario_params('Younger adult'), max_minutes=2)
     assert [b['minutes'] for b in d['params']['blocks']] == [1.5, 0.5]
     assert np.array_equal(S.generate(d['params'])['data'], d['data'])
@@ -183,3 +184,83 @@ def test_check_params_names_the_problems():
         S.check_params({'montage': 'HD-256'})
     with pytest.raises(ValueError, match='not an electrode'):
         S.check_params({'recording_reference': 'XX'})
+    with pytest.raises(ValueError, match='sw_trough_pos must be between'):
+        S.check_params({'sw_trough_pos': 0.95})
+
+
+# --- the trough position (version 2) -------------------------------------------------------------------------------
+
+# two datasets of version 1 (before the trough position), their settings written in full as their JSON holds them, and
+# the fingerprint of what version 1 generated (taken on 2026-12-01 before the change): the Run of the lab page
+# regenerates every dataset from its JSON, so a dataset written then must come back identical
+V1_BASE = {'montage': 'PSG', 'sfreq': 256, 'recording_reference': 'ideal', 'seed': 1, 'sw_ptp_uV': 123.0,
+           'sw_ptp_sd_uV': 30.0, 'sw_ratio': 0.6, 'sw_ratio_sd': 0.1, 'sw_d_neg_s': 0.55, 'sw_d_neg_sd_s': 0.1,
+           'sw_d_pos_s': 0.72, 'sw_d_pos_sd_s': 0.15, 'mastoid_fraction': 0.25, 'origin_jitter_cm': 1.0,
+           'local_share': 0.0, 'local_spread_cm': 3.0, 'local_amp_scale': 0.5, 'speed_m_s': 0.0, 'placement': 'isolated',
+           'train_share': 0.5, 'train_min': 3, 'train_max': 6, 'train_gap_sd_s': 0.05, 'min_gap_s': 1.0,
+           'distractor_density': 0.0, 'distractor_amp_scale': 0.3, 'distractor_dur_scale': 0.5, 'bg_exponent': 2.0,
+           'bg_uV': 10.0, 'bg_spatial_corr': 0.5, 'white_uV': 0.7, 'alpha_uV': 8.0, 'spindle_density': 3.0,
+           'spindle_uV': 15.0, 'blink_density': 0.0, 'blink_uV': 150.0, 'sweat_episodes': 0, 'sweat_uV': 100.0,
+           'movement_bursts': 0, 'movement_uV': 300.0}
+VERSION_1 = {
+    'psg_young': (dict(V1_BASE, placement='mixed', distractor_density=6.0, blink_density=4.0, movement_bursts=1,
+                       blocks=[{'sw_density': 0.0, 'amp_scale': 1.0, 'stage': 'W', 'minutes': 0.5},
+                               {'sw_density': 4.0, 'amp_scale': 1.0, 'stage': 'N2', 'minutes': 1.0},
+                               {'sw_density': 8.0, 'amp_scale': 1.0, 'stage': 'N3', 'minutes': 1.0}]),
+                  'b0246434ac8a16f53ef17af5706926ce8444a20ee41620091e7608ffd9d3c71a'),
+    'cap_trains': (dict(V1_BASE, montage='32 electrodes', recording_reference='FCz', sw_ptp_uV=100.0, local_share=0.3,
+                        speed_m_s=2.0, placement='trains', train_max=8, distractor_density=4.0, sweat_episodes=1,
+                        blocks=[{'sw_density': 10.0, 'amp_scale': 1.0, 'stage': 'N3', 'minutes': 1.5}]),
+                   '90b49555831046792664b6fd68af18a6ef3997b8fc0dc04ae32cefaff4e949f2'),
+}
+
+
+def fingerprint(d):
+    """The signal (rounded to 1e-6 uV) and the truth tables, without the trough_pos column version 1 did not have."""
+    h = hashlib.sha256()
+    h.update(np.round(d['data'], 6).tobytes())
+    h.update(d['truth'][[c for c in d['truth'].columns if c != 'trough_pos']].round(9).to_csv(index=False).encode())
+    h.update(d['truth_channels'].round(9).to_csv(index=False).encode())
+    return h.hexdigest()
+
+
+@pytest.mark.parametrize('name', list(VERSION_1))
+def test_version_1_datasets_regenerate_identically(name):
+    params, expected = VERSION_1[name]
+    assert fingerprint(S.generate(params)) == expected
+
+
+def test_wave_template_trough_position():
+    fs, d_neg, d_pos = 1000, 0.6, 0.7
+    t = np.arange(int(round((d_neg + d_pos) * fs))) / fs
+    mid = int(round(d_neg * fs))
+    # at 0.5, the half-sine of version 1, as written then
+    half = S.wave_template(fs, d_neg, d_pos, 0.5)
+    assert np.array_equal(half[:mid], -np.sin(np.pi * t[:mid] / d_neg))
+    # elsewhere, the trough moves and the zero crossings stay
+    early = S.wave_template(fs, d_neg, d_pos, 0.5, trough_pos=0.3)
+    assert abs(np.argmin(early) - 0.3 * d_neg * fs) <= 1 and early.min() == pytest.approx(-1.0)
+    assert (early[1:mid] < 0).all() and (early[mid + 1:-1] > 0).all()
+    assert np.array_equal(early[mid:], half[mid:])
+
+
+def test_trough_position_in_the_signal_and_the_truth():
+    d = S.generate(quiet(sw_trough_pos=0.3, blocks=[{'stage': 'N3', 'minutes': 1.0, 'sw_density': 1.0}]))
+    row = d['truth'].iloc[0]
+    assert row.trough_pos == 0.3 and row.neg_peak_s == pytest.approx(row.start_s + 0.3 * row.d_neg_s)
+    f3 = linked(d, 'F3')
+    assert abs(f3.argmin() / d['sfreq'] - row.neg_peak_s) <= 1 / d['sfreq']
+    f3_row = d['truth_channels'].set_index('channel').loc['F3']
+    assert f3_row['neg_peak_s'] == pytest.approx(row.neg_peak_s)
+
+
+def test_trough_draws_leave_the_other_streams_alone():
+    """Drawing the trough positions (sd > 0) changes nothing else: the same waves at the same places."""
+    p = quiet(sw_ptp_sd_uV=20.0, sw_d_neg_sd_s=0.1, blocks=[{'stage': 'N3', 'minutes': 2.0, 'sw_density': 6.0}])
+    a = S.generate(p)
+    b = S.generate(dict(p, sw_trough_pos_sd=0.1))
+    columns = ['start_s', 'd_neg_s', 'd_pos_s', 'amp_uV', 'ratio']
+    pd.testing.assert_frame_equal(a['truth'][columns], b['truth'][columns])
+    assert (a['truth']['trough_pos'] == 0.5).all()
+    drawn = b['truth'].loc[b['truth']['kind'] == 'sw', 'trough_pos']
+    assert drawn.std() > 0.03 and drawn.between(*S.TROUGH_POS_RANGE).all()

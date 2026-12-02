@@ -31,9 +31,12 @@ REFERENCES = ('contralateral mastoid', 'linked mastoids', 'average', 'as recorde
 SCOPES = ('channel_stage', 'channel')
 ALL_STAGES = tuple(STAGE_CODES)
 
+# the three slopes, in uV/s: slope_down = the descent from the down-going zero crossing to the trough (Riedner 2007,
+# first segment); slope_up_zc = the rise from the trough to the mid zero crossing (Riedner 2007, second segment; YASA's
+# Slope); slope_up = from the trough to the positive peak (PTP / time)
 COLUMNS = ['method', 'reference', 'channel', 'stage', 'n_epoch', 'start_s', 'neg_peak_s', 'mid_crossing_s',
            'pos_peak_s', 'end_s', 'neg_amp_uV', 'pos_amp_uV', 'ptp_uV', 'neg_dur_s', 'period_s', 'slope_down',
-           'slope_up']
+           'slope_up_zc', 'slope_up']
 
 # --- re-referencing ------------------------------------------------------------------------------------------------
 
@@ -126,7 +129,8 @@ def _cycles(x):
 
 def _wave_row(x, fs, start, mid, end, offset_s=0.0):
     """The measures of one wave on the signal it was detected on: the true extremes of its two half-waves, times in s
-    (offset_s = where x starts in the recording), slopes in uV/s (start -> negative peak, negative -> positive peak)."""
+    (offset_s = where x starts in the recording), slopes in uV/s (start -> negative peak, negative peak -> mid
+    crossing, negative -> positive peak)."""
     neg = start + int(np.argmin(x[start:mid]))
     pos = mid + int(np.argmax(x[mid:end]))
     neg_amp, pos_amp = -float(x[neg]), float(x[pos])
@@ -134,7 +138,7 @@ def _wave_row(x, fs, start, mid, end, offset_s=0.0):
             'pos_peak_s': offset_s + pos / fs, 'end_s': offset_s + end / fs, 'neg_amp_uV': neg_amp,
             'pos_amp_uV': pos_amp, 'ptp_uV': neg_amp + pos_amp, 'neg_dur_s': (mid - start) / fs,
             'period_s': (end - start) / fs, 'slope_down': neg_amp / max(neg - start, 1) * fs,
-            'slope_up': (neg_amp + pos_amp) / max(pos - neg, 1) * fs}
+            'slope_up_zc': neg_amp / max(mid - neg, 1) * fs, 'slope_up': (neg_amp + pos_amp) / max(pos - neg, 1) * fs}
 
 
 def _table(rows, extra_columns=()):
@@ -189,11 +193,11 @@ def detect_yasa(data, ch_names, sfreq, stages=None, include=('N2', 'N3'), preset
                              'neg_amp_uV': neg_amp, 'pos_amp_uV': pos_amp, 'ptp_uV': float(r.PTP),
                              'neg_dur_s': r.MidCrossing - r.Start, 'period_s': r.End - r.Start,
                              'slope_down': neg_amp / max(r.NegPeak - r.Start, 1 / sfreq),
-                             'slope_up': float(r.PTP) / max(r.PosPeak - r.NegPeak, 1 / sfreq),
-                             'yasa_slope': float(r.Slope)})
+                             'slope_up_zc': neg_amp / max(r.MidCrossing - r.NegPeak, 1 / sfreq),
+                             'slope_up': float(r.PTP) / max(r.PosPeak - r.NegPeak, 1 / sfreq)})
         if progress:
             progress(i + 1, len(ch_names))
-    return _table(rows, ['yasa_slope'])
+    return _table(rows)
 
 
 # --- detector: inventory (Claudia's 2_allw_detect.py) ------------------------------------------------------------

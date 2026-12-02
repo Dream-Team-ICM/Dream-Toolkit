@@ -234,6 +234,10 @@ Level proposed when implementing: quick for phases 1 to 3, standard at phase 4. 
   follows the trough (Mölle 2002, Staresina 2015) and the coupling changes with age (Helfrich 2018). The trough-locked
   time-frequency map of section 12 would then show it. Today the spindles are placed at random, so that map stays flat
   in the spindle band.
+- **A custom method** (noted 2026-12-01, at the end of the implementation, probably for the chain tool): start from an
+  existing method and change a few of its settings, under a name of one's own. The lab's Advanced box already takes
+  per-method JSON overrides; a named, saved variant is the step after. The user also found the page dense with 15
+  methods for now: the default selection may be narrowed then.
 
 ## 10. Later TODO: slow waves on bipolar derivations
 
@@ -334,7 +338,16 @@ Three slopes in the common columns, in µV/s, for every detector:
      negative half-wave, the true descending slope and the true rise to the zero crossing.
 - The page draws nothing during its own execution any more: the Voila trap of commit 1a6def8 disappears at its root (the
   Image widgets stay).
-- `PREVIEW_MINUTES`, `max_minutes` and `scaled_blocks` are removed if nothing else uses them.
+- `PREVIEW_MINUTES` is removed. `max_minutes` / `scaled_blocks` stay in the library: the tests shorten the scenarios
+  with them.
+
+### Done (2026-12-01)
+
+Implemented as above. The fingerprints of two version-1 datasets (PSG and 32 electrodes, every kind of event) were
+taken before the change and are unchanged after it. Voila renders the page in 3 s. Seen on the first maps, to keep in
+mind for phase 6: the template starts from a flat line with an angle, which puts a little broadband power at the
+wave's start on the trough-locked map, more with an early trough (a steeper descent). Real waves rise out of the
+background, so this is a limit of the template. Smoothing the onset would change the version-1 datasets: left as is.
 
 ### Tests
 

@@ -42,7 +42,12 @@ GRID_COLOR = '#e4e3df'
 METRIC_COLUMNS = ['dataset', 'method', 'label', 'philosophy', 'reference', 'channel', 'minutes', 'n_true',
                   'n_detected', 'tp', 'recall', 'precision', 'f1', 'density_true_per_min',
                   'density_detected_per_min', 'dt_median_ms', 'dt_bias_ms', 'ptp_ratio', 'neg_dur_ratio',
-                  'on_distractor', 'on_artefact', 'background', 'background_per_min']
+                  'slope_down_ratio', 'slope_up_zc_ratio', 'slope_up_ratio', 'on_distractor', 'on_artefact',
+                  'background', 'background_per_min']
+# what a matched detection carries from the wave it matched (and the measured / true ratios of the metrics)
+TRUE_MEASURES = ['true_ptp_uV', 'true_neg_amp_uV', 'true_d_neg_s', 'true_slope_down', 'true_slope_up_zc',
+                 'true_slope_up']
+SLOPES = ['slope_down', 'slope_up_zc', 'slope_up']
 
 
 def method_colors():
@@ -77,11 +82,14 @@ def true_waves(dataset, reference):
     """One row per injected slow wave or distractor x EEG channel, measured in `reference` on the noise-free signal:
     the negative peak time and the amplitudes each channel really shows (exact without propagation delay; with one, the
     window of the channel itself is used). `inverted` = the positive extreme comes first (the reference electrode sees
-    the wave more than the channel)."""
+    the wave more than the channel). The slopes (uV/s) are measured as the detectors measure theirs (slowwave_lib
+    COLUMNS): from the last sample >= 0 before the trough, to the first sample > 0 after it, to the positive peak; NaN
+    for an inverted wave."""
     sfreq = dataset['sfreq']
     truth, channels = dataset['truth'], dataset['truth_channels']
     columns = ['event_id', 'kind', 'channel', 'stage', 'extent', 'train_id', 'neg_peak_s', 'true_neg_amp_uV',
-               'true_pos_amp_uV', 'true_ptp_uV', 'true_d_neg_s', 'ptp_ref_uV', 'inverted']
+               'true_pos_amp_uV', 'true_ptp_uV', 'true_d_neg_s', 'true_slope_down', 'true_slope_up_zc',
+               'true_slope_up', 'ptp_ref_uV', 'inverted']
     rows = []
     for kind in ('sw', 'distractor'):
         events = truth[truth['kind'] == kind]
@@ -98,11 +106,21 @@ def true_waves(dataset, reference):
             e = s + int(round((r.d_neg_s + r.d_pos_s) * sfreq))
             segment = clean[index[r.channel], s:e]
             low, high = int(np.argmin(segment)), int(np.argmax(segment))
+            depth, ptp = -float(segment[low]), float(segment[high] - segment[low])
+            slopes = [np.nan, np.nan, np.nan]
+            if high > low:
+                before = np.nonzero(segment[:low] >= 0)[0]
+                after = np.nonzero(segment[low:] > 0)[0]
+                start = int(before[-1]) if len(before) else 0
+                mid = low + int(after[0]) if len(after) else len(segment)
+                slopes = [depth / max(low - start, 1) * sfreq, depth / max(mid - low, 1) * sfreq,
+                          ptp / max(high - low, 1) * sfreq]
             rows.append({'event_id': r.event_id, 'kind': kind, 'channel': r.channel, 'stage': r.stage,
                          'extent': r.extent, 'train_id': r.train_id, 'neg_peak_s': (s + low) / sfreq,
-                         'true_neg_amp_uV': -float(segment[low]), 'true_pos_amp_uV': float(segment[high]),
-                         'true_ptp_uV': float(segment[high] - segment[low]), 'true_d_neg_s': r.d_neg_s,
-                         'ptp_ref_uV': r.ptp_ref_uV, 'inverted': high < low})
+                         'true_neg_amp_uV': depth, 'true_pos_amp_uV': float(segment[high]),
+                         'true_ptp_uV': ptp, 'true_d_neg_s': r.d_neg_s, 'true_slope_down': slopes[0],
+                         'true_slope_up_zc': slopes[1], 'true_slope_up': slopes[2], 'ptp_ref_uV': r.ptp_ref_uV,
+                         'inverted': high < low})
     return pd.DataFrame(rows, columns=columns)
 
 
@@ -134,7 +152,7 @@ def match(detections, truth_waves, truth, tolerance_s=DEFAULT_TOLERANCE_S):
     det = detections.reset_index(drop=True).copy()
     det['match'] = 'background'
     det['event_id'] = -1
-    for column in ('dt_s', 'true_ptp_uV', 'true_neg_amp_uV', 'true_d_neg_s'):
+    for column in ['dt_s'] + TRUE_MEASURES:
         det[column] = np.nan
     tw = truth_waves.reset_index(drop=True).copy()
     tw['detected'] = False
@@ -151,7 +169,7 @@ def match(detections, truth_waves, truth, tolerance_s=DEFAULT_TOLERANCE_S):
             det.loc[d, 'match'] = kind
             det.loc[d, 'event_id'] = tw.loc[t, 'event_id'].to_numpy()
             det.loc[d, 'dt_s'] = det.loc[d, 'neg_peak_s'].to_numpy() - tw.loc[t, 'neg_peak_s'].to_numpy()
-            for column in ('true_ptp_uV', 'true_neg_amp_uV', 'true_d_neg_s'):
+            for column in TRUE_MEASURES:
                 det.loc[d, column] = tw.loc[t, column].to_numpy()
             tw.loc[t, 'detected'] = True
     artefacts = truth[truth['kind'] == 'artefact']
@@ -168,6 +186,13 @@ def match(detections, truth_waves, truth, tolerance_s=DEFAULT_TOLERANCE_S):
 
 def included_minutes(stages, include):
     return sum(1 for s in stages if include is None or s in include) * L.EPOCH_S / 60
+
+
+def _median_ratio(measured, true):
+    """Median of measured / true over the matched waves whose true value is defined (a wave the reference inverts has
+    no true slope), NaN when there is none."""
+    ratio = (measured / true).replace([np.inf, -np.inf], np.nan).dropna()
+    return float(ratio.median()) if len(ratio) else np.nan
 
 
 def metrics(det, tw, dataset, method, spec, dataset_name=''):
@@ -194,6 +219,7 @@ def metrics(det, tw, dataset, method, spec, dataset_name=''):
                      'dt_bias_ms': np.median(hits['dt_s']) * 1000 if tp else np.nan,
                      'ptp_ratio': np.median(hits['ptp_uV'] / hits['true_ptp_uV']) if tp else np.nan,
                      'neg_dur_ratio': np.median(hits['neg_dur_s'] / hits['true_d_neg_s']) if tp else np.nan,
+                     **{f'{slope}_ratio': _median_ratio(hits[slope], hits[f'true_{slope}']) for slope in SLOPES},
                      'on_distractor': int((d['match'] == 'distractor').sum()),
                      'on_artefact': int((d['match'] == 'artefact').sum()),
                      'background': int((d['match'] == 'background').sum()),
@@ -444,33 +470,68 @@ def plot_sweep(all_metrics, values_by_dataset, parameter, metric='f1', channel=S
 
 TRUTH_SHADES = {'sw': ('slow wave', SERIES_COLORS[0]), 'distractor': ('distractor', SERIES_COLORS[1]),
                 'artefact': ('artefact', SERIES_COLORS[7])}
+# the power around the troughs: Morlet wavelets on log-spaced frequencies, the window of the waveform panel
+TF_FREQS = np.geomspace(2.0, 30.0, 24)
+TF_WINDOW_S = (-1.0, 1.5)
 
 
-def plot_preview(dataset, channel, start_s=0.0, window_s=30.0):
-    """The generator's live preview, in linked-mastoid reference: a timeline of the whole excerpt (where the slow waves,
-    distractors and artefacts were injected, the stages, the window of the trace), the trace of `channel` from
-    `start_s` (fixed clinical scale, the ground truth shaded), the injected slow waves aligned on their negative peak
-    (noise-free), their topography (32 electrodes) or their PTP per channel (PSG), the PSD, the time-frequency map, and
-    the distributions of their PTP on `channel` and of their negative half-wave."""
+def preview_channel(dataset, channel, data=None):
+    """`channel` of `data` (default: the dataset's signal) in the preview reference (linked mastoids), re-referenced from
+    that channel and the mastoids only: fast enough to follow the window slider on a long 32-electrode dataset."""
+    data = dataset['data'] if data is None else data
+    mastoids = mastoids_of(dataset)
+    keep = [c for c in dataset['ch_names'] if c == channel or c in mastoids]
+    rows = [dataset['ch_names'].index(c) for c in keep]
+    out, eeg = L.rereference(data[rows], keep, PREVIEW_REFERENCE, mastoids, dataset['params']['recording_reference'])
+    return out[eeg.index(channel)]
+
+
+def stage_mask(stages, n_samples, sfreq, wanted):
+    """True on the samples of the 30 s epochs whose stage is in `wanted`."""
+    per_epoch = int(round(L.EPOCH_S * sfreq))
+    mask = np.repeat([s in wanted for s in stages], per_epoch)[:n_samples]
+    return np.pad(mask, (0, n_samples - len(mask)))
+
+
+def trough_locked_power(x, sfreq, troughs_s, baseline_mask, freqs=TF_FREQS, window_s=TF_WINDOW_S):
+    """Morlet power around the troughs, in dB against the mean power of the samples of `baseline_mask`, frequency by
+    frequency: (times, freqs, dB (freqs x times), number of troughs used). The power is computed on the whole signal then
+    cut around each trough, so there is no edge effect inside a window; a window too close to an edge of the signal is
+    left out. One frequency at a time, only the windows kept (memory, on a long dataset)."""
+    a, b = int(round(window_s[0] * sfreq)), int(round(window_s[1] * sfreq))
+    times = np.arange(a, b) / sfreq
+    idx = np.round(np.asarray(troughs_s, dtype=float) * sfreq).astype(int)
+    idx = idx[(idx + a >= 0) & (idx + b <= len(x))]
+    db = np.full((len(freqs), len(times)), np.nan)
+    if len(idx) == 0 or not baseline_mask.any():
+        return times, freqs, db, 0
+    # 3 cycles at least (2 Hz: a wavelet of ~0.24 s sd), f / 2 above 6 Hz (~0.08 s sd)
+    wavelets = mne.time_frequency.morlet(sfreq, freqs, n_cycles=np.maximum(3.0, freqs / 2.0))
+    windows = idx[:, None] + np.arange(a, b)
+    for k, wavelet in enumerate(wavelets):
+        power = np.abs(signal.fftconvolve(x, wavelet, mode='same')) ** 2
+        baseline = power[baseline_mask].mean()
+        if baseline > 0:
+            ratio = power[windows].mean(axis=0) / baseline
+            db[k] = 10 * np.log10(np.where(ratio > 0, ratio, np.nan))
+    return times, freqs, db, len(idx)
+
+
+def plot_preview_trace(dataset, channel, start_s=0.0, window_s=30.0):
+    """The first image of the generator's preview, redrawn when the window moves: a timeline of the whole dataset (where
+    the slow waves, distractors and artefacts were injected, the stages, the window of the trace), then the trace of
+    `channel` in linked-mastoid reference from `start_s` (fixed clinical scale, the ground truth shaded)."""
     sfreq = dataset['sfreq']
-    recording_reference = dataset['params']['recording_reference']
-    data, eeg = L.rereference(dataset['data'], dataset['ch_names'], PREVIEW_REFERENCE, mastoids_of(dataset),
-                              recording_reference)
-    clean, _ = L.rereference(clean_signal(dataset), dataset['ch_names'], PREVIEW_REFERENCE, mastoids_of(dataset),
-                             recording_reference)
-    i = eeg.index(channel)
-    x = data[i]
+    x = preview_channel(dataset, channel)
     truth = dataset['truth']
-    tw = true_waves(dataset, PREVIEW_REFERENCE)
-    sw = tw[(tw['channel'] == channel) & (tw['kind'] == 'sw')]
-    fig = plt.figure(figsize=(13, 11.5), layout='constrained')
-    grid = fig.add_gridspec(4, 4, height_ratios=[0.5, 1, 1, 1])
+    fig = plt.figure(figsize=(13, 4.6), layout='constrained')
+    grid = fig.add_gridspec(2, 1, height_ratios=[0.5, 1])
     a = min(max(0, int(round(start_s * sfreq))), len(x) - 1)
     b = min(len(x), a + int(round(window_s * sfreq)))
     t = np.arange(a, b) / sfreq
 
-    # the timeline of the whole excerpt: one row per kind of event (a tick at each one), the stages, the trace's window
-    ax = fig.add_subplot(grid[0, :])
+    # the timeline of the whole dataset: one row per kind of event (a tick at each one), the stages, the trace's window
+    ax = fig.add_subplot(grid[0])
     duration = len(x) / sfreq
     for row, (kind, (name, color)) in enumerate(reversed(list(TRUTH_SHADES.items()))):
         events = truth[truth['kind'] == kind]
@@ -494,7 +555,7 @@ def plot_preview(dataset, channel, start_s=0.0, window_s=30.0):
     ax.grid(False)
 
     # the trace, with what the truth holds shaded (times at the origin of each event)
-    ax = fig.add_subplot(grid[1, :])
+    ax = fig.add_subplot(grid[1])
     for kind, (name, color) in TRUTH_SHADES.items():
         rows = truth[(truth['kind'] == kind) & (truth['end_s'] > t[0]) & (truth['start_s'] < t[-1])]
         for r in rows.itertuples():
@@ -507,25 +568,65 @@ def plot_preview(dataset, channel, start_s=0.0, window_s=30.0):
     ax.legend(handles=[Patch(color=c, alpha=0.4, label=n) for n, c in TRUTH_SHADES.values()], fontsize=7,
               frameon=False, ncol=3, loc='lower right', bbox_to_anchor=(1, 1.0))
     _style(ax)
+    return fig
+
+
+def plot_preview_summary(dataset, channel):
+    """The second image of the generator's preview, in linked-mastoid reference: the injected slow waves on `channel`
+    aligned on their trough (noise-free) beside the power around those troughs on the signal as written (dB against the
+    stages holding slow waves), their topography (32 electrodes) or their PTP per channel (PSG), the PSD and the
+    time-frequency map of the whole dataset, and the distributions of the true PTP, negative half-wave and slopes."""
+    sfreq = dataset['sfreq']
+    x = preview_channel(dataset, channel)
+    clean = preview_channel(dataset, channel, clean_signal(dataset))
+    truth = dataset['truth']
+    tw = true_waves(dataset, PREVIEW_REFERENCE)
+    sw = tw[(tw['channel'] == channel) & (tw['kind'] == 'sw')]
+    eeg = [c for c in dataset['ch_names'] if c not in mastoids_of(dataset)]
+    fig = plt.figure(figsize=(13, 9.6), layout='constrained')
+    grid = fig.add_gridspec(3, 4)
 
     # the injected slow waves on the channel, noise-free, aligned on their negative peak
-    ax = fig.add_subplot(grid[2, 0:2])
-    times, mean, _, count = average_waveform(clean[i], sfreq, sw['neg_peak_s'], (-1.0, 1.5))
+    ax = fig.add_subplot(grid[0, 0:2])
+    times, mean, _, count = average_waveform(clean, sfreq, sw['neg_peak_s'], TF_WINDOW_S)
     for peak in sw['neg_peak_s'].to_numpy()[:200]:
-        _, one, _, ok = average_waveform(clean[i], sfreq, [peak], (-1.0, 1.5))
+        _, one, _, ok = average_waveform(clean, sfreq, [peak], TF_WINDOW_S)
         if ok:
             ax.plot(times, one, color=TRUTH_COLOR, alpha=0.2, linewidth=0.6)
     if count:
         ax.plot(times, mean, color=SERIES_COLORS[0], linewidth=2, label=f'mean of {count}')
         ax.legend(fontsize=7, frameon=False, loc='lower right')
     ax.axvline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8)
+    ax.set_xlim(*TF_WINDOW_S)
     ax.set_title(f'Injected slow waves on {channel} (noise-free)', fontsize=9)
     ax.set_xlabel('Time from the negative peak (s)', fontsize=8)
     ax.set_ylabel('µV', fontsize=8)
     _style(ax)
 
+    # the power around the same troughs, on the signal as written: a change against the stages holding slow waves
+    # (diverging colours, 0 dB white: viridis stays for absolute power)
+    ax = fig.add_subplot(grid[0, 2:4])
+    sw_stages = [s for s in S.STAGES if s in set(truth.loc[truth['kind'] == 'sw', 'stage'])]
+    mask = stage_mask(dataset['stages'], len(x), sfreq, sw_stages)
+    times, freqs, db, used = trough_locked_power(x, sfreq, sw['neg_peak_s'], mask)
+    if used:
+        limit = max(float(np.nanpercentile(np.abs(db), 99)), 0.5)
+        mesh = ax.pcolormesh(times, freqs, db, cmap='RdBu_r', vmin=-limit, vmax=limit, shading='auto')
+        fig.colorbar(mesh, ax=ax, label=f"dB vs {' + '.join(sw_stages)}")
+        ax.set_yscale('log')
+        ax.minorticks_off()
+        ax.set_yticks([2, 4, 8, 16, 30], ['2', '4', '8', '16', '30'])
+        ax.axvline(0, color=TEXT_COLOR, linewidth=0.8, linestyle='--')
+    else:
+        ax.text(0.5, 0.5, f'No slow wave on {channel}', ha='center', va='center', transform=ax.transAxes, fontsize=9,
+                color=TEXT_COLOR)
+    ax.set_xlim(*TF_WINDOW_S)
+    ax.set_title(f'Power around the troughs on {channel} ({used} waves, signal as written)', fontsize=9)
+    ax.set_xlabel('Time from the negative peak (s)', fontsize=8)
+    ax.set_ylabel('Frequency (Hz)', fontsize=8)
+
     # where the waves are: the topography of their mean negative peak, or their PTP per channel
-    ax = fig.add_subplot(grid[2, 2])
+    ax = fig.add_subplot(grid[1, 0])
     waves = tw[tw['kind'] == 'sw']
     if dataset['params']['montage'] == '32 electrodes' and not waves.empty:
         values = np.array([-waves[waves['channel'] == c]['true_neg_amp_uV'].mean() for c in eeg])
@@ -544,7 +645,7 @@ def plot_preview(dataset, channel, start_s=0.0, window_s=30.0):
         _style(ax)
 
     # the PSD (uV^2/Hz, log guarded)
-    ax = fig.add_subplot(grid[2, 3])
+    ax = fig.add_subplot(grid[1, 1])
     f, p = signal.welch(x, sfreq, nperseg=min(len(x), int(4 * sfreq)))
     keep = (f >= 0.3) & (f <= 40)
     ax.loglog(f[keep], np.where(p[keep] > 0, p[keep], np.nan), color=TEXT_COLOR, linewidth=1.2)
@@ -553,8 +654,8 @@ def plot_preview(dataset, channel, start_s=0.0, window_s=30.0):
     ax.set_ylabel('µV²/Hz', fontsize=8)
     _style(ax)
 
-    # the time-frequency map (display convention: viridis, dB (uV^2/Hz))
-    ax = fig.add_subplot(grid[3, 0:2])
+    # the time-frequency map of the whole dataset (display convention: viridis, dB (uV^2/Hz))
+    ax = fig.add_subplot(grid[1, 2:4])
     nperseg = int(4 * sfreq)
     if len(x) >= 2 * nperseg:
         f, tt, sxx = signal.spectrogram(x, sfreq, nperseg=nperseg, noverlap=int(3 * sfreq))
@@ -566,10 +667,13 @@ def plot_preview(dataset, channel, start_s=0.0, window_s=30.0):
     ax.set_xlabel('Time (s)', fontsize=8)
     ax.set_ylabel('Frequency (Hz)', fontsize=8)
 
-    # the distributions: what an absolute threshold cuts
-    for column, (values, label) in enumerate([(sw['true_ptp_uV'], f'True PTP on {channel} (µV)'),
-                                              (truth[truth['kind'] == 'sw']['d_neg_s'], 'Negative half-wave (s)')]):
-        ax = fig.add_subplot(grid[3, 2 + column])
+    # the distributions: what an absolute threshold cuts, and the slopes the detectors are compared with
+    histograms = [(sw['true_ptp_uV'], f'True PTP on {channel} (µV)'),
+                  (truth[truth['kind'] == 'sw']['d_neg_s'], 'Negative half-wave (s)'),
+                  (sw['true_slope_down'].dropna(), f'True descending slope on {channel} (µV/s)'),
+                  (sw['true_slope_up_zc'].dropna(), f'True rise to zero on {channel} (µV/s)')]
+    for column, (values, label) in enumerate(histograms):
+        ax = fig.add_subplot(grid[2, column])
         if len(values):
             ax.hist(values, bins=20, color=SERIES_COLORS[0])
         if column == 0:
@@ -593,8 +697,8 @@ def fig_png(fig, dpi=100):
 
 
 SUMMARY_COLUMNS = ['dataset', 'label', 'philosophy', 'reference', 'n_true', 'n_detected', 'recall', 'precision', 'f1',
-                   'density_true_per_min', 'density_detected_per_min', 'ptp_ratio', 'dt_median_ms', 'on_distractor',
-                   'background_per_min']
+                   'density_true_per_min', 'density_detected_per_min', 'ptp_ratio', 'slope_down_ratio',
+                   'slope_up_zc_ratio', 'dt_median_ms', 'on_distractor', 'background_per_min']
 
 
 def summary_table(all_metrics, channel=S.FRONTAL):

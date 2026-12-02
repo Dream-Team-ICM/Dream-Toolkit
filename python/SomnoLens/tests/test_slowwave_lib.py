@@ -146,6 +146,28 @@ def test_every_detector_finds_clean_waves(clean, method):
         assert np.min(np.abs(f3 - t)) <= 0.15
 
 
+def test_the_three_slopes_of_a_wave():
+    """A wave of 80 uV depth, its trough at a quarter of its 0.6 s negative half-wave, a 40 uV positive half."""
+    fs, d_neg, d_pos = 1000, 0.6, 0.8
+    x = 80 * S.wave_template(fs, d_neg, d_pos, 0.5, trough_pos=0.25)
+    row = L._wave_row(x, fs, 0, int(round(d_neg * fs)), len(x))
+    assert row['slope_down'] == pytest.approx(80 / (0.25 * d_neg), rel=0.01)
+    assert row['slope_up_zc'] == pytest.approx(80 / (0.75 * d_neg), rel=0.01)
+    assert row['slope_up'] == pytest.approx(120 / (0.75 * d_neg + d_pos / 2), rel=0.01)
+
+
+def test_slope_up_zc_is_yasas_slope(clean):
+    """slope_up_zc = the trough's amplitude over the time from the trough to the mid crossing: YASA's own Slope."""
+    import yasa
+    data, eeg = L.rereference(clean['data'], clean['ch_names'], 'contralateral mastoid', ('M1', 'M2'))
+    x = data[eeg.index('F3')]
+    ours = L.detect_yasa(x[None, :], ['F3'], clean['sfreq'], preset='yasa_default')
+    theirs = yasa.sw_detect(x, clean['sfreq'], coupling=False, remove_outliers=False, verbose='ERROR',
+                            **L.YASA_PRESETS['yasa_default']).summary()
+    assert len(ours) == len(theirs) > 0
+    assert np.allclose(ours['slope_up_zc'], theirs['Slope'])
+
+
 def test_epoch_mode_loses_a_wave_on_an_epoch_boundary():
     sfreq = 256
     x = np.zeros(int(90 * sfreq))

@@ -49,6 +49,16 @@ def test_true_waves_in_each_reference():
     assert not contra['inverted'].any()
 
 
+def test_true_slopes_follow_the_trough_position():
+    d = S.generate(quiet(sw_trough_pos=0.3, blocks=[{'stage': 'N3', 'minutes': 1.0, 'sw_density': 1.0}]))
+    wave = d['truth'].iloc[0]
+    f3 = C.true_waves(d, 'linked mastoids').set_index('channel').loc['F3']
+    depth, rise = f3['true_neg_amp_uV'], 0.7 * wave.d_neg_s
+    assert f3['true_slope_down'] == pytest.approx(depth / (0.3 * wave.d_neg_s), rel=0.02)
+    assert f3['true_slope_up_zc'] == pytest.approx(depth / rise, rel=0.02)
+    assert f3['true_slope_up'] == pytest.approx(f3['true_ptp_uV'] / (rise + wave.d_pos_s / 2), rel=0.02)
+
+
 # --- matching and metrics ------------------------------------------------------------------------------------------
 
 def hand_made():
@@ -57,9 +67,12 @@ def hand_made():
                           'start_s': [9.7, 19.7, 29.8, 40.0], 'end_s': [11.0, 21.0, 30.5, 45.0]})
     tw = pd.DataFrame({'event_id': [1, 2, 3], 'kind': ['sw', 'sw', 'distractor'], 'channel': 'F3', 'stage': 'N2',
                        'neg_peak_s': [10.0, 20.0, 30.0], 'true_ptp_uV': [100.0, 50.0, 30.0],
-                       'true_neg_amp_uV': [60.0, 30.0, 18.0], 'true_d_neg_s': [0.5, 0.5, 0.25]})
+                       'true_neg_amp_uV': [60.0, 30.0, 18.0], 'true_d_neg_s': [0.5, 0.5, 0.25],
+                       'true_slope_down': [400.0, 200.0, 150.0], 'true_slope_up_zc': [200.0, 100.0, 75.0],
+                       'true_slope_up': [150.0, 80.0, 60.0]})
     det = pd.DataFrame({'channel': ['F3'] * 7 + ['C3'], 'neg_peak_s': [9.9, 10.05, 20.2, 30.1, 42.0, 60.0, 10.1, 10.0],
-                        'ptp_uV': [90.0, 95.0, 40.0, 25.0, 80.0, 30.0, 70.0, 99.0], 'neg_dur_s': 0.5})
+                        'ptp_uV': [90.0, 95.0, 40.0, 25.0, 80.0, 30.0, 70.0, 99.0], 'neg_dur_s': 0.5,
+                        'slope_down': 360.0, 'slope_up_zc': 100.0, 'slope_up': 150.0})
     return truth, tw, det
 
 
@@ -86,6 +99,8 @@ def test_metrics():
     assert f3['recall'] == 0.5 and f3['precision'] == pytest.approx(1 / 7)
     assert f3['f1'] == pytest.approx(2 * 0.5 / 7 / (0.5 + 1 / 7))
     assert f3['density_true_per_min'] == 2 and f3['ptp_ratio'] == pytest.approx(0.95)
+    # the matched detection (10.05 s) against the wave at 10 s
+    assert (f3['slope_down_ratio'], f3['slope_up_zc_ratio'], f3['slope_up_ratio']) == pytest.approx((0.9, 0.5, 1.0))
     assert (f3['on_distractor'], f3['on_artefact'], f3['background']) == (1, 1, 4)
     assert rows.loc['all', 'n_detected'] == 8
 
@@ -137,6 +152,32 @@ def test_methods_are_not_blamed_for_stages_they_do_not_search():
     assert ev['metrics']['n_true'].sum() == 0
 
 
+def test_trough_locked_power_shows_a_burst_after_the_troughs():
+    """White noise, a 10 Hz burst 0.3-0.8 s after each trough: the map shows it at 10 Hz after the trough, not before
+    it nor at 3 Hz. A trough too close to the start of the signal is left out."""
+    sfreq = 256
+    rng = np.random.default_rng(0)
+    n = 120 * sfreq
+    x = rng.normal(0, 5, n)
+    troughs = np.arange(5.0, 115.0, 4.0)
+    t = np.arange(int(0.5 * sfreq)) / sfreq
+    burst = 10 * np.sin(2 * np.pi * 10 * t) * np.hanning(len(t))
+    for trough in troughs:
+        s = int(round((trough + 0.3) * sfreq))
+        x[s:s + len(t)] += burst
+    times, freqs, db, used = C.trough_locked_power(x, sfreq, np.r_[0.5, troughs], np.ones(n, dtype=bool))
+    assert used == len(troughs)
+    f10, f3 = np.argmin(np.abs(freqs - 10)), np.argmin(np.abs(freqs - 3))
+    after, before = np.argmin(np.abs(times - 0.55)), np.argmin(np.abs(times + 0.5))
+    assert db[f10, after] - db[f10, before] > 6
+    assert abs(db[f3, after] - db[f3, before]) < 2
+
+
+def test_stage_mask():
+    mask = C.stage_mask(['W', 'N2', 'N3'], 3 * 30 * 10, 10, ('N2', 'N3'))
+    assert not mask[:300].any() and mask[300:].all()
+
+
 def test_figures_render():
     d = S.generate(S.scenario_params('Younger adult'), max_minutes=2)
     methods = ['carrier2011', 'inventory_mean125', 'muehlroth2019', 'andrillon2021']
@@ -147,6 +188,10 @@ def test_figures_render():
     w = S.generate(S.scenario_params('Wake local sleep'), max_minutes=1)
     ew = C.evaluate(w, ['andrillon2021', 'inventory_all'], dataset_name='wake')
     figures.append(C.plot_channel_metric(ew['metrics'], 'wake', '32 electrodes'))
+    # the generator's preview: PSG, 32 electrodes, no slow wave at all
+    none = S.generate(S.scenario_params('No slow waves'), max_minutes=1)
+    figures += [C.plot_preview_trace(d, 'F3', 10.0), C.plot_preview_summary(d, 'C3'),
+                C.plot_preview_trace(w, 'Fz', 0.0), C.plot_preview_summary(w, 'Fz'), C.plot_preview_summary(none, 'F3')]
     assert all(isinstance(f, matplotlib.figure.Figure) for f in figures)
     for f in figures:
         plt.close(f)
