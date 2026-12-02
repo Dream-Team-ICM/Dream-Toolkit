@@ -116,6 +116,10 @@ def test_lab_page(tmp_path):
         assert set(nb.value('run_datasets()')) == {'young', 'young_sw_ptp_uV_60', 'young_sw_ptp_uV_140'}
         assert '3 of 3 datasets ticked' in nb.value('lbl_run_datasets.value')
 
+        # section 4: one method per idea and the team's pipelines ticked, the rest unticked in Other methods
+        assert set(nb.value('chosen_methods()')) == set(nb.value('SWL.DEFAULT_METHODS'))
+        assert nb.value('other_box.titles[0]') == 'Other methods'
+        assert nb.value("VALUE_BOXES['massimini2004'][0].layout.display") == 'none'     # unticked: its values hidden
         nb.click('btn_untick_all')
         nb.set('METHOD_BOXES["carrier2011"]', True)
         nb.set('METHOD_BOXES["muehlroth2019"]', True)
@@ -140,6 +144,28 @@ def test_lab_page(tmp_path):
         assert nb.value('[o[1] for o in sel_datasets.options]') == ['young', 'young_sw_ptp_uV_140']
         assert nb.value('run_datasets()') == ['young_sw_ptp_uV_140']           # the ticks kept
 
+        # a changed value: said in its Values box's title, sent to the run, and the earlier run no longer counts for it
+        nb.set("VALUE_WIDGETS[('carrier2011', 'amp_ptp')][0]", 60.0)
+        assert 'PTP (µV) min' in nb.value("VALUE_BOXES['carrier2011'][0].titles[0]")
+        assert nb.value("method_overrides()['carrier2011']") == {'settings': {'amp_ptp': [60.0, 350.0]}}
+        assert 'compared in first (muehlroth2019)' in nb.value('box_run_datasets.children[5].value')
+        # a min above its max: refused at Run, the method and the value named
+        nb.set("VALUE_WIDGETS[('carrier2011', 'amp_ptp')][0]", 400.0)
+        nb.set('txt_run', 'second')
+        nb.click('btn_run')
+        assert 'Carrier 2011 (YASA), PTP (µV): the min is above the max' in nb.value('lbl_run.value')
+        nb.click("PAPER_BUTTONS['carrier2011']")
+        assert nb.value("VALUE_BOXES['carrier2011'][0].titles[0]") == 'Values'
+        # a method of Other methods, ticked with a changed value, run on the one ticked dataset
+        nb.set('METHOD_BOXES["carrier2011"]', False)
+        nb.set('METHOD_BOXES["muehlroth2019"]', False)
+        nb.set('METHOD_BOXES["massimini2004"]', True)
+        assert 'Massimini 2004 (YASA)' in nb.value('other_box.titles[0]')
+        assert nb.value("VALUE_BOXES['massimini2004'][0].layout.display") == ''
+        nb.set("VALUE_WIDGETS[('massimini2004', 'amp_ptp')][0]", 120.0)
+        nb.click('btn_run')
+        assert 'Done, 1 dataset(s) x 1 method(s), 0 failed' in nb.value('lbl_run.value')
+
     assert not (lab / 'young_sw_ptp_uV_60.json').exists() and not (lab / 'young_sw_ptp_uV_60.edf').exists()
     meta = json.loads((lab / 'young_sw_ptp_uV_140.json').read_text(encoding='utf-8'))
     assert meta['sweep'] == {'parameter': 'sw_ptp_uV', 'value': 140.0} and meta['params']['sw_ptp_uV'] == 140.0
@@ -151,3 +177,8 @@ def test_lab_page(tmp_path):
     report = (run / 'report.html').read_text(encoding='utf-8')
     assert 'Metrics on F3' in report and 'recall on F3 against sw_ptp_uV' in report
     assert json.loads((run / 'settings.json').read_text(encoding='utf-8'))['methods'] == ['carrier2011', 'muehlroth2019']
+    # the second run records only what differs from Massimini's values, and the first one its papers' values
+    second = json.loads((lab / 'results' / 'second' / 'settings.json').read_text(encoding='utf-8'))
+    assert second['methods'] == ['massimini2004'] and second['datasets'] == ['young_sw_ptp_uV_140']
+    assert second['overrides'] == {'massimini2004': {'settings': {'amp_ptp': [120.0, 350.0]}}}
+    assert json.loads((run / 'settings.json').read_text(encoding='utf-8'))['overrides'] == {}

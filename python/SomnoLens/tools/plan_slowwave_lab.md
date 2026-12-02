@@ -194,6 +194,8 @@ folder.
 4d. Free stage columns in a cycle, the preview's controls, the size of a dataset, the slow-wave shape described, a
     table of the datasets to compare (section 14). Quick + standard tests.
 4e. The background by stage, generator version 3 (section 14). Quick + standard tests.
+4f. Fewer methods shown (8, the others in a closed box), their thresholds and bands as fields (section 15). Quick +
+    standard tests.
 5. Documentation: SPEC (the page and its libraries, the catalogue, *Tests*; *Planned modules → Slow-wave and spindle
    extraction* updated; two TODOs: *Bernardi 2018 on high-density montages* and *Slow waves on bipolar derivations*,
    section 10), CLAUDE.md one line (to confirm).
@@ -682,3 +684,69 @@ Measured on 45 min: generation PSG 1.0 s (uniform 0.8 s), 32 electrodes 6.6 s (4
 signal. Asked on the way: the true PTP spreads beyond the mean ± SD because the SD is that of a normal draw (a third of
 the waves beyond it) and the origin jitter moves what F3 sees (0.88-1.11 of the drawn PTP, exactly 1 without jitter),
 not because of the noise (the true PTP is measured on the noise-free signal): said in the help line of 2.3.
+
+## 15. Phase 4f: fewer methods shown, their values in the page (asked 2026-12-02)
+
+Settled with the user on 2026-12-02. Fifteen methods on four detectors made section 4 long and many differed only by
+their values: the page shows eight, the others stay at hand, and each method's thresholds and bands become fields.
+
+### The catalogue
+
+- **Shown and ticked by default (8)**: Carrier 2011 (YASA); Thomas, Carl and Thomas, Noemie (YASA, the team's pipelines
+  as they run today); Inventory + morphology (Claudia); **Inventory + top X %** (Claudia, new id `inventory_top`, X = 10
+  by default, it replaces p80 and p90: X = 20 gives the former p80); Arthur (inventory 0.5-8 Hz per epoch + ex-Gaussian);
+  Andrillon 2021; Muehlroth 2019. Each can be unticked.
+- **Other methods**: a closed box under them (like Advanced), its methods unticked, any of them can be ticked: YASA
+  defaults, Massimini 2004, Inventory all waves, Inventory per 30 s epoch + morphology, Inventory + PTP >= 75 µV,
+  Inventory + 1.25 x mean PTP. Its title says how many of its methods are ticked. Nothing leaves `slowwave_lib`: the
+  detectors and the rules stay, only `inventory_p80` / `inventory_p90` become `inventory_top`.
+- *Tick all* / *Untick all* act on the eight; the method table (reference, stages, rule, source) stays.
+- Adding a method of one's own is the *Add a variant* TODO below.
+
+### The values of a method
+
+- Under each ticked method, a closed box **Values** (as Advanced) holding its thresholds and bands, filled with its
+  paper's values, a min and a max side by side. A changed value is said in the box's title (`⚠️ default changed: PTP
+  min`), **Paper values** puts them all back. The box is hidden while the method is unticked.
+- Thresholds and bands only (the user's choice):
+  - YASA methods: band (Hz); negative and positive half-waves (s); negative peak, positive peak, PTP (µV); min and max;
+  - inventory: band (Hz); the morphology rule: negative half-wave (s), period (s), negative peak, positive peak (µV),
+    min and max; top X %: X; PTP >= 75: the threshold; 1.25 x mean: the factor;
+  - Arthur: band (Hz); the PTP caps (150 µV, N3 250); negative half-wave (0.25-1 s); the factor (2 x the mode); the N3
+    cap of the threshold (75 µV);
+  - Andrillon: pass band (1-10 Hz); the exclusions (positive peak 75 µV, a sample above 150 µV within 1 s, a wave
+    shorter than 0.143 s); the top %;
+  - Muehlroth: band (0.2-4 Hz); cycle frequency (0.5-1 Hz); the factor (1.25, on the trough and the PTP); the artefact
+    thresholds (range 500 µV, z 5).
+- The rules take their values as arguments whose defaults are the papers' (`rule_settings` in a method's spec, beside
+  the detector's `settings`): with the papers' values every output stays identical (the existing tests).
+- A run records, per method, only the values that differ from the paper's (`overrides` in `settings.json`, as today),
+  so 5.1's *compared in* tells a run with the papers' values from one with changed values. Checked at Run: a min above
+  its max or a negative value is said in red, naming the method and the value, and nothing runs.
+- The JSON box of section 4's Advanced goes (the fields replace it); its reference and relative-rule menus stay.
+
+### TODO (SPEC, phase 5)
+
+- **Add a variant**: the same method under another name with other values, compared in the same run (Carrier 75 µV and
+  Carrier 60 µV).
+- **An algorithm editor**: every parameter of a detector and a rule (filter type and order, resampling, ...).
+
+### Tests (proposed level: quick + the page, `-m toolsw`, plus the page conventions and its execution, a Voila render)
+
+- Quick: each rule with the papers' values gives what it gave (the existing tests); a changed value changes what it
+  should (top X with X = 20 = the former p80, the mean factor, a morphology bound, a YASA threshold); `run_method` with
+  `rule_settings`; the catalogue (8 shown, 6 others).
+- Page: Carrier's Values box (a changed PTP min said in its title, Paper values puts it back), a min above its max
+  refused at Run, a method of the Other methods box ticked and run, a run with a changed value recorded in
+  `settings.json` and not *compared in* the run with the papers' values.
+
+### Done: phase 4f (2026-12-02)
+
+Implemented as above (confirmed by the user on 2026-12-02: X = 10 by default, Tick all / Untick all on the eight). In
+`slowwave_lib`: `DEFAULT_METHODS` (the eight), `paper_values(method)` (each value the page offers, at its paper's value:
+YASA's preset, `INVENTORY_BAND`, `ANDRILLON`, `MUEHLROTH`, the rules' defaults), `DETECTOR_VALUES` / `RULE_VALUES` (what
+can be changed), a `rule_settings` part in each method's spec passed to its rule. The rules `p80` / `p90` / `top10`
+became `top` (morphology + top X %) and `top_all` (Andrillon's, no morphology): X = 20 gives exactly the former p80
+(tested), the papers' values give what they gave (the existing tests pass unchanged). A test checks that each offered
+value is the default the rule uses. Section 2's catalogue tables (above) still name p80, p90 and top10: SPEC (phase 5)
+takes the new names. Voila renders the page in 4 s.

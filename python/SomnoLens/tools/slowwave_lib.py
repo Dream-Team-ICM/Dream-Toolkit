@@ -252,7 +252,10 @@ def inventory_segment(x, fs=INVENTORY_SFREQ, offset_s=0.0):
     return rows
 
 
-def detect_inventory(data, ch_names, sfreq, stages=None, include=None, band=(0.5, 4.0), mode='continuous',
+INVENTORY_BAND = (0.5, 4.0)
+
+
+def detect_inventory(data, ch_names, sfreq, stages=None, include=None, band=INVENTORY_BAND, mode='continuous',
                      progress=None):
     """Claudia's inventory. mode 'epoch' = the script: each 30 s epoch filtered (MNE FIR, edge padding, as
     Epochs.filter) and resampled to 100 Hz on its own, a wave crossing an epoch boundary is lost. mode 'continuous' =
@@ -415,19 +418,26 @@ def _group_keys(scope):
     return ['channel', 'stage'] if scope == 'channel_stage' else ['channel']
 
 
-def rule_morphology(df, **_):
+def rule_morphology(df, neg_dur_s=MORPHOLOGY['neg_dur_s'], period_s=MORPHOLOGY['period_s'],
+                    neg_amp_uV=MORPHOLOGY['neg_amp_uV'], pos_amp_uV=MORPHOLOGY['pos_amp_uV'], **_):
     """Claudia's 3_sw_select.py: negative half-wave 0.25-1 s, period 0.5-2 s, |negative peak| 10-200 uV, positive peak
-    10-150 uV (bounds included)."""
+    10-150 uV (bounds included; each bound can be changed)."""
     keep = np.ones(len(df), dtype=bool)
-    for column, (low, high) in MORPHOLOGY.items():
+    bounds = {'neg_dur_s': neg_dur_s, 'period_s': period_s, 'neg_amp_uV': neg_amp_uV, 'pos_amp_uV': pos_amp_uV}
+    for column, (low, high) in bounds.items():
         keep &= (df[column] >= low).to_numpy() & (df[column] <= high).to_numpy()
     return df[keep].copy()
 
 
-def rule_ptp75(df, **_):
+def _morphology_bounds(settings):
+    """The morphology bounds among a rule's settings."""
+    return {key: settings[key] for key in MORPHOLOGY if key in settings}
+
+
+def rule_ptp75(df, ptp_min_uV=75.0, **settings):
     """morphology + PTP >= 75 uV (Claudia's ptp_ge_75, Carrier's PTP criterion alone)."""
-    out = rule_morphology(df)
-    return out[out['ptp_uV'] >= 75.0]
+    out = rule_morphology(df, **_morphology_bounds(settings))
+    return out[out['ptp_uV'] >= ptp_min_uV]
 
 
 def _above_group_threshold(df, threshold_of, scope):
@@ -439,20 +449,28 @@ def _above_group_threshold(df, threshold_of, scope):
     return out[out['ptp_uV'] > out['threshold_uV']]
 
 
-def rule_percentile(df, q=90, scope='channel_stage', morphology=True, **_):
-    """(morphology +) PTP above the q-th percentile of its group (Claudia's p_80 / p_90; Andrillon's top 10 % without
-    the morphology)."""
-    base = rule_morphology(df) if morphology else df.copy()
-    return _above_group_threshold(base, lambda v: np.percentile(v, q), scope)
+def rule_top(df, top_pct=10.0, scope='channel_stage', **settings):
+    """morphology + PTP in the top `top_pct` % of its group (Claudia's p_90 at 10 %, p_80 at 20 %)."""
+    base = rule_morphology(df, **_morphology_bounds(settings))
+    return _above_group_threshold(base, lambda v: np.percentile(v, 100 - top_pct), scope)
 
 
-def rule_mean125(df, scope='channel_stage', **_):
+def rule_top_all(df, top_pct=10.0, scope='channel', **_):
+    """PTP in the top `top_pct` % of its group, no morphology (Andrillon's rule, after its detector's exclusions)."""
+    return _above_group_threshold(df.copy(), lambda v: np.percentile(v, 100 - top_pct), scope)
+
+
+def rule_mean125(df, factor=1.25, scope='channel_stage', **settings):
     """morphology + PTP above 1.25 x the mean PTP of its group (Claudia's 'adjusted', Muehlroth's factor on the PTP
     alone)."""
-    return _above_group_threshold(rule_morphology(df), lambda v: 1.25 * np.mean(v), scope)
+    return _above_group_threshold(rule_morphology(df, **_morphology_bounds(settings)),
+                                  lambda v: factor * np.mean(v), scope)
 
 
-def exgauss_threshold(ptp, stage):
+EXGAUSS = dict(ptp_cap_uV=150.0, ptp_cap_n3_uV=250.0, neg_dur_s=(0.25, 1.0), factor=2.0, n3_cap_uV=75.0)
+
+
+def exgauss_threshold(ptp, stage, factor=EXGAUSS['factor'], n3_cap_uV=EXGAUSS['n3_cap_uV']):
     """Arthur's 05_02 threshold for one group: 2 x the mode of an ex-Gaussian fitted on the PTP (mode read on a
     0.1 uV grid), capped at 75 uV in N3. NaN when the group is too small to fit (< 3 waves)."""
     ptp = np.asarray(ptp, dtype=float)
@@ -460,34 +478,36 @@ def exgauss_threshold(ptp, stage):
         return np.nan
     k, loc, scale = stats.exponnorm.fit(ptp)
     grid = np.arange(0, ptp.max(), 0.1)
-    threshold = 2 * grid[np.argmax(stats.exponnorm.pdf(grid, k, loc, scale))]
-    return min(threshold, 75.0) if stage == 'N3' else threshold
+    threshold = factor * grid[np.argmax(stats.exponnorm.pdf(grid, k, loc, scale))]
+    return min(threshold, n3_cap_uV) if stage == 'N3' else threshold
 
 
-def rule_exgauss(df, scope='channel_stage', **_):
+def rule_exgauss(df, scope='channel_stage', ptp_cap_uV=EXGAUSS['ptp_cap_uV'], ptp_cap_n3_uV=EXGAUSS['ptp_cap_n3_uV'],
+                 neg_dur_s=EXGAUSS['neg_dur_s'], factor=EXGAUSS['factor'], n3_cap_uV=EXGAUSS['n3_cap_uV'], **_):
     """Arthur's 05_02_SW_density.py: PTP < 150 uV (N3: 250), negative half-wave strictly between 0.25 and 1 s, then
     PTP above 2 x the mode of an ex-Gaussian fitted per group (N3: capped at 75 uV)."""
-    caps = np.where(df['stage'] == 'N3', 250.0, 150.0)
-    base = df[(df['ptp_uV'] < caps) & (df['neg_dur_s'] > 0.25) & (df['neg_dur_s'] < 1.0)].copy()
+    caps = np.where(df['stage'] == 'N3', ptp_cap_n3_uV, ptp_cap_uV)
+    base = df[(df['ptp_uV'] < caps) & (df['neg_dur_s'] > neg_dur_s[0]) & (df['neg_dur_s'] < neg_dur_s[1])].copy()
     if base.empty:
         return base.assign(threshold_uV=pd.Series(dtype=float))
     keys = _group_keys(scope)
     thresholds = {}
     for key, group in base.groupby(keys):
         stage = group['stage'].iloc[0] if scope == 'channel_stage' else ''
-        thresholds[key if isinstance(key, tuple) else (key,)] = exgauss_threshold(group['ptp_uV'], stage)
+        thresholds[key if isinstance(key, tuple) else (key,)] = exgauss_threshold(group['ptp_uV'], stage, factor,
+                                                                                  n3_cap_uV)
     base['threshold_uV'] = [thresholds[tuple(row)] for row in base[keys].itertuples(index=False)]
     return base[base['ptp_uV'] > base['threshold_uV']]
 
 
-def rule_muehlroth(df, scope='channel', **_):
+def rule_muehlroth(df, scope='channel', factor=1.25, **_):
     """Muehlroth 2019: trough deeper than 1.25 x the mean trough AND PTP above 1.25 x the mean PTP of all putative SOs
     of the group (per participant and channel in the paper)."""
     if df.empty:
         return df.assign(threshold_uV=pd.Series(dtype=float))
     keys = _group_keys(scope)
-    neg_thr = df.groupby(keys)['neg_amp_uV'].transform(lambda v: 1.25 * np.mean(v))
-    ptp_thr = df.groupby(keys)['ptp_uV'].transform(lambda v: 1.25 * np.mean(v))
+    neg_thr = df.groupby(keys)['neg_amp_uV'].transform(lambda v: factor * np.mean(v))
+    ptp_thr = df.groupby(keys)['ptp_uV'].transform(lambda v: factor * np.mean(v))
     out = df.assign(threshold_uV=ptp_thr, trough_threshold_uV=neg_thr)
     return out[(out['neg_amp_uV'] > out['trough_threshold_uV']) & (out['ptp_uV'] > out['threshold_uV'])]
 
@@ -496,20 +516,48 @@ RULES = {
     'none': lambda df, **_: df.copy(),
     'morphology': rule_morphology,
     'ptp75': rule_ptp75,
-    'p80': lambda df, scope='channel_stage', **_: rule_percentile(df, 80, scope),
-    'p90': lambda df, scope='channel_stage', **_: rule_percentile(df, 90, scope),
-    'top10': lambda df, scope='channel', **_: rule_percentile(df, 90, scope, morphology=False),
+    'top': rule_top,
+    'top_all': rule_top_all,
     'mean125': rule_mean125,
     'exgauss': rule_exgauss,
     'muehlroth': rule_muehlroth,
 }
+
+# --- the values a user can change (thresholds and bands): (key, label, unit). A value is a number or a (min, max) pair;
+# its default is the paper's (a detector's preset or constants, a rule's arguments)
+_MORPHOLOGY_VALUES = [('neg_dur_s', 'negative half-wave', 's'), ('period_s', 'period', 's'),
+                      ('neg_amp_uV', 'negative peak (absolute)', 'µV'), ('pos_amp_uV', 'positive peak', 'µV')]
+DETECTOR_VALUES = {
+    'yasa': [('freq_sw', 'band', 'Hz'), ('dur_neg', 'negative half-wave', 's'), ('dur_pos', 'positive half-wave', 's'),
+             ('amp_neg', 'negative peak (absolute)', 'µV'), ('amp_pos', 'positive peak', 'µV'), ('amp_ptp', 'PTP', 'µV')],
+    'inventory': [('band', 'band', 'Hz')],
+    'andrillon': [('pass_hz', 'pass band', 'Hz'), ('max_pos_uV', 'excluded: positive peak above', 'µV'),
+                  ('big_uV', 'excluded: a sample above', 'µV'), ('big_margin_s', '... within', 's'),
+                  ('min_period_s', 'excluded: shorter than', 's')],
+    'muehlroth': [('band', 'band', 'Hz'), ('freq', 'frequency of a cycle', 'Hz'),
+                  ('artefact_range_uV', 'artefact: range above', 'µV'), ('artefact_z', 'artefact: z-score above', '')],
+}
+RULE_VALUES = {
+    'none': [], 'morphology': _MORPHOLOGY_VALUES,
+    'ptp75': _MORPHOLOGY_VALUES + [('ptp_min_uV', 'PTP at least', 'µV')],
+    'top': _MORPHOLOGY_VALUES + [('top_pct', 'PTP in the top', '%')],
+    'top_all': [('top_pct', 'PTP in the top', '%')],
+    'mean125': _MORPHOLOGY_VALUES + [('factor', 'PTP above this x the mean', '')],
+    'exgauss': [('ptp_cap_uV', 'PTP below', 'µV'), ('ptp_cap_n3_uV', 'PTP below, in N3', 'µV'),
+                ('neg_dur_s', 'negative half-wave', 's'), ('factor', 'threshold = this x the mode', ''),
+                ('n3_cap_uV', 'threshold at most, in N3', 'µV')],
+    'muehlroth': [('factor', 'trough and PTP above this x the mean', '')],
+}
+_RULE_DEFAULTS = {'morphology': MORPHOLOGY, 'ptp75': dict(MORPHOLOGY, ptp_min_uV=75.0),
+                  'top': dict(MORPHOLOGY, top_pct=10.0), 'top_all': {'top_pct': 10.0},
+                  'mean125': dict(MORPHOLOGY, factor=1.25), 'exgauss': EXGAUSS, 'muehlroth': {'factor': 1.25}}
 
 
 # --- the catalogue ---------------------------------------------------------------------------------------------------
 
 def _method(label, philosophy, detector, rule, reference, include, source, settings=None, scope='channel_stage'):
     return {'label': label, 'philosophy': philosophy, 'detector': detector, 'settings': settings or {}, 'rule': rule,
-            'scope': scope, 'reference': reference, 'include': include, 'source': source}
+            'rule_settings': {}, 'scope': scope, 'reference': reference, 'include': include, 'source': source}
 
 
 METHODS = {
@@ -536,34 +584,53 @@ METHODS = {
                                           {'mode': 'epoch'}),
     'inventory_ptp75': _method('Inventory + PTP >= 75 uV', '1', 'inventory', 'ptp75', 'contralateral mastoid',
                                ALL_STAGES, "Claudia's 3_ / 3b_ (ptp_ge_75)"),
-    'inventory_p80': _method('Inventory + top 20 % (p80)', '3 + 2', 'inventory', 'p80', 'contralateral mastoid',
-                             ALL_STAGES, "Claudia's 3b_ (p_80), per channel x stage"),
-    'inventory_p90': _method('Inventory + top 10 % (p90)', '3 + 2', 'inventory', 'p90', 'contralateral mastoid',
-                             ALL_STAGES, "Claudia's 3b_ (p_90), per channel x stage"),
+    'inventory_top': _method('Inventory + top X %', '3 + 2', 'inventory', 'top', 'contralateral mastoid',
+                             ALL_STAGES, "Claudia's 3b_ (p_90 at 10 %, p_80 at 20 %), per channel x stage"),
     'inventory_mean125': _method('Inventory + 1.25 x mean PTP', '2', 'inventory', 'mean125', 'contralateral mastoid',
                                  ALL_STAGES, "Claudia's 3b_ (adjusted), per channel x stage"),
     'arthur_exgauss': _method('Arthur: inventory 0.5-8 Hz per epoch + ex-Gaussian', '3 + 2', 'inventory', 'exgauss',
                               'contralateral mastoid', ALL_STAGES,
                               "Arthur's 05_01 (0.5-8 Hz, per epoch) + 05_02 (ex-Gaussian threshold)",
                               {'mode': 'epoch', 'band': (0.5, 8.0)}),
-    'andrillon2021': _method('Andrillon 2021', '3 + 2', 'andrillon', 'top10', 'linked mastoids', ALL_STAGES,
+    'andrillon2021': _method('Andrillon 2021', '3 + 2', 'andrillon', 'top_all', 'linked mastoids', ALL_STAGES,
                              'Andrillon et al. 2021 (Bernardi algorithm): exclusions + top 10 % PTP per channel',
                              scope='channel'),
     'muehlroth2019': _method('Muehlroth 2019', '2', 'muehlroth', 'muehlroth', 'linked mastoids', ('N2', 'N3'),
                              'Muehlroth et al. 2019: 0.5-1 Hz cycles in NREM, 1.25 x mean trough and PTP',
                              scope='channel'),
 }
+# the methods the lab page shows and ticks by default (decided with the user on 2026-12-02): one per idea, plus the
+# team's pipelines as they run today; the others wait in its "Other methods" box
+DEFAULT_METHODS = ['carrier2011', 'thomas_carl', 'thomas_noemie', 'inventory_morphology', 'inventory_top',
+                   'arthur_exgauss', 'andrillon2021', 'muehlroth2019']
 
 
 def method_spec(method, overrides=None):
-    """A catalogue entry with `overrides` applied (settings merged, every other key replaced)."""
+    """A catalogue entry with `overrides` applied (settings and rule_settings merged, every other key replaced)."""
     spec = copy.deepcopy(METHODS[method])
     for key, value in (overrides or {}).items():
-        if key == 'settings':
-            spec['settings'].update(value)
+        if key in ('settings', 'rule_settings'):
+            spec[key].update(value)
         else:
             spec[key] = value
     return spec
+
+
+def paper_values(method):
+    """The values a user can change for `method`, at their paper's value, in order: [(part, key, label, unit, value)]
+    with part = 'settings' (the detector) or 'rule_settings' (the rule); a value is a number or a (min, max) pair."""
+    spec = METHODS[method]
+    detector_defaults = {'yasa': YASA_PRESETS[spec['settings'].get('preset', 'yasa_default')],
+                         'inventory': {'band': INVENTORY_BAND}, 'andrillon': ANDRILLON,
+                         'muehlroth': MUEHLROTH}[spec['detector']]
+    out = []
+    for key, label, unit in DETECTOR_VALUES[spec['detector']]:
+        value = spec['settings'].get(key, detector_defaults[key])
+        out.append(('settings', key, label, unit, tuple(value) if isinstance(value, (tuple, list)) else float(value)))
+    for key, label, unit in RULE_VALUES[spec['rule']]:
+        value = _RULE_DEFAULTS[spec['rule']][key]
+        out.append(('rule_settings', key, label, unit, tuple(value) if isinstance(value, (tuple, list)) else float(value)))
+    return out
 
 
 def run_method(method, data, ch_names, sfreq, stages, mastoids, recording_reference='ideal', overrides=None,
@@ -577,5 +644,5 @@ def run_method(method, data, ch_names, sfreq, stages, mastoids, recording_refere
                           **spec['settings'])
     candidates['method'] = method
     candidates['reference'] = spec['reference']
-    selected = RULES[spec['rule']](candidates, scope=spec['scope']).reset_index(drop=True)
+    selected = RULES[spec['rule']](candidates, scope=spec['scope'], **spec['rule_settings']).reset_index(drop=True)
     return (selected, candidates) if with_candidates else selected

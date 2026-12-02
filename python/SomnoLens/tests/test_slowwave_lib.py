@@ -235,27 +235,35 @@ def test_morphology_and_ptp75():
                     table([80.0])], ignore_index=True)
     assert L.rule_morphology(df)['ptp_uV'].tolist() == [50.0, 80.0]
     assert L.rule_ptp75(df)['ptp_uV'].tolist() == [80.0]
+    # a changed bound: a negative half-wave of 0.2 s kept, a PTP of 50 uV enough
+    assert L.rule_morphology(df, neg_dur_s=(0.1, 1.0))['ptp_uV'].tolist() == [50.0, 50.0, 80.0]
+    assert L.rule_ptp75(df, ptp_min_uV=50.0)['ptp_uV'].tolist() == [50.0, 80.0]
 
 
 def test_percentile_rules_per_scope():
     values = np.arange(1, 101, dtype=float) + 20            # 21..120 uV, all inside the morphology
     df = pd.concat([table(values, channel='F3', stage='N2'), table(values * 0.5 + 20, channel='C3', stage='N2'),
                     table(values, channel='F3', stage='N3')], ignore_index=True)
-    p90 = L.RULES['p90'](df)
-    assert p90.groupby(['channel', 'stage']).size().tolist() == [10, 10, 10]
+    top = L.RULES['top'](df)                                # top 10 % by default (Claudia's p_90)
+    assert top.groupby(['channel', 'stage']).size().tolist() == [10, 10, 10]
+    # X = 20 is Claudia's p_80, computed as before (above the 80th percentile of the group)
+    p80 = L._above_group_threshold(L.rule_morphology(df), lambda v: np.percentile(v, 80), 'channel_stage')
+    pd.testing.assert_frame_equal(L.RULES['top'](df, top_pct=20.0), p80)
+    assert all(19 <= k <= 20 for k in p80.groupby(['channel', 'stage']).size())
     # per channel only: F3's N2 and N3 waves share one threshold
-    p90_channel = L.RULES['p90'](df, scope='channel')
-    assert len(p90_channel[p90_channel['channel'] == 'F3']) == 20
-    # top 10 % keeps waves the morphology would remove
+    top_channel = L.RULES['top'](df, scope='channel')
+    assert len(top_channel[top_channel['channel'] == 'F3']) == 20
+    # Andrillon's top 10 % keeps waves the morphology would remove
     odd = pd.concat([df, table([500.0], neg_dur=2.0)], ignore_index=True)
-    assert 500.0 in L.RULES['top10'](odd)['ptp_uV'].tolist()
-    assert 500.0 not in L.RULES['p90'](odd)['ptp_uV'].tolist()
+    assert 500.0 in L.RULES['top_all'](odd)['ptp_uV'].tolist()
+    assert 500.0 not in L.RULES['top'](odd)['ptp_uV'].tolist()
 
 
 def test_mean125():
     df = table([40.0, 40.0, 40.0, 40.0, 100.0])             # mean 52, threshold 65
     out = L.rule_mean125(df)
     assert out['ptp_uV'].tolist() == [100.0] and out['threshold_uV'].iloc[0] == pytest.approx(65.0)
+    assert L.rule_mean125(df, factor=2.0).empty             # threshold 104
 
 
 def test_muehlroth_needs_both_trough_and_ptp():
@@ -263,6 +271,7 @@ def test_muehlroth_needs_both_trough_and_ptp():
     neg = [30.0, 30.0, 30.0, 120.0, 40.0]                  # the last one: large PTP, shallow trough
     out = L.rule_muehlroth(table(ptp, neg_amp=neg))
     assert out['neg_amp_uV'].tolist() == [120.0]
+    assert len(L.rule_muehlroth(table(ptp, neg_amp=neg), factor=0.5)) == 5     # thresholds 25 and 45 uV: all kept
 
 
 def test_exgauss_threshold():
@@ -277,6 +286,39 @@ def test_exgauss_threshold():
     assert np.isnan(L.exgauss_threshold(ptp[:2], 'N2'))
     out = L.rule_exgauss(table(ptp))
     assert (out['ptp_uV'] > out['threshold_uV']).all() and len(out) > 0
+    # a changed factor and N3 cap
+    assert L.exgauss_threshold(ptp, 'N2', factor=1.0) == pytest.approx(true_threshold / 2, rel=0.1)
+    assert L.exgauss_threshold(ptp, 'N3', n3_cap_uV=60.0) == 60.0
+    assert len(L.rule_exgauss(table(ptp), factor=1.5)) > len(out)
+
+
+# --- the values a user can change (phase 4f) -----------------------------------------------------------------------
+
+def test_paper_values_are_the_defaults():
+    """Every value the page offers starts at what the detector and the rule use when nothing is changed."""
+    import inspect
+    for method, spec in L.METHODS.items():
+        values = L.paper_values(method)
+        rule_args = inspect.signature(L.RULES[spec['rule']]).parameters
+        for part, key, label, unit, value in values:
+            if part == 'rule_settings' and key in rule_args:
+                assert tuple(np.atleast_1d(rule_args[key].default)) == tuple(np.atleast_1d(value)), (method, key)
+        assert [k for p, k, *_ in values if p == 'settings'] == [k for k, *_ in L.DETECTOR_VALUES[spec['detector']]]
+    assert dict((k, v) for _, k, _l, _u, v in L.paper_values('massimini2004'))['amp_ptp'] == (140, 350)
+    assert dict((k, v) for _, k, _l, _u, v in L.paper_values('arthur_exgauss'))['band'] == (0.5, 8.0)
+    assert set(L.DEFAULT_METHODS) < set(L.METHODS) and len(L.DEFAULT_METHODS) == 8
+
+
+def test_changed_values_reach_the_detector_and_the_rule():
+    d = S.generate(S.scenario_params('Younger adult'), max_minutes=3)
+    args = (d['data'], d['ch_names'], d['sfreq'], d['stages'], ('M1', 'M2'))
+    paper = L.run_method('carrier2011', *args)
+    lower = L.run_method('carrier2011', *args, overrides={'settings': {'amp_ptp': (40, 350), 'amp_neg': (20, 200)}})
+    assert len(lower) > len(paper) and lower['ptp_uV'].min() < 75
+    top10 = L.run_method('inventory_top', *args)
+    top20 = L.run_method('inventory_top', *args, overrides={'rule_settings': {'top_pct': 20.0}})
+    assert len(top20) > len(top10)
+    assert L.method_spec('inventory_top', {'rule_settings': {'top_pct': 20.0}})['rule_settings'] == {'top_pct': 20.0}
 
 
 # --- the catalogue -------------------------------------------------------------------------------------------------
