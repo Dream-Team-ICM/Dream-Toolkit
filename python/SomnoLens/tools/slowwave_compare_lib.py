@@ -476,6 +476,11 @@ def plot_sweep(all_metrics, values_by_dataset, parameter, metric='f1', channel=S
 TRUTH_SHADES = {'sw': ('slow wave', SERIES_COLORS[0]), 'distractor': ('distractor', SERIES_COLORS[1]),
                 'artefact': ('artefact', SERIES_COLORS[7])}
 # the power around the troughs: Morlet wavelets on log-spaced frequencies, the window of the waveform panel
+# the frequency bands of the preview's PSD: tool 6's (quality_lib.plot_psd_figure), copied; the ticks at their edges, plus
+# 1 Hz (the upper edge of the slow oscillations) and 2 Hz
+PSD_BANDS = [(0.5, 4, 'δ', '#cce0f5'), (4, 8, 'θ', '#ccf0d8'), (8, 12, 'α', '#fff2cc'), (12, 16, 'σ', '#f5d0f0'),
+             (16, 30, 'β', '#ffbaba')]
+PSD_TICKS_HZ = [0.5, 1, 2, 4, 8, 12, 16, 30, 40]
 TF_FREQS = np.geomspace(2.0, 30.0, 24)
 TF_WINDOW_S = (-1.0, 1.5)
 
@@ -683,11 +688,18 @@ def plot_preview_summary(dataset, channel):
         ax.set_ylabel('µV', fontsize=8)
         _style(ax)
 
-    # the PSD (uV^2/Hz, log guarded)
+    # the PSD (uV^2/Hz, log guarded), its frequency bands shaded and named as in tool 6's report, ticks in Hz
     ax = fig.add_subplot(grid[1, 2:4])
     f, p = signal.welch(x, sfreq, nperseg=min(len(x), int(4 * sfreq)))
     keep = (f >= 0.3) & (f <= 40)
-    ax.loglog(f[keep], np.where(p[keep] > 0, p[keep], np.nan), color=TEXT_COLOR, linewidth=1.2)
+    for low, high, name, color in PSD_BANDS:
+        ax.axvspan(low, high, color=color, alpha=0.35, zorder=0, linewidth=0)
+        ax.text(np.sqrt(low * high), 0.97, name, ha='center', va='top', fontsize=8, color='#555',
+                transform=ax.get_xaxis_transform())
+    ax.loglog(f[keep], np.where(p[keep] > 0, p[keep], np.nan), color=TEXT_COLOR, linewidth=1.2, zorder=2)
+    ax.set_xlim(0.3, 40)
+    ax.set_xticks(PSD_TICKS_HZ, [f'{t:g}' for t in PSD_TICKS_HZ])
+    ax.minorticks_off()
     ax.set_title(f'PSD of {channel}', fontsize=9)
     ax.set_xlabel('Frequency (Hz)', fontsize=8)
     ax.set_ylabel('µV²/Hz', fontsize=8)
