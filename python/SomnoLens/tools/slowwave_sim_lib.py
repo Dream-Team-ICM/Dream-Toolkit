@@ -78,12 +78,12 @@ CROSSFADE_S = 1.0                   # a stage change blends the backgrounds of t
 # the 1/f noise by stage is flat below 1 Hz: its exponent shapes 1-40 Hz, where the aperiodic slope is measured, and the
 # delta of sleep comes from the slow waves and the distractors (in the truth), not from an unlabelled drift
 STAGE_NOISE_FLOOR_HZ = 1.0
-# the rows of the stage table: (key, what it is). The amplitudes are at the source's origin (the 1/f noise: its sd on
-# every electrode)
-STAGE_BACKGROUND_ROWS = [('bg_uV', '1/f noise (µV)'), ('bg_exponent', '1/f exponent'),
-                         ('alpha_uV', 'alpha at Oz (µV, 8-12 Hz)'), ('theta_uV', 'theta at Cz (µV, 4-7 Hz)'),
-                         ('beta_uV', 'beta at Cz (µV, 15-30 Hz)'), ('spindle_density', 'spindles (/min)'),
-                         ('spindle_uV', 'spindle amplitude (µV)'), ('distractor_density', 'distractors (/min)')]
+# the rows of the stage table: (key, what it is). The amplitudes are at the source's origin: an RMS for the noise (on
+# every electrode) and the rhythms (on for the whole stage), the peak for a spindle
+STAGE_BACKGROUND_ROWS = [('bg_uV', '1/f noise, RMS (µV)'), ('bg_exponent', '1/f exponent'),
+                         ('alpha_uV', 'alpha, RMS at Oz (µV)'), ('theta_uV', 'theta, RMS at Cz (µV)'),
+                         ('beta_uV', 'beta, RMS at Cz (µV)'), ('spindle_density', 'spindles (/min)'),
+                         ('spindle_uV', 'spindle peak at origin (µV)'), ('distractor_density', 'distractors (/min)')]
 # first guesses (decided with the user on 2026-12-02, to check against real recordings in the real mode): alpha in W,
 # theta in N1 and REM, spindles in N2, delta in N3 (AASM), the aperiodic slope steeper in sleep than in wake (Lendner et
 # al. 2020); the delta of N2 / N3 comes from the slow waves and the distractors (both in the truth), not from the noise.

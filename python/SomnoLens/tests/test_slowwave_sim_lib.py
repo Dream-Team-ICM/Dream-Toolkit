@@ -283,7 +283,7 @@ def test_check_params_names_the_problems():
         S.check_params({'sw_trough_pos': 0.95})
     with pytest.raises(ValueError, match="background 'loud' not in"):
         S.check_params({'background': 'loud'})
-    with pytest.raises(ValueError, match=r'stage background, REM: theta at Cz \(µV, 4-7 Hz\) must not be negative'):
+    with pytest.raises(ValueError, match=r'stage background, REM: theta, RMS at Cz \(µV\) must not be negative'):
         S.check_params({'stage_background': {'R': {'theta_uV': -1.0}}})
 
 
