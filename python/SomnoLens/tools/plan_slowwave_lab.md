@@ -1,8 +1,8 @@
 # Plan: a lab page to compare slow-wave detectors on simulated signals
 
-Status (2026-12-02): **phases 1 to 5 done** (the lab page, its libraries, the documentation: SPEC.md *Tool descriptions →
-Lab* and *Planned modules → Slow-wave lab: follow-ups*, TESTS.md section 14). Next: **phase 6, the real mode**. This plan
-is deleted once phase 6 is done.
+Status (2026-12-03): **phases 1 to 6 done** (the lab page, its libraries, the real mode, the documentation: SPEC.md
+*Tool descriptions → Lab* and *Planned modules → Slow-wave lab: follow-ups*, TESTS.md section 14). This plan is deleted
+once the user confirms phase 6.
 
 ## 1. Goal
 
@@ -888,3 +888,22 @@ decisions).
 
 - The resampling to 256 Hz at load (memory), the display reference of the average waves, the default channel of the
   maps (F3 when present, else the first frontal channel).
+
+### Done: phase 6 (2026-12-03)
+
+Implemented as above (the open points confirmed by the user on 2026-12-02), in a fourth library,
+`tools/slowwave_real_lib.py` (reading, methods per channel, decisions, summaries, figures, the run's files), and a
+section 6 of the page. Differences with the text above:
+- **A 0.1 Hz high-pass at load** (the user's choice on 2026-12-03, `HIGHPASS_HZ`, 0.3 Hz or none in the Advanced box,
+  recorded as `highpass_hz`): the raw MemoAge recording (DC-coupled) drifts by hundreds of µV, YASA refused every channel
+  (its amplitude rule) and Andrillon's 150 µV exclusion kept 2 980 waves. With it: YASA (Carrier 2011) 75 731,
+  Andrillon 328 402, the three others within 0.1 %; on ICEBERG 117 (filtered at acquisition) within 0.5 %.
+- The loaded signal is kept in **float32** (1.4 GB for MemoAge), each channel back in float64 when a method runs.
+- The outputs go to `real_results/<run>/` (not `results/`, which holds the simulated runs).
+- Muehlroth's artefact segments are computed over every channel first and passed to the detector (`artefact_mask`,
+  a new optional argument of `slowwave_lib.detect_muehlroth`), so a channel-at-a-time run gives what a whole-montage
+  run gives (tested for every method).
+- The two examples, counts and timings only: ICEBERG 117 in 97 s (92 s with the high-pass, peak 0.66 GB); MemoAge
+  y_S005 in 26 min, then 80 min with the high-pass on a PC with about 2 GB free (the methods' code unchanged between the
+  two, the high-pass costs 30 s at load), both with a 7.6 GB peak while MNE opens the Curry file. That peak is a TODO
+  of SPEC.md (*Curry: opening a recording loads it whole*, the user's choice).

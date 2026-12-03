@@ -33,7 +33,7 @@ Each tool is one app in `tools/`. Run them in this order (tool 0 and the "bis" t
 | 8 | `8_reject_manually_voila.ipynb` | Reviews the flagged epochs one by one and decides which to reject (batch report: `8_reject_manually_batch.py`) |
 | 8bis | `8bis_reject_automatically_voila.ipynb` | The automatic alternative to tool 8: drops the globally bad channels first, then rejects the epochs |
 | 9 | `9_spectral_features_voila.ipynb` | Spectral features on the kept epochs: band powers, aperiodic (1/f) and periodic components |
-| Lab | `lab_slowwave_detectors_voila.ipynb` | Outside the chain: compares slow-wave detection methods on simulated recordings whose waves are known, to choose the ones the coming slow-wave tool will offer |
+| Lab | `lab_slowwave_detectors_voila.ipynb` | Outside the chain: compares slow-wave detection methods on simulated recordings whose waves are known, then on the participants of a study (how the methods agree, what they find), to choose the ones the coming slow-wave tool will offer |
 
 Rejected data (excluded participants, rejected epochs, dropped channels) is never deleted: it is computed, flagged
 in the tables, and left out of the group statistics and figures only.

@@ -209,3 +209,67 @@ def test_lab_page(tmp_path):
     assert f3.loc['carrier2011_v2', 'n_detected'] >= f3.loc['carrier2011', 'n_detected']     # a lower PTP threshold
     assert f3.loc['carrier2011_v2', 'label'] == 'YASA (Carrier 2011) #2'
     assert json.loads((run / 'settings.json').read_text(encoding='utf-8'))['overrides'] == {}
+
+
+# --- section 6: real recordings ------------------------------------------------------------------------------------
+
+def write_study(root):
+    """A SomnoLens study of two simulated nights (p01, p02): their EDF and hypnograms, tool 2's configuration, a run of
+    tool 7 (its epochs found by their names, its sidecar) with an 8bis-like decision rejecting two epochs of p01, and p02
+    excluded in the registry."""
+    from test_slowwave_real_lib import make_study, write_decision
+    import participant_selection_lib as PSL
+    entries = {}
+    for name in ('p01', 'p02'):
+        _edf, entry, _hypno, d = make_study(root, name, minutes=4)
+        entries[name] = entry
+    (root / 'config_param' / 'channel_config.json').write_text(json.dumps(entries), encoding='utf-8')
+    _decision, epochs = write_decision(root, 'p01', len(d['stages']), {2, 3}, set())
+    (epochs / 'data' / 'p01_all-epo.fif').write_bytes(b'')
+    PSL.write_registry_rows(root, '5bis_manual', [{'file_id': 'p02', 'decision': 'exclude', 'reason': 'a test',
+                                                   'comment': ''}])
+
+
+def test_real_mode_on_a_study(tmp_path):
+    lab, study = tmp_path / 'lab', tmp_path / 'study'
+    lab.mkdir()
+    write_study(study)
+    with NotebookSession(PAGE) as nb:
+        nb.pick('fc_lab', lab)
+        nb.pick('fc_study', study)
+        # 6.1: the inputs found in the study, the participants of tool 2's configuration
+        assert "2 participants in tool 2's configuration" in nb.value('lbl_study.value')
+        assert nb.value('txt_hypno.value') == '_Hypnogram_remapped.txt'
+        assert 'rejection_auto' in nb.value('str(fc_decision.selected_path)')
+        assert nb.value('selector.selected_ids()') == ['p01', 'p02']
+        # 6.2: two methods on both participants
+        nb.click('btn_untick_all')
+        nb.set("slot_of('carrier2011')['checkbox']", True)
+        nb.set("slot_of('muehlroth2019')['checkbox']", True)
+        nb.set('txt_real_run', 'night1')
+        nb.click('btn_real_run')
+        assert 'Done, 2 participant(s) x 2 method(s), 0 failed' in nb.value('lbl_real_run.value')
+        nb.click('btn_real_run')
+        assert 'choose another run name' in nb.value('lbl_real_run.value')
+        # 6.3: the participants pooled without the excluded one, then p01, then its trace
+        assert 'excluded left out: p02' in nb.value('dd_real_who.options[0][0]')
+        assert nb.value('len(box_real_figures.children)') >= 10
+        nb.set('dd_real_who', 'p01')
+        assert nb.value('len(box_real_figures.children)') >= 10
+        nb.click('btn_real_trace')
+        assert nb.value('img_real_trace.layout.display') == '' and nb.value('dd_real_channel.value') == 'F3'
+        trace = nb.value('hash(img_real_trace.value)')
+        nb.set('sl_real_start', 60)
+        assert nb.value('hash(img_real_trace.value)') != trace
+    run = lab / 'real_results' / 'night1'
+    settings = json.loads((run / 'settings.json').read_text(encoding='utf-8'))
+    assert settings['mode'] == 'real' and settings['participants'] == ['p01', 'p02'] and settings['map_channel'] == 'F3'
+    assert settings['highpass_hz'] == 0.1 and settings['resample_hz'] == 256
+    assert settings['methods'] == ['carrier2011', 'muehlroth2019'] and settings['decision_folder'].endswith('rejection_auto')
+    table = pd.read_csv(run / 'summary.tsv', sep='\t')
+    assert set(table['participant']) == {'p01', 'p02'}
+    assert set(table.loc[table['participant_excluded'], 'participant']) == {'p02'}
+    det = pd.read_csv(run / 'detections' / 'p01__carrier2011.tsv', sep='\t')
+    assert (det['rejected'] == det['epoch_idx'].isin([2, 3])).all()
+    assert len(list((run / 'detections').glob('*.tsv'))) == 4 and (run / 'curves' / 'p01.npz').is_file()
+    assert 'Slow-wave detectors on real recordings' in (run / 'report.html').read_text(encoding='utf-8')

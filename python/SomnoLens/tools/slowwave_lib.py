@@ -369,12 +369,13 @@ def muehlroth_artefacts(data, sfreq, range_uV=500.0, z=5.0, segment_s=1.0):
 
 
 def detect_muehlroth(data, ch_names, sfreq, stages=None, include=('N2', 'N3'), artefacts=True, progress=None,
-                     **overrides):
+                     artefact_mask=None, **overrides):
     """Muehlroth et al. 2019, Methods -> Slow oscillation detection: Butterworth band-pass 0.2-4 Hz forward and
     backward (order 6 as FieldTrip passes it to butter, a band-pass of 12 poles), the signal cut into half-waves at the
     zero crossings, a negative half-wave + the next positive one = a putative SO when its frequency is 0.5-1 Hz
     (1-2 s), the whole wave inside the included stages (NREM) and outside the artefact segments. The 1.25 x mean
-    selection is the rule 'muehlroth'."""
+    selection is the rule 'muehlroth'. `artefact_mask`: the artefact segments computed beforehand on every channel (the
+    real mode runs a channel at a time; a segment is an artefact when any channel has one, see muehlroth_artefacts)."""
     s = dict(MUEHLROTH, **overrides)
     n = data.shape[1]
     sos = signal.butter(s['order'], s['band'], btype='bandpass', output='sos', fs=sfreq)
@@ -383,7 +384,9 @@ def detect_muehlroth(data, ch_names, sfreq, stages=None, include=('N2', 'N3'), a
     stage_mask = _included(codes, include)
     if stage_mask is not None:
         ok &= stage_mask
-    if artefacts:
+    if artefacts and artefact_mask is not None:
+        ok &= ~np.asarray(artefact_mask, dtype=bool)
+    elif artefacts:
         ok &= ~muehlroth_artefacts(data, sfreq, s['artefact_range_uV'], s['artefact_z'], s['artefact_segment_s'])
     bad_count = np.concatenate([[0], np.cumsum(~ok)])
     shortest, longest = 1 / s['freq'][1], 1 / s['freq'][0]

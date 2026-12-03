@@ -470,6 +470,13 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
 - **The page**, driven as a user would (standard level): the night in cycles, the background menu, the preview, datasets
   and a sweep written, the datasets to compare, a changed value said and refused when wrong, YASA presets and variants
   compared side by side, the run's tables and settings.
+- **The real mode** (section 6), on small studies the tests write from simulated nights: a recording resampled by
+  chunks gives what a resampling of the whole night gives; running the methods one channel at a time (to keep the memory
+  low) gives exactly the detections of a run on every channel at once; without two mastoids, every method runs on the
+  study's own reference (tool 2); on a night that drifts (a DC-coupled recording), YASA finds nothing without the 0.1 Hz
+  high-pass and, with it, about what it finds on the same night without drift; the waves in an epoch rejected by tool 8
+  or 8bis, or on a dropped channel, are kept but flagged and left out of the counts; a method agrees fully with itself; the page runs two participants, leaves the one
+  excluded in the study's registry out of the pooled figures, and draws a participant's trace.
 
 ## Smaller checks
 

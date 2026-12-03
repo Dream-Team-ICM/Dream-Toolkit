@@ -46,6 +46,7 @@ SomnoLens/
 │   ├── slowwave_sim_lib.py                      # Slow-wave lab: simulated datasets with a known ground truth (generator, scenarios)
 │   ├── slowwave_lib.py                          # Slow-wave lab: re-referencing, detectors, selection rules, catalogue of methods
 │   ├── slowwave_compare_lib.py                  # Slow-wave lab: scoring against the truth, metrics, figures, report
+│   ├── slowwave_real_lib.py                     # Slow-wave lab: the methods on real recordings, agreement, figures
 │   ├── 1_inspect_edf_voila.ipynb                # EDF parameter inspector (Voila GUI)
 │   ├── 1_inspect_edf_perdataset.py              # Batch EDF inspection per dataset
 │   ├── 1_inspect_edf_perparticipant.py          # Batch EDF inspection per participant
@@ -549,8 +550,12 @@ test must point it at a copied `preproc_epo`.
   rules' defaults, a changed value reaching its detector or rule, the presets, the philosophies, the variants),
   `test_slowwave_compare_lib.py` (quick: the truth in each reference, the matching, the metrics, the true slopes,
   Muehlroth's finding on whole nights: a fixed 75 µV threshold loses the older adults' waves, the 1.25 × mean rule does
-  not; the trough-locked map, the figures, the runs already made), `test_slowwave_lab_page.py` (standard: the page driven
-  from the cycles to two runs, presets and variants side by side).
+  not; the trough-locked map, the figures, the runs already made), `test_slowwave_real_lib.py` (quick, on studies the
+  test writes from simulated nights: the chunked resampling equal to the whole signal's, the mastoids by name, the
+  methods a channel at a time equal to a run on every channel, tool 2's reference without two mastoids, the rejected
+  epochs and dropped channels flagged and left out, the agreement of a method with itself 1, a run written, read back and
+  drawn, a cap's topographies), `test_slowwave_lab_page.py` (standard: the page driven from the cycles to two runs,
+  presets and variants side by side; section 6 on a two-participant study with a decision and an exclusion).
 - `refactor_check.py` (a script, not a test) + `test_refactor_check.py` (quick): the **before / after check**
   of the tool-0 redesign, which moves code into shared libraries. `save <label>` copies every output of the
   chain folders (`%TEMP%/dtk_tests/<dataset>/data`, recordings excluded) to `%TEMP%/dtk_refactor/<label>/`;
@@ -4007,19 +4012,21 @@ retired with the former golden on 2026-11-19, once proven (git history).
 
 ### Lab: comparing slow-wave detectors on simulated signals (`lab_slowwave_detectors_voila.ipynb`, `slowwave_sim_lib.py`, `slowwave_lib.py`, `slowwave_compare_lib.py`)
 
-Built on 2026-12-01 and 12-02 (`tools/plan_slowwave_lab.md`, phases 1 to 4g). A **lab page, not a step of the chain**: it
-compares slow-wave detection methods on simulated recordings whose slow waves are known (a ground truth), to decide
-which methods the future chain tool offers (*Planned modules → Slow-wave and spindle extraction*). It reads no study:
-its first picker is a **Lab folder** (an exception, like tool 1bis), where its datasets and results are kept. Its mode on
-real recordings is the next step (*Planned modules → Slow-wave lab: follow-ups*). No participant, so no Skip: each run
-writes its own folder.
+Built on 2026-12-01 to 12-03 (`tools/plan_slowwave_lab.md`, phases 1 to 6). A **lab page, not a step of the chain**:
+it compares slow-wave detection methods on simulated recordings whose slow waves are known (a ground truth), then on the
+participants of a SomnoLens study (section 6, no ground truth), to decide which methods the future chain tool offers
+(*Planned modules → Slow-wave and spindle extraction*). Its first picker is a **Lab folder** (an exception, like tool
+1bis), where its datasets and results are kept; its section 6 has a study folder picker. No Skip: each run writes its
+own folder.
 
-**Three libraries** (edit them, never the notebook):
+**Four libraries** (edit them, never the notebook):
 - `slowwave_sim_lib.py`: the generator, the scenarios, the ground truth, the dataset files.
 - `slowwave_lib.py`: re-referencing, the four detectors, the selection rules, the catalogue of methods, the values a
   user can change, the variants. Meant to be reused by the chain tool.
 - `slowwave_compare_lib.py`: the truth in a method's reference, matching, metrics, the figures of the page and of the
   report, the runs already made in a lab folder.
+- `slowwave_real_lib.py`: a participant of a study read as the methods need it, the methods run a channel at a time,
+  the decisions of tools 8 / 8bis, the summaries, the agreement between methods and the figures of section 6.
 
 **The generator** (`slowwave_sim_lib`, `LIB_VERSION` 3):
 - **Montages**: *PSG* (F3, C3, O1 + M1, M2) or the Brain Products 32-channel cap (TP9 / TP10 as the mastoids), positions
@@ -4155,6 +4162,57 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
    `detections/<dataset>__<method>.tsv`, `figures/`, `report.html`. A min above its max is refused at Run, the method and
    the value named.
 
+6. **Real recordings** (phase 6, 2026-12-03; `slowwave_real_lib`), the methods of section 4 (values, presets, variants):
+   - 6.1 the **study folder** (the *Recent studies* row under it) and its *Inputs found*: tool 2's channel configuration,
+     the hypnogram suffix (`pick_hypno_suffix`, intent `expert`), the decision folder of the most recent run of tool 7
+     (`decision_folders`, a menu with *none*); the participants = the recordings tool 2's configuration holds, chosen
+     with the `ParticipantSelector` (its Skip hidden), the registry's exclusions shown.
+   - **How a recording is read**, as the methods' papers detect (a reference, sometimes a resampling, the rejection of
+     the artefacted segments, the detection's own band-pass; no broad band-pass nor notch before, so not tool 7's
+     signal): the raw recording (`recording_lib`), tool 2's names and montage channels (context channels and a flat
+     BrainVision online reference left out), read by 10 min chunks and **resampled to `RESAMPLE_HZ` (256 Hz) when it
+     is faster** (scipy polyphase, each chunk padded 10 s: the chunks join as the whole signal's resampling, tested),
+     **kept in float32** (a 32-electrode night of 11.8 h at 1024 Hz: 1.4 GB instead of 11 GB at its own rate), samples
+     that are not numbers refused, then **a high-pass at `HIGHPASS_HZ` (0.1 Hz, zero-phase FIR, a channel at a time)**:
+     the AC coupling of the amplifiers the methods were published with (decided 2026-12-03). Below every method's band
+     (0.2 Hz and above), it only keeps a slow drift from fooling the checks the methods make on the unfiltered signal:
+     on a DC-coupled Curry night (MemoAge y_S005, ~1600 µV of trimmed SD on F3), YASA refused every channel (*Wrong data
+     amplitude*) and Andrillon's 150 µV exclusion left 2 980 waves on 30 channels; on an EDF already high-passed at
+     acquisition (ICEBERG 117) it changes the counts by less than 0.5 %. 0.3 Hz or none in the Advanced box of 6.2,
+     recorded as `highpass_hz`. **The reference**: each method's own when both mastoids are found by name
+     (`MASTOID_PAIRS`: M1 / M2, A1 / A2, TP9 / TP10); otherwise tool 2's `ref_channels` are subtracted at load (its
+     reference channels then dropped) and every method runs *as recorded*, said in the log.
+   - **The methods run a channel at a time** (the channel in float64 with the two mastoids beside it): what a run on
+     the whole montage gives, tested on every method (every detector and rule works per channel; Muehlroth's artefact
+     segments, an artefact on any channel, are computed first over every channel and passed as `artefact_mask`; the
+     average reference is subtracted first).
+   - **Rejected data** (*Cross-cutting → Rejected-data policy*): with a decision of tool 8 / 8bis, every detection is
+     kept and flagged `rejected` (its tool-7 epoch, of the length the sidecar records) or `channel_dropped`; the
+     summaries leave them out and count the kept minutes only; the participants excluded in the registry are run, their
+     rows flagged (`participant_excluded`), left out of the pooled figures.
+   - 6.2 the run, written to the lab folder: `real_results/<run>/` (`settings.json` with the study, participants,
+     methods, changed values, variants, decision folder, resampling and the channel of the maps; `summary.tsv` per
+     participant × method × channel × stage searched and `all`: kept minutes, count, density, median measures;
+     `agreement.tsv`; `detections/<participant>__<method>.tsv`; `curves/<participant>.npz`; `figures/`; `report.html`).
+     Derived data of real participants: the lab folder stays on this computer, like the study. A participant or a method
+     that fails is said, the others go on; each participant's recording leaves memory before the next.
+   - 6.3 the results of a run (a menu of the lab folder's runs), the participants pooled or one of them: the
+     **agreement** (for each ordered pair, the share of A's kept detections in the stages both search that B finds too,
+     one to one within the tolerance; per channel and all), the **density** per stage (a topography per method on a cap
+     of more than 12 positioned channels), the **measures** (PTP, negative half-wave, slopes, trough position), the
+     **average detected wave** of each method (display reference: linked mastoids when found, else tool 2's) and its
+     **trough-locked time-frequency map** on the channel of the maps (F3, else the first frontal channel: the same for
+     every participant), then **Load the trace**: a participant's recording read again, the hypnogram, hypnospectrogram,
+     one row of marks per method and the window's trace with each method's detections (rejected ones greyed), a window
+     and a start slider.
+   - Checked by hand on the user's two examples (counts and timings only): `ICEBERG_snippet/117.edf` (3 channels, tool
+     2's mastoid M, 137 epochs rejected by 8bis, five methods in 92 s with the high-pass) and
+     `MemoAge_pierre/.../y_S005.cdt` (32 EEG channels, 1024 Hz read down to 256 Hz, 11.8 h, no decision of 8 / 8bis):
+     loaded in 60 to 90 s (1.4 GB in memory, a 7.6 GB peak while MNE opens the Curry file, see *Curry: opening a
+     recording loads it whole*), the five methods in 26 to 80 min depending on the PC's free memory, the two inventories
+     (inventory + top X %, Arthur) the longest. With the high-pass, YASA (Carrier 2011) finds 75 731 waves (none
+     without) and Andrillon 328 402 (2 980 without); the three others change by less than 0.1 %.
+
 **Voila**: the figures go in Image widgets (*Cross-cutting → Voila page conventions*); nothing heavy is drawn while the
 page opens (the small drawing of the mean wave only). Tests: marker `toolsw` (*How to run → Tests*).
 
@@ -4254,8 +4312,8 @@ Modules still in development. The quality-overview (6), preprocessing (7) and QC
 What can silently give a wrong result comes first, then what forces a full reprocess, then the features. Each item is
 a section below. Update this list when an item is done.
 
-1. *Slow-wave and spindle extraction*: the slow-wave lab's real mode first (*Slow-wave lab: follow-ups*), then the
-   chain tool. The licence waits for it.
+1. *Slow-wave and spindle extraction*: the slow-wave lab is built (simulated and real recordings): the chain tool next,
+   from the methods it keeps. The licence waits for it.
 2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then *Code
    review of 2026-10-24: silent cases left* (same reason), then features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
@@ -4394,6 +4452,15 @@ left, none covered by a test:
   The other `except Exception: pass` of the libraries are deliberate and commented (a BrainVision impedance comment, the
   montage clock, the file dialog, duplicated manual annotations).
 
+### Curry: opening a recording loads it whole (TODO, asked on 2026-12-03)
+
+Opening a Curry recording with MNE 1.13 (`mne.io.read_raw_curry`, even with `preload=False`) allocates the whole data
+file for about 20 s: 7.7 GB for a 44-channel night of 11.8 h at 1024 Hz (MemoAge y_S005), freed after; reading a chunk
+afterwards costs what the chunk weighs (0.2 GB for 10 min of 32 channels). Every tool that reads a Curry recording
+through `recording_lib` pays it, a heavy load on a PC with little free memory. Lead: a reader in `curry_lib` that reads
+the `.cdt` (float32, the channels interleaved) by blocks through a memory map, its header from the `.dpo` it already
+parses, tested against MNE (same channels, same signal, same start) on the Curry recordings the tests write.
+
 ### Voila pages: a Stop button and numbered report folders (TODO, asked on 2026-11-17)
 
 Two changes to every page, taken out of the BrainVision plan (phases 6 bis and 6 ter) on 2026-11-19. Both touch `ui_lib` or
@@ -4514,8 +4581,8 @@ navigation as fast as now (keep the static PNG as a fallback toggle), the backen
 A new feature tool for the sleep microstructure: detection of slow waves and spindles. It comes before the distribution:
 the licence step waits for it (user decision, 2026-11-02).
 
-**The slow-wave lab comes first** (*Tool descriptions → Lab: comparing slow-wave detectors*, built 2026-12-01 → 12-02):
-it compares the detection methods on simulated recordings whose waves are known, then (next step) on real recordings,
+**The slow-wave lab comes first** (*Tool descriptions → Lab: comparing slow-wave detectors*, built 2026-12-01 → 12-03):
+it compares the detection methods on simulated recordings whose waves are known, then on a study's real recordings,
 and decides which methods and which values the chain tool offers. Its library `slowwave_lib.py` (detectors, rules,
 catalogue) is meant to be the chain tool's.
 
@@ -4523,15 +4590,11 @@ Before designing the chain tool, discuss feature by feature how it uses tool 7's
 resampling, epoching, flagging) or does without it: a detection may have its own signal needs, so do not assume it
 starts from `_all-epo.fif` as tool 9 does (user request, 2026-11-05).
 
-### Slow-wave lab: follow-ups (TODO, `tools/plan_slowwave_lab.md` until the real mode is done)
+### Slow-wave lab: follow-ups (TODO)
 
-- **The real mode (next, phase 6 of the plan)**: a study folder, a participant, the channels (tool 2's configuration and
-  reference), the hypnogram (`pick_hypno_suffix`), every ticked method, no ground truth: the agreement between methods
-  (the same matching), densities and PTP distributions per stage, average waveforms, the trace with each method's
-  detections. Its own questions (tool 7's filtering and flagged epochs used or not) are settled then. It also checks the
-  generator's guesses on real nights: the trough position ((trough − start) / negative half-wave from the detection
-  tables), the background by stage (its hypnospectrogram beside a real one), the scenarios' densities. No run on real
-  data without asking first.
+- **Calibrate the generator on real nights** (the real mode, section 6 of the lab, gives the measures): the trough
+  position ((trough − start) / negative half-wave, in the measures figure), the densities per stage for the scenarios,
+  the background by stage (a real hypnospectrogram beside a simulated one). No run on real data without asking first.
 - **Where the slow waves start** (asked 2026-12-02): today a global wave starts around FCz (± 1 cm) and a local one around
   any electrode of the cap. Wanted: a setting for the origin of the global waves and a region for the local ones
   (frontal, central, parietal, occipital).
