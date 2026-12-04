@@ -4492,6 +4492,19 @@ through `recording_lib` pays it, a heavy load on a PC with little free memory. L
 the `.cdt` (float32, the channels interleaved) by blocks through a memory map, its header from the `.dpo` it already
 parses, tested against MNE (same channels, same signal, same start) on the Curry recordings the tests write.
 
+### Voila pages: the turning sign only while a step works (TODO, audit asked on 2026-12-04)
+
+A step text (`UI.working_text`) puts the turning sign before any text written in it, unless the text ends with ✅. A
+warning or an error written there turns as if something were still loading: found in the lab's 6.3 (*Load the trace*
+before any run) and fixed there on 2026-12-04 (its text = `UI.working(...)` while a step works, a plain message
+otherwise, cleared when a run is chosen).
+- First scan (the pages' code searched for messages written in a step text, partial): tool 2's `check_text` receives an
+  error; the lab's `lbl_add` receives errors and an ok message (`UI.msg('ok')` starts with ✅, it does not end with it:
+  it turns too). Not covered: the texts beside the bars (`progress_bar`, `phase_bar`), a message passed through a
+  variable, a step text left turning after a failure that writes nowhere else.
+- Lead: in `working_text`, a text made by `UI.msg` (a message, not a step) gets no sign; then every page checked by hand,
+  and a test in `test_ui_lib.py` (a message written in a step text does not turn).
+
 ### Voila pages: a Stop button and numbered report folders (TODO, asked on 2026-11-17)
 
 Two changes to every page, taken out of the BrainVision plan (phases 6 bis and 6 ter) on 2026-11-19. Both touch `ui_lib` or
