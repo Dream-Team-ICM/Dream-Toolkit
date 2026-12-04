@@ -468,7 +468,7 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
 - **The detectors and rules**: each detector finds clean waves at their place; each selection rule keeps what it should on
   small tables worked by hand (the top 20 % gives exactly Claudia's former p80); a value changed in the page reaches its
   detector or rule, and the papers' values give what the methods gave before; a variant is scored like its method with
-  its own values.
+  its own values; every method has its own short name for the figures, on one line (a variant's carries its number).
 - **The scoring**: the matching, the metrics and the true slopes on hand-made cases; and a published result reproduced:
   on whole simulated nights, a fixed 75 µV threshold loses many of the older adults' waves while the 1.25 × mean rule
   does not (Muehlroth & Werkle-Bergner 2020).
@@ -490,7 +490,8 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   takes the results away until the next click, without reading the same recording again; the trace is redrawn when a
   method is ticked or unticked (a row under the trace each, the image taller with two) or the low-pass changes, and
   another channel lets the former channel's detection signals go (before any run, the empty Run menu and *Show the
-  results* say what to do, without the turning sign); the agreement matrix has square cells.
+  results* say what to do, without the turning sign); the agreement matrix has square cells; a run still working in
+  another tab (its settings alone) is marked *unfinished* in the Run menu, not chosen first, and said when chosen.
 
 ## Smaller checks
 

@@ -318,7 +318,7 @@ def plot_recall_by_ptp(curves, title=''):
         for m in members:
             c = curves[m]
             ax.plot(c['ptp_center_uV'], c['recall'], '-o', color=colors[m], linewidth=2, markersize=5,
-                    label=L.METHODS[m]['label'])
+                    label=L.short_label(m))
         for x in (75, 140):
             ax.axvline(x, color=REFERENCE_LINE_COLOR, linewidth=1, linestyle='--')
             ax.text(x, 1.04, f'{x} µV', color=REFERENCE_LINE_COLOR, fontsize=7, ha='center', va='bottom')
@@ -362,7 +362,7 @@ def plot_average_waves(dataset, evaluation, channel=S.FRONTAL, window_s=(-1.0, 1
         ax.fill_between(t, mean_det - sd_det, mean_det + sd_det, color=colors[m], alpha=0.15, linewidth=0)
         ax.plot(t, mean_det, color=colors[m], linewidth=2, label=f'detected (n={n_det})')
         ax.axvline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8)
-        ax.set_title(L.METHODS[m]['label'], fontsize=8, color=TEXT_COLOR)
+        ax.set_title(L.short_label(m), fontsize=8, color=TEXT_COLOR)
         ax.legend(fontsize=6, frameon=False, loc='lower right')
         _style(ax)
     for ax in axes.flat[len(methods):]:
@@ -396,7 +396,7 @@ def plot_metric_table(all_metrics, metric='f1', channel=S.FRONTAL):
             else:                       # nothing detected, or no slow wave in the stages the method searches
                 ax.text(j, i, '–', ha='center', va='center', fontsize=7, color=TEXT_COLOR)
     ax.set_xticks(range(len(datasets)), datasets, rotation=30, ha='right', fontsize=8)
-    ax.set_yticks(range(len(methods)), [L.METHODS[x]['label'] for x in methods], fontsize=8)
+    ax.set_yticks(range(len(methods)), [L.short_label(x) for x in methods], fontsize=8)
     ax.tick_params(length=0)
     for side in ax.spines.values():
         side.set_visible(False)
@@ -419,7 +419,7 @@ def plot_channel_metric(all_metrics, dataset_name, montage, metric='recall'):
             values = [m[(m['method'] == x) & (m['channel'] == channel)][metric].mean() for x in methods]
             ax.bar(np.arange(len(methods)) + (k - (len(channels) - 1) / 2) * width, values, width * 0.9,
                    color=SERIES_COLORS[k], label=channel)
-        ax.set_xticks(range(len(methods)), [L.METHODS[x]['label'] for x in methods], rotation=40, ha='right',
+        ax.set_xticks(range(len(methods)), [L.short_label(x) for x in methods], rotation=40, ha='right',
                       fontsize=7)
         ax.set_ylim(0, 1.05)
         ax.set_ylabel(metric, fontsize=8, color=TEXT_COLOR)
@@ -438,7 +438,7 @@ def plot_channel_metric(all_metrics, dataset_name, montage, metric='recall'):
         values = np.array([m[(m['method'] == x) & (m['channel'] == c)][metric].mean() for c in channels])
         image, _ = mne.viz.plot_topomap(np.nan_to_num(values), info, axes=ax, show=False, cmap='Blues', vlim=(0, 1),
                                         contours=0, sensors=True)
-        ax.set_title(L.METHODS[x]['label'], fontsize=7, color=TEXT_COLOR)
+        ax.set_title(L.short_label(x), fontsize=7, color=TEXT_COLOR)
     for ax in axes.flat[len(methods):]:
         ax.set_visible(False)
     if image is not None:
@@ -459,7 +459,7 @@ def plot_sweep(all_metrics, values_by_dataset, parameter, metric='f1', channel=S
         for x in members:
             rows = m[m['method'] == x].assign(value=lambda d: d['dataset'].map(values_by_dataset)).sort_values('value')
             ax.plot(rows['value'], rows[metric], '-o', color=colors[x], linewidth=2, markersize=5,
-                    label=L.METHODS[x]['label'])
+                    label=L.short_label(x))
         ax.set_title(PHILOSOPHY_LABELS[philosophy], fontsize=9, color=TEXT_COLOR)
         ax.set_xlabel(parameter, fontsize=8, color=TEXT_COLOR)
         ax.legend(fontsize=7, frameon=False)

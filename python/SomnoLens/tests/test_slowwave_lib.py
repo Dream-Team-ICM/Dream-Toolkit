@@ -320,6 +320,10 @@ def test_presets_and_philosophies():
     assert {spec['philosophy'] for spec in L.METHODS.values()} == {'1', '2', 'none'}
     assert {m for m, spec in L.METHODS.items() if spec['philosophy'] == 'none'} == {
         'inventory_all', 'inventory_morphology', 'inventory_morphology_epoch'}
+    # a short name for the figures, one per method, on one line of a legend (the full label for the tables)
+    shorts = [spec['short'] for spec in L.METHODS.values()]
+    assert len(set(shorts)) == len(shorts) and max(len(s) for s in shorts) <= 18
+    assert L.short_label('arthur_exgauss') == 'Arthur ex-Gaussian' and L.short_label('gone_v2') == 'gone_v2'
 
 
 def test_variants_are_methods_with_their_own_values():
@@ -328,6 +332,7 @@ def test_variants_are_methods_with_their_own_values():
     try:
         L.set_variants({'carrier2011_v2': ('carrier2011', 'YASA (Carrier 2011) #2')})
         assert L.METHODS['carrier2011_v2']['label'] == 'YASA (Carrier 2011) #2'
+        assert L.short_label('carrier2011_v2') == 'YASA Carrier #2'
         assert L.paper_values('carrier2011_v2') == L.paper_values('carrier2011')
         changed = {'settings': {'amp_ptp': (40, 350), 'amp_neg': (20, 200)}}
         variant = L.run_method('carrier2011_v2', *args, overrides=changed)

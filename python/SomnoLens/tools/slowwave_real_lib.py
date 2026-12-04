@@ -418,8 +418,9 @@ def curves(p, dets, rejected, epoch_s, channel):
 # --- figures -------------------------------------------------------------------------------------------------------
 
 def _labels(methods, width=None):
-    """The methods' labels, wrapped at `width` characters when given (a long label on a half-width figure)."""
-    labels = [L.METHODS[m]['label'] if m in L.METHODS else m for m in methods]
+    """The methods' short names, wrapped at `width` characters when given (a variant's number on a half-width
+    figure)."""
+    labels = [L.short_label(m) for m in methods]
     return [textwrap.fill(label, width) for label in labels] if width else labels
 
 
@@ -441,8 +442,8 @@ def plot_agreement(table, title=''):
             if np.isfinite(m[i, j]):
                 ax.text(j, i, f'{m[i, j]:.2f}', ha='center', va='center', fontsize=7,
                         color='white' if m[i, j] > 0.6 else CMP.TEXT_COLOR)
-    ax.set_xticks(range(len(methods)), _labels(methods, 20), rotation=90, ha='center', fontsize=6.5)
-    ax.set_yticks(range(len(methods)), _labels(methods, 22), fontsize=6.5)
+    ax.set_xticks(range(len(methods)), _labels(methods, 20), rotation=90, ha='center', fontsize=7.5)
+    ax.set_yticks(range(len(methods)), _labels(methods, 22), fontsize=7.5)
     ax.set_xlabel('found by this method too', fontsize=7)
     ax.set_ylabel('the detections of this method', fontsize=7)
     ax.set_title(title or 'Agreement between methods', fontsize=9)
@@ -561,7 +562,7 @@ def plot_tf_maps(arrays_list, methods, channel, title=''):
         ax.set_yticks([2, 4, 8, 16, 30], ['2', '4', '8', '16', '30'])
         ax.minorticks_off()
         ax.axvline(0, color=CMP.TEXT_COLOR, linewidth=0.8, linestyle='--')
-        ax.set_title(L.METHODS[m]['label'] if m in L.METHODS else m, fontsize=8)
+        ax.set_title(L.short_label(m), fontsize=8)
         ax.set_xlabel('Time from the trough (s)', fontsize=8)
         ax.tick_params(labelsize=7)
     axes[0][0].set_ylabel('Frequency (Hz)', fontsize=8)
@@ -706,7 +707,7 @@ def process_participant(path, sub_config, hypno_path, methods, overrides=None, d
     dets, failed, references, summaries = {}, {}, {}, []
     for k, method in enumerate(methods):
         if status:
-            status(f'{L.METHODS[method]["label"]} ({k + 1} / {len(methods)})…')
+            status(f'{L.short_label(method)} ({k + 1} / {len(methods)})…')
         try:
             det, reference = run_method(p, method, overrides.get(method))
             dets[method] = flag(det, rejected, dropped, epoch_s)

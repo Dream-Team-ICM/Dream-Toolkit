@@ -4128,6 +4128,12 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
   Massimini 2004, YASA defaults, and the team's scripts Thomas, Carl and Thomas, Noemie). A preset sets the values and
   the stages searched (Thomas, Noemie: N1, N2, N3, REM). The presets are catalogue entries: their ids do not change and
   their labels read `YASA (Carrier 2011)`.
+- **Two names per method** (asked on 2026-12-04): `label`, the full name (the method choice of the page, the `label`
+  column of the tables), and `short`, its name in every figure of both modes and on the trace's checkboxes (18
+  characters at most, one line of a legend): YASA Carrier, Inv. top X %, Arthur ex-Gaussian, Andrillon 2021, Muehlroth
+  2019; YASA Massimini, YASA defaults, YASA Carl, YASA Noemie, Inventory, Inv. morphology, Inv. epoch morph., Inv. PTP ≥
+  75, Inv. 1.25 × mean. `short_label(method)` gives it (the id for a method no longer in the catalogue); a variant's is
+  its base's with its number (`variant_short`: YASA Carrier #2).
 - **The values a user can change**: the thresholds and bands of `DETECTOR_VALUES` and `RULE_VALUES`, listed with their
   paper's value by `paper_values(method)`. A method's spec holds `settings` (the detector's) and `rule_settings` (the
   rule's, passed as arguments whose defaults are the papers'); `method_spec` merges the overrides. With the papers'
@@ -4219,7 +4225,9 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
      `agreement.tsv`; `detections/<participant>__<method>.tsv`; `curves/<participant>.npz`; `figures/`; `report.html`).
      Derived data of real participants: the lab folder stays on this computer, like the study. A participant or a method
      that fails is said, the others go on; each participant's recording leaves memory before the next.
-   - 6.3 the results of a run (a menu of the lab folder's runs, empty with a line saying why), the participants pooled
+   - 6.3 the results of a run (a menu of the lab folder's runs, empty with a line saying why; a run without its
+     `summary.tsv`, still working or stopped, marked `(unfinished)`, never chosen first, said when chosen: a run is
+     looked at while another works in a second tab of the page, its own kernel), the participants pooled
      or one of them (`Show`), drawn by one button, **Show the results** (the user's choice on 2026-12-04: nothing drawn
      before it, a new run or view takes the results away until the next click). First the **trace** of a participant
      (the one shown, or the first one kept for the participants pooled, said above it; its recording read again, kept
@@ -4231,7 +4239,7 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
      the stages both search that B finds too, one to one within the tolerance; per channel and all; a square matrix, the
      column names written vertically) beside the **density** per stage; the **measures** (PTP, negative half-wave,
      slopes, trough position; a full-width row 3.8 in high). The wave and the maps are on the channel of the maps (F3,
-     else the first frontal channel: the same for every participant); the long method names are wrapped. The report
+     else the first frontal channel: the same for every participant); the methods named by their short name. The report
      keeps that order, one figure a row. The trace: the hypnogram, hypnospectrogram, one row of marks per method and the
      window's trace with each method's detections (rejected ones greyed, no legend: the rows of marks name the colours),
      a window and a start slider. The trace is low-passed for reading only (`Display low-pass`: 30 Hz by default, 15, 8

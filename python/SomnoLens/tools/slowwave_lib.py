@@ -558,50 +558,65 @@ _RULE_DEFAULTS = {'morphology': MORPHOLOGY, 'ptp75': dict(MORPHOLOGY, ptp_min_uV
 
 # --- the catalogue ---------------------------------------------------------------------------------------------------
 
-def _method(label, philosophy, detector, rule, reference, include, source, settings=None, scope='channel_stage'):
-    return {'label': label, 'philosophy': philosophy, 'detector': detector, 'settings': settings or {}, 'rule': rule,
-            'rule_settings': {}, 'scope': scope, 'reference': reference, 'include': include, 'source': source}
+def _method(label, short, philosophy, detector, rule, reference, include, source, settings=None,
+            scope='channel_stage'):
+    return {'label': label, 'short': short, 'philosophy': philosophy, 'detector': detector,
+            'settings': settings or {}, 'rule': rule, 'rule_settings': {}, 'scope': scope, 'reference': reference,
+            'include': include, 'source': source}
 
 
 METHODS = {
-    'yasa_default': _method('YASA (defaults)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'yasa_default': _method('YASA (defaults)', 'YASA defaults',
+                            '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                             'yasa.sw_detect 0.8 defaults (after Massimini 2004, Carrier 2011)',
                             {'preset': 'yasa_default'}),
-    'carrier2011': _method('YASA (Carrier 2011)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'carrier2011': _method('YASA (Carrier 2011)', 'YASA Carrier',
+                           '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                            'Carrier et al. 2011 thresholds through yasa.sw_detect', {'preset': 'carrier2011'}),
-    'massimini2004': _method('YASA (Massimini 2004)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'massimini2004': _method('YASA (Massimini 2004)', 'YASA Massimini',
+                             '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                              'Massimini et al. 2004 thresholds through yasa.sw_detect (band from 0.3 Hz)',
                              {'preset': 'massimini2004'}),
-    'thomas_carl': _method('YASA (Thomas, Carl)', '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
+    'thomas_carl': _method('YASA (Thomas, Carl)', 'YASA Carl',
+                           '1', 'yasa', 'none', 'contralateral mastoid', ('N2', 'N3'),
                            'Thomas4Carl_extract_features (detect_slow_waves)', {'preset': 'thomas_carl'}),
-    'thomas_noemie': _method('YASA (Thomas, Noemie)', '1', 'yasa', 'none', 'contralateral mastoid',
-                             ('N1', 'N2', 'N3', 'R'), 'Thomas4Noemie_EDF_extract_features (yasa.sw_detect call)',
-                             {'preset': 'thomas_noemie'}),
-    'inventory_all': _method('Inventory, all waves', 'none', 'inventory', 'none', 'contralateral mastoid', ALL_STAGES,
+    'thomas_noemie': _method('YASA (Thomas, Noemie)', 'YASA Noemie',
+                             '1', 'yasa', 'none', 'contralateral mastoid', ('N1', 'N2', 'N3', 'R'),
+                             'Thomas4Noemie_EDF_extract_features (yasa.sw_detect call)', {'preset': 'thomas_noemie'}),
+    'inventory_all': _method('Inventory, all waves', 'Inventory',
+                             'none', 'inventory', 'none', 'contralateral mastoid', ALL_STAGES,
                              "Claudia's 2_allw_detect.py (Riedner type), continuous"),
-    'inventory_morphology': _method('Inventory + morphology', 'none', 'inventory', 'morphology',
-                                    'contralateral mastoid', ALL_STAGES, "Claudia's 3_sw_select.py, continuous"),
-    'inventory_morphology_epoch': _method('Inventory per 30 s epoch + morphology', 'none', 'inventory', 'morphology',
-                                          'contralateral mastoid', ALL_STAGES,
+    'inventory_morphology': _method('Inventory + morphology', 'Inv. morphology',
+                                    'none', 'inventory', 'morphology', 'contralateral mastoid', ALL_STAGES,
+                                    "Claudia's 3_sw_select.py, continuous"),
+    'inventory_morphology_epoch': _method('Inventory per 30 s epoch + morphology', 'Inv. epoch morph.',
+                                          'none', 'inventory', 'morphology', 'contralateral mastoid', ALL_STAGES,
                                           "Claudia's 2_allw_detect.py + 3_sw_select.py as written (per epoch)",
                                           {'mode': 'epoch'}),
-    'inventory_ptp75': _method('Inventory + PTP >= 75 uV', '1', 'inventory', 'ptp75', 'contralateral mastoid',
-                               ALL_STAGES, "Claudia's 3_ / 3b_ (ptp_ge_75)"),
-    'inventory_top': _method('Inventory + top X %', '2', 'inventory', 'top', 'contralateral mastoid',
-                             ALL_STAGES, "Claudia's 3b_ (p_90 at 10 %, p_80 at 20 %), per channel x stage"),
-    'inventory_mean125': _method('Inventory + 1.25 x mean PTP', '2', 'inventory', 'mean125', 'contralateral mastoid',
-                                 ALL_STAGES, "Claudia's 3b_ (adjusted), per channel x stage"),
-    'arthur_exgauss': _method('Arthur: inventory 0.5-8 Hz per epoch + ex-Gaussian', '2', 'inventory', 'exgauss',
-                              'contralateral mastoid', ALL_STAGES,
+    'inventory_ptp75': _method('Inventory + PTP >= 75 uV', 'Inv. PTP ≥ 75',
+                               '1', 'inventory', 'ptp75', 'contralateral mastoid', ALL_STAGES,
+                               "Claudia's 3_ / 3b_ (ptp_ge_75)"),
+    'inventory_top': _method('Inventory + top X %', 'Inv. top X %',
+                             '2', 'inventory', 'top', 'contralateral mastoid', ALL_STAGES,
+                             "Claudia's 3b_ (p_90 at 10 %, p_80 at 20 %), per channel x stage"),
+    'inventory_mean125': _method('Inventory + 1.25 x mean PTP', 'Inv. 1.25 × mean',
+                                 '2', 'inventory', 'mean125', 'contralateral mastoid', ALL_STAGES,
+                                 "Claudia's 3b_ (adjusted), per channel x stage"),
+    'arthur_exgauss': _method('Arthur: inventory 0.5-8 Hz per epoch + ex-Gaussian', 'Arthur ex-Gaussian',
+                              '2', 'inventory', 'exgauss', 'contralateral mastoid', ALL_STAGES,
                               "Arthur's 05_01 (0.5-8 Hz, per epoch) + 05_02 (ex-Gaussian threshold)",
                               {'mode': 'epoch', 'band': (0.5, 8.0)}),
-    'andrillon2021': _method('Andrillon 2021', '2', 'andrillon', 'top_all', 'linked mastoids', ALL_STAGES,
+    'andrillon2021': _method('Andrillon 2021', 'Andrillon 2021',
+                             '2', 'andrillon', 'top_all', 'linked mastoids', ALL_STAGES,
                              'Andrillon et al. 2021 (Bernardi algorithm): exclusions + top 10 % PTP per channel',
                              scope='channel'),
-    'muehlroth2019': _method('Muehlroth 2019', '2', 'muehlroth', 'muehlroth', 'linked mastoids', ('N2', 'N3'),
+    'muehlroth2019': _method('Muehlroth 2019', 'Muehlroth 2019',
+                             '2', 'muehlroth', 'muehlroth', 'linked mastoids', ('N2', 'N3'),
                              'Muehlroth et al. 2019: 0.5-1 Hz cycles in NREM, 1.25 x mean trough and PTP',
                              scope='channel'),
 }
+# label: its full name (the method choice of the page, the tables); short: its name in the figures (a legend, a matrix
+# of methods)
 # how a method selects (philosophy): 1 = an absolute threshold, 2 = a threshold relative to the recording's own waves,
 # 'none' = no selection (the inventory alone: the most an inventory-based method can find, its recall ceiling)
 # the methods the lab page shows and ticks by default (decided with the user on 2026-12-02): YASA once (its presets
@@ -631,7 +646,22 @@ def set_variants(variants):
             raise ValueError(f'variant {method}: {base!r} is not a method of the catalogue')
         if method in METHODS or '__' in method:
             raise ValueError(f'variant {method}: this id is taken or not allowed')
-        METHODS[method] = dict(copy.deepcopy(METHODS[base]), label=label, base=base)
+        METHODS[method] = dict(copy.deepcopy(METHODS[base]), label=label, short=variant_short(base, label), base=base)
+
+
+def variant_short(base, label):
+    """A variant's short name in the figures: its base method's, with the variant's number (label 'YASA (Carrier 2011)
+    #2' -> 'YASA Carrier #2'); its label when it is not its base's label and a number."""
+    base_label = METHODS[base]['label']
+    if label.startswith(base_label):
+        return METHODS[base]['short'] + label[len(base_label):]
+    return label
+
+
+def short_label(method):
+    """The name of `method` in the figures: its short name, its id when it is not in the catalogue (a variant of
+    another run)."""
+    return METHODS[method]['short'] if method in METHODS else method
 
 
 def method_spec(method, overrides=None):

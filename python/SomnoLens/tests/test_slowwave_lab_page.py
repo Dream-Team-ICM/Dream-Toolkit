@@ -288,7 +288,7 @@ def test_real_mode_on_a_study(tmp_path):
         png_height = "int.from_bytes(img_real_trace.value[20:24], 'big')"
         assert nb.value('dd_real_lowpass.value') == 30.0
         assert nb.value('{m: [cb.description, cb.value] for m, cb in REAL_METHOD_CHECKS.items()}') == {
-            'carrier2011': ['YASA (Carrier 2011)', True], 'muehlroth2019': ['Muehlroth 2019', False]}
+            'carrier2011': ['YASA Carrier', True], 'muehlroth2019': ['Muehlroth 2019', False]}
         one_row = nb.value(png_height)
         for widget, value in (("REAL_METHOD_CHECKS['muehlroth2019']", True), ('dd_real_lowpass', None)):
             trace = nb.value('hash(img_real_trace.value)')
@@ -301,6 +301,20 @@ def test_real_mode_on_a_study(tmp_path):
         # another channel: its signals computed, the former channel's let go
         nb.set('dd_real_channel', 'C3')
         assert nb.value('sorted(R6["trace"]["detection"])') == [['C3', 'muehlroth2019']]
+        # a run still working in another tab of the page (its settings.json alone, the most recent): marked in the Run
+        # menu, not chosen when the lab folder is picked, said when chosen
+        night2 = lab / 'real_results' / 'night2'
+        night2.mkdir()
+        (night2 / 'settings.json').write_text('{}', encoding='utf-8')
+        nb.pick('fc_lab', lab)
+        assert nb.value('[label for label, _ in dd_real_runs.options]') == ['night2 (unfinished)', 'night1']
+        assert nb.value('Path(dd_real_runs.value).name') == 'night1'
+        assert 'Show the results' in nb.value('lbl_real_view.value')
+        nb.set('dd_real_runs', nb.value('dd_real_runs.options[0][1]'))
+        assert 'This run is unfinished' in nb.value('lbl_real_view.value')
+        assert nb.value('R6["view"]') is None and nb.value('dd_real_who.options') == []
+        nb.click('btn_real_show')
+        assert 'This run is unfinished: choose a finished one' in nb.value('lbl_real_show.value')
     run = lab / 'real_results' / 'night1'
     settings = json.loads((run / 'settings.json').read_text(encoding='utf-8'))
     assert settings['mode'] == 'real' and settings['participants'] == ['p01', 'p02'] and settings['map_channel'] == 'F3'
