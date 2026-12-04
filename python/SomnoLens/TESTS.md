@@ -487,9 +487,10 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   gives on the whole night; the page runs two participants, draws nothing before *Show the results*, then the trace of
   the first participant kept (the one excluded in the study's registry left out of the pooled figures) and the figures
   in their rows (the average wave alone without a cap, the maps, agreement beside density, the measures); another view
-  takes the results away until the next click, without reading the same recording again; the trace is redrawn when the
-  method shown or the low-pass changes (before any run, the empty Run menu and *Show the results* say what to do,
-  without the turning sign).
+  takes the results away until the next click, without reading the same recording again; the trace is redrawn when a
+  method is ticked or unticked (a row under the trace each, the image taller with two) or the low-pass changes, and
+  another channel lets the former channel's detection signals go (before any run, the empty Run menu and *Show the
+  results* say what to do, without the turning sign); the agreement matrix has square cells.
 
 ## Smaller checks
 

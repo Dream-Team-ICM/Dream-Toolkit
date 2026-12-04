@@ -170,13 +170,14 @@ def test_a_run_written_read_back_and_drawn(tmp_path):
     assert [k for k, _t, _f in one] == [k for k, _t, _f in pooled] == ['wave', 'tf', 'agreement', 'density', 'measures']
     assert [t.replace('117', 'the participants pooled') for _k, t, _f in one] == [t for _k, t, _f in pooled]
     assert one[0][1].startswith('Average detected wave on F3') and one[1][1].startswith('Power around the troughs on F3')
+    assert one[2][2].axes[0].get_aspect() == 1.0                    # the agreement matrix: square cells
     p = out['participant']
     figures = [f for _k, _t, f in pooled + one]
     figures += [R.plot_trace(p, out['dets'], 'F3', 60.0, 30.0),
                 R.plot_trace(p, out['dets'], 'F3', 60.0, 30.0, lowpass_hz=None,
-                             detection=('muehlroth2019', *R.detection_trace(p, 'muehlroth2019', 'F3')))]
+                             detections=[(m, *R.detection_trace(p, m, 'F3')) for m in ('carrier2011', 'muehlroth2019')])]
     assert len(figures) == 12 and all(isinstance(f, matplotlib.figure.Figure) for f in figures)
-    assert len(figures[-1].axes) == len(figures[-2].axes) + 1          # the detection row
+    assert len(figures[-1].axes) == len(figures[-2].axes) + 2          # a detection row per method
     for f in figures:
         plt.close(f)
 

@@ -4228,18 +4228,20 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
      method (display reference: linked mastoids when found, else tool 2's) beside the **density per channel** (a
      topography per method, three a row, on a cap of more than 12 positioned channels); the **trough-locked
      time-frequency map** of each method; the **agreement** (for each ordered pair, the share of A's kept detections in
-     the stages both search that B finds too, one to one within the tolerance; per channel and all) beside the
-     **density** per stage; the **measures** (PTP, negative half-wave, slopes, trough position). The wave and the maps
-     are on the channel of the maps (F3, else the first frontal channel: the same for every participant); the long
-     method names are wrapped. The report keeps that order, one figure a row. The trace: the hypnogram, hypnospectrogram,
-     one row of marks per method and the window's trace with each method's detections (rejected ones greyed, no legend:
-     the rows of marks name the colours), a window and a start slider. The trace is low-passed for reading only
-     (`Display low-pass`: 30 Hz by default, 15, 8 or none; the window filtered with 5 s on each side). Under it, the
-     **signal one method detects on** (`Detection signal of`, the first method by default): the channel in that
-     method's reference, after the high-pass at load and the detector's own filter and resampling, the trough of each of
-     its detections marked at the amplitude it measured. `slowwave_lib.detection_signal` copies the detectors' filtering
-     lines (YASA's band-pass from `yasa.sw_detect`), kept identical by `tests/test_slowwave_real_lib.py`; about 1 s per
-     channel and method on a night, the last four kept in memory.
+     the stages both search that B finds too, one to one within the tolerance; per channel and all; a square matrix, the
+     column names written vertically) beside the **density** per stage; the **measures** (PTP, negative half-wave,
+     slopes, trough position; a full-width row 3.8 in high). The wave and the maps are on the channel of the maps (F3,
+     else the first frontal channel: the same for every participant); the long method names are wrapped. The report
+     keeps that order, one figure a row. The trace: the hypnogram, hypnospectrogram, one row of marks per method and the
+     window's trace with each method's detections (rejected ones greyed, no legend: the rows of marks name the colours),
+     a window and a start slider. The trace is low-passed for reading only (`Display low-pass`: 30 Hz by default, 15, 8
+     or none; the window filtered with 5 s on each side). Under it, the **signal each method ticked detects on**
+     (`Detection signal of`: a checkbox per method of the run, the first one ticked; one row each, in the run's order,
+     asked on 2026-12-04): the channel in that method's reference, after the high-pass at load and the detector's own
+     filter and resampling, the trough of each of its detections marked at the amplitude it measured.
+     `slowwave_lib.detection_signal` copies the detectors' filtering lines (YASA's band-pass from `yasa.sw_detect`), kept
+     identical by `tests/test_slowwave_real_lib.py`; about 1 s per channel and method on a night, the signals of the
+     channel shown kept in memory (another channel lets them go).
    - A run's tables are read back with the participant, channel and stage names as text (a participant named 117 or
      007 keeps its figures).
    - Checked by hand on the user's two examples (counts and timings only): `ICEBERG_snippet/117.edf` (3 channels, tool

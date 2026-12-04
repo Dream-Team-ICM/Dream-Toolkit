@@ -58,7 +58,7 @@ LOWPASS_CHOICES = (30.0, 15.0, 8.0, None)
 DISPLAY_PAD_S = 5.0             # the window filtered with 5 s on each side, cut after (no edge effect in the window)
 # the figures of a view, row by row as the page shows them: two side by side (half the width each) or one alone
 FIGURE_ROWS = [('wave', 'topographies'), ('tf',), ('agreement', 'density'), ('measures',)]
-HALF_FIGSIZE = (6.0, 3.6)       # a figure of a two-figure row (inches)
+HALF_FIGSIZE = (6.0, 4.0)       # a figure of a two-figure row (inches)
 SUMMARY_COLUMNS = ['participant', 'method', 'label', 'reference', 'channel', 'stage', 'minutes', 'n', 'density_per_min',
                    'ptp_uV', 'neg_dur_s', 'slope_down', 'slope_up_zc', 'slope_up', 'trough_pos', 'channel_dropped']
 AGREEMENT_COLUMNS = ['participant', 'channel', 'method_a', 'method_b', 'n_a', 'n_found_by_b', 'share']
@@ -435,13 +435,13 @@ def plot_agreement(table, title=''):
     for r in table.itertuples():
         m[methods.index(r.method_a), methods.index(r.method_b)] = r.share
     fig, ax = plt.subplots(figsize=HALF_FIGSIZE, layout='constrained')
-    image = ax.imshow(m, vmin=0, vmax=1, cmap='Blues', aspect='auto')
+    image = ax.imshow(m, vmin=0, vmax=1, cmap='Blues')             # square cells: a square matrix
     for i in range(len(methods)):
         for j in range(len(methods)):
             if np.isfinite(m[i, j]):
                 ax.text(j, i, f'{m[i, j]:.2f}', ha='center', va='center', fontsize=7,
                         color='white' if m[i, j] > 0.6 else CMP.TEXT_COLOR)
-    ax.set_xticks(range(len(methods)), _labels(methods, 16), rotation=30, ha='right', fontsize=6.5)
+    ax.set_xticks(range(len(methods)), _labels(methods, 20), rotation=90, ha='center', fontsize=6.5)
     ax.set_yticks(range(len(methods)), _labels(methods, 22), fontsize=6.5)
     ax.set_xlabel('found by this method too', fontsize=7)
     ax.set_ylabel('the detections of this method', fontsize=7)
@@ -500,7 +500,7 @@ def plot_density_topographies(table, title=''):
 def plot_distributions(det_by_method, title=''):
     """The distributions of the kept detections' measures, one outline per method."""
     methods = list(det_by_method)
-    fig, axes = plt.subplots(1, len(MEASURES), figsize=(14, 2.7), layout='constrained')
+    fig, axes = plt.subplots(1, len(MEASURES), figsize=(14, 3.8), layout='constrained')
     for ax, (column, label) in zip(axes, MEASURES):
         values = {m: _with_trough_pos(kept(det_by_method[m]))[column].dropna() for m in methods}
         allv = pd.concat(values.values()) if values else pd.Series(dtype=float)
@@ -509,14 +509,16 @@ def plot_distributions(det_by_method, title=''):
             bins = np.linspace(low, high if high > low else low + 1, 30)
             for m, color in zip(methods, _colors(methods)):
                 if len(values[m]):
-                    ax.hist(values[m].clip(bins[0], bins[-1]), bins=bins, histtype='step', color=color, linewidth=1.3,
+                    ax.hist(values[m].clip(bins[0], bins[-1]), bins=bins, histtype='step', color=color, linewidth=1.4,
                             density=True)
-        ax.set_xlabel(label, fontsize=8)
+        ax.set_xlabel(label, fontsize=9)
         CMP._style(ax)
-    axes[0].set_ylabel('Density of waves', fontsize=8)
-    axes[-1].legend(handles=[Line2D([], [], color=c, label=lab) for c, lab in zip(_colors(methods), _labels(methods))],
-                    fontsize=7, frameon=False, loc='upper left', bbox_to_anchor=(1, 1))
-    fig.suptitle(title or 'Measures of the detected waves', fontsize=9)
+        ax.tick_params(labelsize=8)
+    axes[0].set_ylabel('Density of waves', fontsize=9)
+    axes[-1].legend(handles=[Line2D([], [], color=c, label=lab)
+                             for c, lab in zip(_colors(methods), _labels(methods, 22))],
+                    fontsize=8, frameon=False, loc='upper left', bbox_to_anchor=(1, 1))
+    fig.suptitle(title or 'Measures of the detected waves', fontsize=10)
     return fig
 
 
@@ -589,20 +591,21 @@ def lowpassed_window(x, sfreq, a, b, lowpass_hz):
 
 
 def plot_trace(p, dets, channel, start_s=0.0, window_s=30.0, spectrogram=None, lowpass_hz=DISPLAY_LOWPASS_HZ,
-               detection=None):
+               detections=()):
     """The night and a window of `channel`, as the simulated preview: the hypnogram, the hypnospectrogram, one row of
     marks per method (its kept detections on this channel), then the trace of the window (display reference,
     low-passed at `lowpass_hz` for reading) with each method's detections (a mark above the trace at the trough, the
-    wave shaded). `detection` = (method, y, fs, text) from detection_trace: a last row with the signal that method
-    detects on and its detections, the trough marked. Rejected epochs are greyed."""
+    wave shaded). `detections` = [(method, y, fs, text)] from detection_trace: one row each under the trace, in that
+    order, the signal the method detects on with its detections, the trough marked. Rejected epochs are greyed."""
     sfreq = p['sfreq']
     x = display_signal(p, channel)
     if spectrogram is None:
         spectrogram = trace_spectrogram(p, channel)
     methods = list(dets)
     colors = dict(zip(methods, _colors(methods)))
-    heights = [0.75, 0.8, 0.25 + 0.12 * len(methods), 1.4] + ([1.2] if detection is not None else [])
-    fig = plt.figure(figsize=(13, 4.4 + (1.4 if detection is not None else 0)), layout='constrained')
+    detections = list(detections or [])
+    heights = [0.75, 0.8, 0.25 + 0.12 * len(methods), 1.4] + [1.2] * len(detections)
+    fig = plt.figure(figsize=(13, 4.4 + 1.4 * len(detections)), layout='constrained')
     grid = fig.add_gridspec(len(heights), 2, height_ratios=heights, width_ratios=[1, 0.012])
     a = min(max(0, int(round(start_s * sfreq))), len(x) - 1)
     b = min(len(x), a + int(round(window_s * sfreq)))
@@ -658,10 +661,10 @@ def plot_trace(p, dets, channel, start_s=0.0, window_s=30.0, spectrogram=None, l
     ax.set_title(f'{channel}, {shown} (display only)', fontsize=8, loc='left')
     ax.set_ylabel(f'{channel} (µV)', fontsize=8)
     CMP._style(ax)                  # no legend: the rows of marks above name each method's colour, in the same order
-    if detection is not None:
-        ax.set_xlabel('')
-        method, y, fs, text = detection
-        ax = fig.add_subplot(grid[4, 0], sharex=ax)
+    trace_ax = ax
+    for row, (method, y, fs, text) in enumerate(detections):
+        ax.set_xlabel('')                                   # the time axis named once, under the last row
+        ax = fig.add_subplot(grid[4 + row, 0], sharex=trace_ax)
         ya, yb = max(0, int(np.floor(t[0] * fs))), min(len(y), int(np.ceil(t[-1] * fs)) + 1)
         ax.plot(np.arange(ya, yb) / fs, y[ya:yb], color=CMP.TEXT_COLOR, linewidth=0.8, clip_on=False)
         ax.axhline(0, color=CMP.REFERENCE_LINE_COLOR, linewidth=0.6, linestyle='--')

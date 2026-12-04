@@ -283,15 +283,24 @@ def test_real_mode_on_a_study(tmp_path):
         trace = nb.value('hash(img_real_trace.value)')
         nb.set('sl_real_start', 60)
         assert nb.value('hash(img_real_trace.value)') != trace
-        # the display low-pass (30 Hz first, none offered) and the detection signal of the method chosen
-        assert nb.value('dd_real_lowpass.value') == 30.0 and nb.value('dd_real_method.value') == 'carrier2011'
-        assert nb.value('dd_real_method.options') == [['YASA (Carrier 2011)', 'carrier2011'],
-                                                      ['Muehlroth 2019', 'muehlroth2019']]
-        for widget, value in (('dd_real_method', 'muehlroth2019'), ('dd_real_lowpass', None)):
+        # the display low-pass (30 Hz first, none offered) and the detection signal of each method ticked (the first
+        # one at first), a row each: the image grows with a second row
+        png_height = "int.from_bytes(img_real_trace.value[20:24], 'big')"
+        assert nb.value('dd_real_lowpass.value') == 30.0
+        assert nb.value('{m: [cb.description, cb.value] for m, cb in REAL_METHOD_CHECKS.items()}') == {
+            'carrier2011': ['YASA (Carrier 2011)', True], 'muehlroth2019': ['Muehlroth 2019', False]}
+        one_row = nb.value(png_height)
+        for widget, value in (("REAL_METHOD_CHECKS['muehlroth2019']", True), ('dd_real_lowpass', None)):
             trace = nb.value('hash(img_real_trace.value)')
             nb.set(widget, value)
             assert nb.value('hash(img_real_trace.value)') != trace, widget
+        assert nb.value(png_height) > one_row
         assert nb.value('sorted(R6["trace"]["detection"])') == [['F3', 'carrier2011'], ['F3', 'muehlroth2019']]
+        nb.set("REAL_METHOD_CHECKS['carrier2011']", False)
+        assert nb.value(png_height) == one_row
+        # another channel: its signals computed, the former channel's let go
+        nb.set('dd_real_channel', 'C3')
+        assert nb.value('sorted(R6["trace"]["detection"])') == [['C3', 'muehlroth2019']]
     run = lab / 'real_results' / 'night1'
     settings = json.loads((run / 'settings.json').read_text(encoding='utf-8'))
     assert settings['mode'] == 'real' and settings['participants'] == ['p01', 'p02'] and settings['map_channel'] == 'F3'
