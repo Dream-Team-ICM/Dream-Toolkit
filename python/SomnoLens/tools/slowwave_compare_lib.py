@@ -18,6 +18,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import mne
+from matplotlib import patheffects
 import numpy as np
 import pandas as pd
 from matplotlib.patches import Patch
@@ -472,6 +473,9 @@ def plot_sweep(all_metrics, values_by_dataset, parameter, metric='f1', channel=S
 
 # --- the generator's preview ---------------------------------------------------------------------------------------
 
+# the trace's window on the night: a black line with a white halo, seen on the hypnogram, on the dark and the bright
+# colours of the hypnospectrogram and among the coloured marks (none of them black)
+CURSOR_COLOR = TEXT_COLOR
 TRUTH_SHADES = {'sw': ('slow wave', SERIES_COLORS[0]), 'distractor': ('distractor', SERIES_COLORS[1]),
                 'artefact': ('artefact', SERIES_COLORS[7])}
 # the power around the troughs: Morlet wavelets on log-spaced frequencies, the window of the waveform panel
@@ -538,12 +542,23 @@ def preview_spectrogram(dataset, channel, x=None):
     return f, edges, sxx
 
 
+def draw_night_cursor(ax_hyp, ax_spec, ax_marks, centre_min):
+    """The trace's window on the night's three panels (one time axis in minutes): a 30 s window is less than a pixel
+    wide on a night, so a line through the hypnogram, the hypnospectrogram and the row of marks (under the marks, which
+    stay readable) at `centre_min`, and a triangle above the hypnogram."""
+    halo = [patheffects.withStroke(linewidth=4.5, foreground='white')]
+    for ax, zorder in ((ax_hyp, 5), (ax_spec, 5), (ax_marks, 1)):
+        ax.axvline(centre_min, color=CURSOR_COLOR, linewidth=1.8, zorder=zorder, path_effects=halo)
+    ax_hyp.plot([centre_min], [1.0], marker='v', markersize=9, color=CURSOR_COLOR,
+                transform=ax_hyp.get_xaxis_transform(), clip_on=False, zorder=6, path_effects=halo)
+
+
 def plot_preview_trace(dataset, channel, start_s=0.0, window_s=30.0, spectrogram=None):
     """The first image of the generator's preview, redrawn when the window moves. Over the whole night, on one time axis
     (minutes): the hypnogram, the spectrogram of `channel` (`spectrogram` = preview_spectrogram's result, computed here
-    when not given) and where the slow waves, distractors and artefacts were injected, the trace's window framed on
-    each; then the trace of `channel` in linked-mastoid reference from `start_s` over `window_s` (fixed clinical scale,
-    the ground truth shaded). Kept low, so it stays on the screen with the controls above it."""
+    when not given) and where the slow waves, distractors and artefacts were injected, a cursor through them at the
+    trace's window; then the trace of `channel` in linked-mastoid reference from `start_s` over `window_s` (fixed
+    clinical scale, the ground truth shaded). Kept low, so it stays on the screen with the controls above it."""
     sfreq = dataset['sfreq']
     x = preview_channel(dataset, channel)
     if spectrogram is None:
@@ -556,45 +571,42 @@ def plot_preview_trace(dataset, channel, start_s=0.0, window_s=30.0, spectrogram
     b = min(len(x), a + int(round(window_s * sfreq)))
     t = np.arange(a, b) / sfreq
     duration_min = len(x) / sfreq / 60
-    window_min = (t[0] / 60, t[-1] / 60)
 
-    # the hypnogram (edf_io_lib.draw_hypnogram: REM in red), the trace's window shaded
+    # the hypnogram (edf_io_lib.draw_hypnogram: REM in red)
     ax_hyp = fig.add_subplot(grid[0, 0])
     stages = dataset['stages']
     draw_hypnogram(ax_hyp, np.arange(len(stages) + 1) * L.EPOCH_S / 60, stages, x_axis=False, fontsize=7)
-    ax_hyp.axvspan(*window_min, color=TRUTH_COLOR, alpha=0.25, linewidth=0)
     ax_hyp.set_xlim(0, duration_min)
-    ax_hyp.set_title(f'{channel}: the night (the shaded window = the trace below)', fontsize=9)
+    ax_hyp.set_title(f'{channel}: the night (the cursor = the trace below, from {t[0] / 60:.1f} min)', fontsize=9,
+                     pad=10)
 
-    # the spectrogram (the toolkit's colour scale: viridis, flat columns grey), the window's edges in white
-    ax = fig.add_subplot(grid[1, 0], sharex=ax_hyp)
+    # the spectrogram (the toolkit's colour scale: viridis, flat columns grey)
+    ax_spec = fig.add_subplot(grid[1, 0], sharex=ax_hyp)
     if spectrogram is not None:
         f, edges, sxx = spectrogram
         sxx, norm, cmap = QL.spectrogram_colour_scale(sxx)
         df = f[1] - f[0] if len(f) > 1 else 1.0
-        mesh = ax.pcolormesh(edges, np.r_[f - df / 2, f[-1] + df / 2], sxx, norm=norm, cmap=cmap, shading='flat')
+        mesh = ax_spec.pcolormesh(edges, np.r_[f - df / 2, f[-1] + df / 2], sxx, norm=norm, cmap=cmap, shading='flat')
         bar = fig.colorbar(mesh, cax=fig.add_subplot(grid[1, 1]))
         bar.set_label('dB (µV²/Hz)', fontsize=7)
         bar.ax.tick_params(labelsize=7)
-    for edge in window_min:
-        ax.axvline(edge, color='white', linewidth=1)
-    ax.set_ylabel('Hz', fontsize=8)
-    ax.tick_params(labelsize=7, labelbottom=False)
+    ax_spec.set_ylabel('Hz', fontsize=8)
+    ax_spec.tick_params(labelsize=7, labelbottom=False)
 
-    # where the events were injected: one thin row per kind (a tick at each one), the window shaded
-    ax = fig.add_subplot(grid[2, 0], sharex=ax_hyp)
+    # where the events were injected: one thin row per kind (a tick at each one)
+    ax_marks = fig.add_subplot(grid[2, 0], sharex=ax_hyp)
     for row, (kind, (name, color)) in enumerate(reversed(list(TRUTH_SHADES.items()))):
         events = truth[truth['kind'] == kind]
         times = events['neg_peak_s'].fillna((events['start_s'] + events['end_s']) / 2) / 60
-        ax.vlines(times, row - 0.4, row + 0.4, color=color, linewidth=1)
-    ax.set_yticks(range(len(TRUTH_SHADES)), [n for n, _ in reversed(list(TRUTH_SHADES.values()))], fontsize=7)
-    ax.axvspan(*window_min, color=TRUTH_COLOR, alpha=0.25, linewidth=0)
-    ax.set_xlim(0, duration_min)
-    ax.set_ylim(-0.6, len(TRUTH_SHADES) - 0.4)
-    ax.set_xlabel('Time (min)', fontsize=8)
-    _style(ax)
-    ax.tick_params(labelsize=7)
-    ax.grid(False)
+        ax_marks.vlines(times, row - 0.4, row + 0.4, color=color, linewidth=1)
+    ax_marks.set_yticks(range(len(TRUTH_SHADES)), [n for n, _ in reversed(list(TRUTH_SHADES.values()))], fontsize=7)
+    ax_marks.set_xlim(0, duration_min)
+    ax_marks.set_ylim(-0.6, len(TRUTH_SHADES) - 0.4)
+    ax_marks.set_xlabel('Time (min)', fontsize=8)
+    _style(ax_marks)
+    ax_marks.tick_params(labelsize=7)
+    ax_marks.grid(False)
+    draw_night_cursor(ax_hyp, ax_spec, ax_marks, (t[0] + t[-1]) / 2 / 60)
 
     # the trace, with what the truth holds shaded (times at the origin of each event)
     ax = fig.add_subplot(grid[3, 0])

@@ -594,7 +594,7 @@ def lowpassed_window(x, sfreq, a, b, lowpass_hz):
 def plot_trace(p, dets, channel, start_s=0.0, window_s=30.0, spectrogram=None, lowpass_hz=DISPLAY_LOWPASS_HZ,
                detections=()):
     """The night and a window of `channel`, as the simulated preview: the hypnogram, the hypnospectrogram, one row of
-    marks per method (its kept detections on this channel), then the trace of the window (display reference,
+    marks per method (its kept detections on this channel), a cursor through them at the window, then the trace of the window (display reference,
     low-passed at `lowpass_hz` for reading) with each method's detections (a mark above the trace at the trough, the
     wave shaded). `detections` = [(method, y, fs, text)] from detection_trace: one row each under the trace, in that
     order, the signal the method detects on with its detections, the trough marked. Rejected epochs are greyed."""
@@ -612,38 +612,35 @@ def plot_trace(p, dets, channel, start_s=0.0, window_s=30.0, spectrogram=None, l
     b = min(len(x), a + int(round(window_s * sfreq)))
     t = np.arange(a, b) / sfreq
     duration_min = len(x) / sfreq / 60
-    window_min = (t[0] / 60, t[-1] / 60)
     ax_hyp = fig.add_subplot(grid[0, 0])
     draw_hypnogram(ax_hyp, np.arange(len(p['stages']) + 1) * SIM.EPOCH_S / 60, p['stages'], x_axis=False, fontsize=7)
-    ax_hyp.axvspan(*window_min, color=CMP.TRUTH_COLOR, alpha=0.25, linewidth=0)
     ax_hyp.set_xlim(0, duration_min)
-    ax_hyp.set_title(f'{p["file_id"]}, {channel}: the night (the shaded window = the trace below)', fontsize=9)
-    ax = fig.add_subplot(grid[1, 0], sharex=ax_hyp)
+    ax_hyp.set_title(f'{p["file_id"]}, {channel}: the night (the cursor = the trace below, from {t[0] / 60:.1f} min)',
+                     fontsize=9, pad=10)
+    ax_spec = fig.add_subplot(grid[1, 0], sharex=ax_hyp)
     if spectrogram is not None:
         f, edges, sxx = spectrogram
         sxx, norm, cmap = QL.spectrogram_colour_scale(sxx)
         df = f[1] - f[0] if len(f) > 1 else 1.0
-        mesh = ax.pcolormesh(edges, np.r_[f - df / 2, f[-1] + df / 2], sxx, norm=norm, cmap=cmap, shading='flat')
+        mesh = ax_spec.pcolormesh(edges, np.r_[f - df / 2, f[-1] + df / 2], sxx, norm=norm, cmap=cmap, shading='flat')
         bar = fig.colorbar(mesh, cax=fig.add_subplot(grid[1, 1]))
         bar.set_label('dB (µV²/Hz)', fontsize=7)
         bar.ax.tick_params(labelsize=7)
-    for edge in window_min:
-        ax.axvline(edge, color='white', linewidth=1)
-    ax.set_ylabel('Hz', fontsize=8)
-    ax.tick_params(labelsize=7, labelbottom=False)
-    ax = fig.add_subplot(grid[2, 0], sharex=ax_hyp)
+    ax_spec.set_ylabel('Hz', fontsize=8)
+    ax_spec.tick_params(labelsize=7, labelbottom=False)
+    ax_marks = fig.add_subplot(grid[2, 0], sharex=ax_hyp)
     for row, method in enumerate(reversed(methods)):
         d = kept(dets[method])
-        ax.vlines(d.loc[d['channel'] == channel, 'neg_peak_s'] / 60, row - 0.4, row + 0.4, color=colors[method],
-                  linewidth=0.8)
-    ax.set_yticks(range(len(methods)), list(reversed(_labels(methods))), fontsize=7)
-    ax.axvspan(*window_min, color=CMP.TRUTH_COLOR, alpha=0.25, linewidth=0)
-    ax.set_xlim(0, duration_min)
-    ax.set_ylim(-0.6, len(methods) - 0.4)
-    ax.set_xlabel('Time (min)', fontsize=8)
-    CMP._style(ax)
-    ax.tick_params(labelsize=7)
-    ax.grid(False)
+        ax_marks.vlines(d.loc[d['channel'] == channel, 'neg_peak_s'] / 60, row - 0.4, row + 0.4, color=colors[method],
+                        linewidth=0.8)
+    ax_marks.set_yticks(range(len(methods)), list(reversed(_labels(methods))), fontsize=7)
+    ax_marks.set_xlim(0, duration_min)
+    ax_marks.set_ylim(-0.6, len(methods) - 0.4)
+    ax_marks.set_xlabel('Time (min)', fontsize=8)
+    CMP._style(ax_marks)
+    ax_marks.tick_params(labelsize=7)
+    ax_marks.grid(False)
+    CMP.draw_night_cursor(ax_hyp, ax_spec, ax_marks, (t[0] + t[-1]) / 2 / 60)
     ax = fig.add_subplot(grid[3, 0])
     for k, method in enumerate(methods):
         d = dets[method]

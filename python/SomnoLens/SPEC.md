@@ -4171,7 +4171,11 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
    jitter, propagation, sampling rate, seed); 2.6 *Preview*, on demand: **Preview** simulates the whole dataset *Add
    dataset* would write. A first image: the hypnogram, the channel's multitaper hypnospectrogram (computed once per preview
    and channel), the injected events, the trace of a window (fixed ±150 µV scale), a window slider (5-120 s) and a start
-   slider redrawing it alone. A second image of summaries: the injected waves aligned on their trough, the trough-locked
+   slider redrawing it alone. The window's place on the night is a **cursor** through the hypnogram, the
+   hypnospectrogram and the marks (asked on 2026-12-04: a 30 s window is less than a pixel wide on a night, the former
+   shaded span was not seen): a black line with a white halo (seen on the hypnogram, on the dark and bright colours of the
+   hypnospectrogram, among the coloured marks, under which it is drawn), a triangle above the hypnogram, the start of the
+   window in the title (`slowwave_compare_lib.draw_night_cursor`, the real mode's trace too). A second image of summaries: the injected waves aligned on their trough, the trough-locked
    time-frequency map (Morlet 2-30 Hz, dB against the stages holding slow waves, `RdBu_r`), the topography (or bars), the
    PSD with tool 6's frequency bands and Hz ticks, histograms of the true PTP, the negative half-wave and the true slopes.
    A setting changed since the preview is said in orange above the button.
@@ -4240,8 +4244,8 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
      column names written vertically) beside the **density** per stage; the **measures** (PTP, negative half-wave,
      slopes, trough position; a full-width row 3.8 in high). The wave and the maps are on the channel of the maps (F3,
      else the first frontal channel: the same for every participant); the methods named by their short name. The report
-     keeps that order, one figure a row. The trace: the hypnogram, hypnospectrogram, one row of marks per method and the
-     window's trace with each method's detections (rejected ones greyed, no legend: the rows of marks name the colours),
+     keeps that order, one figure a row. The trace: the hypnogram, hypnospectrogram, one row of marks per method (the
+     window's place on them: the preview's cursor, `draw_night_cursor`) and the window's trace with each method's detections (rejected ones greyed, no legend: the rows of marks name the colours),
      a window and a start slider. The trace is low-passed for reading only (`Display low-pass`: 30 Hz by default, 15, 8
      or none; the window filtered with 5 s on each side). Under it, the **signal each method ticked detects on**
      (`Detection signal of`: a checkbox per method of the run, the first one ticked; one row each, in the run's order,
