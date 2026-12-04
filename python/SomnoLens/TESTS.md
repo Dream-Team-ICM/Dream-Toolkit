@@ -484,9 +484,12 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   a participant named with digits only (117) keeps its figures once the run is read back; the signal shown under the
   trace is the one each detector detects on (every detection's trough found on it, at the amplitude the detector
   measured, in its own reference, a forced average one and tool 2's); the trace's low-pass gives on the window what it
-  gives on the whole night; the page runs two participants, leaves the one excluded in the study's registry out of the
-  pooled figures, and draws a participant's trace, redrawn when the method shown or the low-pass changes (before any
-  run, the empty Run menu and *Load the trace* say what to do, without the turning sign).
+  gives on the whole night; the page runs two participants, draws nothing before *Show the results*, then the trace of
+  the first participant kept (the one excluded in the study's registry left out of the pooled figures) and the figures
+  in their rows (the average wave alone without a cap, the maps, agreement beside density, the measures); another view
+  takes the results away until the next click, without reading the same recording again; the trace is redrawn when the
+  method shown or the low-pass changes (before any run, the empty Run menu and *Show the results* say what to do,
+  without the turning sign).
 
 ## Smaller checks
 

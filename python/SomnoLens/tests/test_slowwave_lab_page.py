@@ -235,10 +235,10 @@ def test_real_mode_on_a_study(tmp_path):
     lab.mkdir()
     write_study(study)
     with NotebookSession(PAGE) as nb:
-        # 6.3 before any lab folder: the Run menu empty says why, Load the trace says what to do (no turning sign)
+        # 6.3 before any lab folder: the Run menu empty says why, Show the results says what to do (no turning sign)
         assert 'Pick the lab folder' in nb.value('lbl_real_view.value')
-        nb.click('btn_real_trace')
-        message = nb.value('lbl_real_trace.value')
+        nb.click('btn_real_show')
+        message = nb.value('lbl_real_show.value')
         assert 'Pick the lab folder first' in message and '<svg' not in message
         nb.pick('fc_lab', lab)
         assert 'No run on real recordings in this lab folder yet' in nb.value('lbl_real_view.value')
@@ -257,13 +257,28 @@ def test_real_mode_on_a_study(tmp_path):
         assert 'Done, 2 participant(s) x 2 method(s), 0 failed' in nb.value('lbl_real_run.value')
         nb.click('btn_real_run')
         assert 'choose another run name' in nb.value('lbl_real_run.value')
-        # 6.3: the participants pooled without the excluded one, then p01, then its trace (the earlier message gone)
+        # 6.3: the new run chosen, nothing drawn before Show the results (the earlier message gone)
         assert 'excluded left out: p02' in nb.value('dd_real_who.options[0][0]')
-        assert nb.value('lbl_real_trace.value') == '' and nb.value('lbl_real_view.value') == ''
-        assert nb.value('len(box_real_figures.children)') >= 10
+        assert nb.value('lbl_real_show.value') == '' and 'Show the results' in nb.value('lbl_real_view.value')
+        assert nb.value('len(box_real_figures.children)') == 0
+        assert nb.value('box_real_trace.layout.display') == 'none'
+        # the participants pooled: the trace of the first one kept (p02 excluded), then the figures in rows (no cap: the
+        # average wave alone, the maps, agreement beside density, the measures)
+        nb.click('btn_real_show')
+        assert nb.value('lbl_real_show.value') == '' and nb.value('box_real_trace.layout.display') == ''
+        assert 'The trace of p01' in nb.value('lbl_real_trace_of.value')
+        assert 'first participant kept' in nb.value('lbl_real_trace_of.value')
+        assert nb.value('[len(row.children) for row in box_real_figures.children]') == [1, 1, 2, 1]
+        assert 'the participants pooled, p02 excluded' in nb.value('lbl_real_figures.value')
+        loaded = nb.value('id(R6["trace"]["p"])')
+        # another view: the results taken away until Show the results; p01's recording not read again
         nb.set('dd_real_who', 'p01')
-        assert nb.value('len(box_real_figures.children)') >= 10
-        nb.click('btn_real_trace')
+        assert nb.value('len(box_real_figures.children)') == 0
+        assert nb.value('box_real_trace.layout.display') == 'none'
+        nb.click('btn_real_show')
+        assert nb.value('[len(row.children) for row in box_real_figures.children]') == [1, 1, 2, 1]
+        assert nb.value('id(R6["trace"]["p"])') == loaded
+        assert 'first participant kept' not in nb.value('lbl_real_trace_of.value')
         assert nb.value('img_real_trace.layout.display') == '' and nb.value('dd_real_channel.value') == 'F3'
         trace = nb.value('hash(img_real_trace.value)')
         nb.set('sl_real_start', 60)

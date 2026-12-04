@@ -4219,13 +4219,19 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
      `agreement.tsv`; `detections/<participant>__<method>.tsv`; `curves/<participant>.npz`; `figures/`; `report.html`).
      Derived data of real participants: the lab folder stays on this computer, like the study. A participant or a method
      that fails is said, the others go on; each participant's recording leaves memory before the next.
-   - 6.3 the results of a run (a menu of the lab folder's runs), the participants pooled or one of them: the
-     **agreement** (for each ordered pair, the share of A's kept detections in the stages both search that B finds too,
-     one to one within the tolerance; per channel and all), the **density** per stage (a topography per method on a cap
-     of more than 12 positioned channels), the **measures** (PTP, negative half-wave, slopes, trough position), the
-     **average detected wave** of each method (display reference: linked mastoids when found, else tool 2's) and its
-     **trough-locked time-frequency map** on the channel of the maps (F3, else the first frontal channel: the same for
-     every participant), then **Load the trace**: a participant's recording read again, the hypnogram, hypnospectrogram,
+   - 6.3 the results of a run (a menu of the lab folder's runs, empty with a line saying why), the participants pooled
+     or one of them (`Show`), drawn by one button, **Show the results** (the user's choice on 2026-12-04: nothing drawn
+     before it, a new run or view takes the results away until the next click). First the **trace** of a participant
+     (the one shown, or the first one kept for the participants pooled, said above it; its recording read again, kept
+     while the run and participant stay), then the figures in rows (`slowwave_real_lib.FIGURE_ROWS`, the user's order;
+     two side by side at half the width, `HALF_FIGSIZE`, or one on the full width): the **average detected wave** of each
+     method (display reference: linked mastoids when found, else tool 2's) beside the **density per channel** (a
+     topography per method, three a row, on a cap of more than 12 positioned channels); the **trough-locked
+     time-frequency map** of each method; the **agreement** (for each ordered pair, the share of A's kept detections in
+     the stages both search that B finds too, one to one within the tolerance; per channel and all) beside the
+     **density** per stage; the **measures** (PTP, negative half-wave, slopes, trough position). The wave and the maps
+     are on the channel of the maps (F3, else the first frontal channel: the same for every participant); the long
+     method names are wrapped. The report keeps that order, one figure a row. The trace: the hypnogram, hypnospectrogram,
      one row of marks per method and the window's trace with each method's detections (rejected ones greyed, no legend:
      the rows of marks name the colours), a window and a start slider. The trace is low-passed for reading only
      (`Display low-pass`: 30 Hz by default, 15, 8 or none; the window filtered with 5 s on each side). Under it, the
@@ -4495,8 +4501,8 @@ parses, tested against MNE (same channels, same signal, same start) on the Curry
 ### Voila pages: the turning sign only while a step works (TODO, audit asked on 2026-12-04)
 
 A step text (`UI.working_text`) puts the turning sign before any text written in it, unless the text ends with ✅. A
-warning or an error written there turns as if something were still loading: found in the lab's 6.3 (*Load the trace*
-before any run) and fixed there on 2026-12-04 (its text = `UI.working(...)` while a step works, a plain message
+warning or an error written there turns as if something were still loading: found in the lab's 6.3 (the trace's
+button before any run) and fixed there on 2026-12-04 (its text = `UI.working(...)` while a step works, a plain message
 otherwise, cleared when a run is chosen).
 - First scan (the pages' code searched for messages written in a step text, partial): tool 2's `check_text` receives an
   error; the lab's `lbl_add` receives errors and an ok message (`UI.msg('ok')` starts with ✅, it does not end with it:

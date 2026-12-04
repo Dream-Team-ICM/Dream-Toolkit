@@ -27,6 +27,7 @@ import copy
 import json
 import math
 import os
+import textwrap
 from fractions import Fraction
 from pathlib import Path
 
@@ -55,6 +56,9 @@ WAVE_WINDOW_S = (-1.0, 1.5)
 DISPLAY_LOWPASS_HZ = 30.0       # the trace's low-pass, for reading only (removes EMG and the mains, keeps spindles)
 LOWPASS_CHOICES = (30.0, 15.0, 8.0, None)
 DISPLAY_PAD_S = 5.0             # the window filtered with 5 s on each side, cut after (no edge effect in the window)
+# the figures of a view, row by row as the page shows them: two side by side (half the width each) or one alone
+FIGURE_ROWS = [('wave', 'topographies'), ('tf',), ('agreement', 'density'), ('measures',)]
+HALF_FIGSIZE = (6.0, 3.6)       # a figure of a two-figure row (inches)
 SUMMARY_COLUMNS = ['participant', 'method', 'label', 'reference', 'channel', 'stage', 'minutes', 'n', 'density_per_min',
                    'ptp_uV', 'neg_dur_s', 'slope_down', 'slope_up_zc', 'slope_up', 'trough_pos', 'channel_dropped']
 AGREEMENT_COLUMNS = ['participant', 'channel', 'method_a', 'method_b', 'n_a', 'n_found_by_b', 'share']
@@ -413,8 +417,10 @@ def curves(p, dets, rejected, epoch_s, channel):
 
 # --- figures -------------------------------------------------------------------------------------------------------
 
-def _labels(methods):
-    return [L.METHODS[m]['label'] if m in L.METHODS else m for m in methods]
+def _labels(methods, width=None):
+    """The methods' labels, wrapped at `width` characters when given (a long label on a half-width figure)."""
+    labels = [L.METHODS[m]['label'] if m in L.METHODS else m for m in methods]
+    return [textwrap.fill(label, width) for label in labels] if width else labels
 
 
 def _colors(methods):
@@ -428,20 +434,20 @@ def plot_agreement(table, title=''):
     m = np.full((len(methods), len(methods)), np.nan)
     for r in table.itertuples():
         m[methods.index(r.method_a), methods.index(r.method_b)] = r.share
-    size = 1.1 + 0.75 * len(methods)
-    fig, ax = plt.subplots(figsize=(size + 1.6, size), layout='constrained')
-    image = ax.imshow(m, vmin=0, vmax=1, cmap='Blues')
+    fig, ax = plt.subplots(figsize=HALF_FIGSIZE, layout='constrained')
+    image = ax.imshow(m, vmin=0, vmax=1, cmap='Blues', aspect='auto')
     for i in range(len(methods)):
         for j in range(len(methods)):
             if np.isfinite(m[i, j]):
-                ax.text(j, i, f'{m[i, j]:.2f}', ha='center', va='center', fontsize=8,
+                ax.text(j, i, f'{m[i, j]:.2f}', ha='center', va='center', fontsize=7,
                         color='white' if m[i, j] > 0.6 else CMP.TEXT_COLOR)
-    ax.set_xticks(range(len(methods)), _labels(methods), rotation=40, ha='right', fontsize=8)
-    ax.set_yticks(range(len(methods)), _labels(methods), fontsize=8)
-    ax.set_xlabel('found by this method too', fontsize=8)
-    ax.set_ylabel('the detections of this method', fontsize=8)
+    ax.set_xticks(range(len(methods)), _labels(methods, 16), rotation=30, ha='right', fontsize=6.5)
+    ax.set_yticks(range(len(methods)), _labels(methods, 22), fontsize=6.5)
+    ax.set_xlabel('found by this method too', fontsize=7)
+    ax.set_ylabel('the detections of this method', fontsize=7)
     ax.set_title(title or 'Agreement between methods', fontsize=9)
-    fig.colorbar(image, ax=ax, shrink=0.7, label='share')
+    bar = fig.colorbar(image, ax=ax, shrink=0.8, label='share')
+    bar.ax.tick_params(labelsize=7)
     return fig
 
 
@@ -450,16 +456,16 @@ def plot_densities(table, title=''):
     t = table[(table['stage'] != 'all') & ~table['channel_dropped']]
     methods = list(dict.fromkeys(t['method']))
     stages = [s for s in L.ALL_STAGES if s in set(t['stage'])]
-    fig, ax = plt.subplots(figsize=(max(5.0, 1.2 * len(stages) + 2.5), 3.0), layout='constrained')
+    fig, ax = plt.subplots(figsize=HALF_FIGSIZE, layout='constrained')
     width = 0.8 / max(1, len(methods))
-    for k, (method, color) in enumerate(zip(methods, _colors(methods))):
+    for k, (method, color, label) in enumerate(zip(methods, _colors(methods), _labels(methods, 22))):
         values = [t[(t['method'] == method) & (t['stage'] == s)]['density_per_min'].mean() for s in stages]
         ax.bar(np.arange(len(stages)) + (k - (len(methods) - 1) / 2) * width, np.nan_to_num(values), width,
-               color=color, label=L.METHODS[method]['label'] if method in L.METHODS else method)
-    ax.set_xticks(range(len(stages)), [SIM.STAGE_NAMES.get(s, s) for s in stages], fontsize=8)
+               color=color, label=label)
+    ax.set_xticks(range(len(stages)), [SIM.STAGE_NAMES.get(s, s) for s in stages], fontsize=7)
     ax.set_ylabel('Slow waves per min', fontsize=8)
     ax.set_title(title or 'Density per stage', fontsize=9)
-    ax.legend(fontsize=7, frameon=False, ncol=2)
+    ax.legend(fontsize=6.5, frameon=False, loc='upper left', bbox_to_anchor=(1, 1))
     CMP._style(ax)
     return fig
 
@@ -475,12 +481,18 @@ def plot_density_topographies(table, title=''):
     methods = list(dict.fromkeys(t['method']))
     info = mne.create_info(channels, 100.0, 'eeg')
     info.set_montage(mne.channels.make_dig_montage({c: positions[c.lower()] for c in channels}, coord_frame='head'))
-    fig, axes = plt.subplots(1, len(methods), figsize=(2.3 * len(methods), 2.6), layout='constrained', squeeze=False)
-    for ax, method in zip(axes[0], methods):
+    ncols = min(3, len(methods))                        # three caps a row: the figure stays half the page wide
+    nrows = math.ceil(len(methods) / ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(HALF_FIGSIZE[0], 2.0 * nrows + 0.4), layout='constrained',
+                             squeeze=False)
+    for ax, method, label in zip(axes.flat, methods, _labels(methods, 22)):
         values = [t[(t['method'] == method) & (t['channel'] == c)]['density_per_min'].mean() for c in channels]
         image, _ = mne.viz.plot_topomap(np.nan_to_num(values), info, axes=ax, show=False, cmap='viridis', contours=0)
-        fig.colorbar(image, ax=ax, shrink=0.6, label='/min')
-        ax.set_title(L.METHODS[method]['label'] if method in L.METHODS else method, fontsize=8)
+        bar = fig.colorbar(image, ax=ax, shrink=0.6, label='/min')
+        bar.ax.tick_params(labelsize=6)
+        ax.set_title(label, fontsize=7)
+    for ax in list(axes.flat)[len(methods):]:
+        ax.set_visible(False)
     fig.suptitle(title or 'Density per channel', fontsize=9)
     return fig
 
@@ -511,20 +523,20 @@ def plot_distributions(det_by_method, title=''):
 def plot_mean_waves(arrays_list, methods, channel, title=''):
     """The average detected wave of each method on `channel` (the mean of the participants' averages), aligned on the
     trough."""
-    fig, ax = plt.subplots(figsize=(6.5, 3.2), layout='constrained')
-    for method, color in zip(methods, _colors(methods)):
+    fig, ax = plt.subplots(figsize=HALF_FIGSIZE, layout='constrained')
+    for method, color, label in zip(methods, _colors(methods), _labels(methods, 22)):
         means = [a[f'wave|{method}|{channel}'] for a in arrays_list if f'wave|{method}|{channel}' in a]
         counts = sum(int(a[f'n|{method}|{channel}']) for a in arrays_list if f'n|{method}|{channel}' in a)
         means = [m for m in means if np.isfinite(m).all()]
         if means:
             ax.plot(arrays_list[0]['wave_times'], np.mean(means, axis=0), color=color, linewidth=1.6,
-                    label=f'{L.METHODS[method]["label"] if method in L.METHODS else method} (n = {counts})')
+                    label=f'{label}\n(n = {counts})')
     ax.axvline(0, color=CMP.REFERENCE_LINE_COLOR, linewidth=0.8)
     ax.axhline(0, color=CMP.REFERENCE_LINE_COLOR, linewidth=0.6, linestyle='--')
     ax.set_xlabel('Time from the trough (s)', fontsize=8)
     ax.set_ylabel(f'{channel} (µV)', fontsize=8)
     ax.set_title(title or f'Average detected wave on {channel}', fontsize=9)
-    ax.legend(fontsize=7, frameon=False)
+    ax.legend(fontsize=6.5, frameon=False, loc='upper left', bbox_to_anchor=(1, 1))
     CMP._style(ax)
     return fig
 
@@ -744,7 +756,8 @@ def read_run(run_dir):
 
 def run_figures(table, agree, dets, arrays, methods, channel, participant=None):
     """The figures of a run, for the participants pooled (`participant` None: what `table` / `agree` / `dets` /
-    `arrays` hold, the excluded participants already left out) or one participant: [(title, figure)]."""
+    `arrays` hold, the excluded participants already left out) or one participant: [(key, title, figure)] in the order
+    of FIGURE_ROWS (the key tells the page where a figure goes), a figure that cannot be drawn left out."""
     who = participant or 'the participants pooled'
     if participant:
         table = table[table['participant'] == participant]
@@ -755,18 +768,19 @@ def run_figures(table, agree, dets, arrays, methods, channel, participant=None):
     if not methods or table.empty:
         return []                                      # nothing was detected: no figure
     pooled = {m: pd.concat([d[m] for d in dets.values() if m in d], ignore_index=True) for m in methods}
-    out = []
-    if len(methods) > 1 and not agree.empty:
-        out.append((f'Agreement between methods ({who})', plot_agreement(pooled_agreement(agree), f'Agreement ({who})')))
-    out.append((f'Density per stage ({who})', plot_densities(table, f'Density per stage ({who})')))
-    topo = plot_density_topographies(table, f'Density per channel over the stages searched ({who})')
-    if topo is not None:
-        out.append((f'Density per channel ({who})', topo))
-    out.append((f'Measures of the detected waves ({who})', plot_distributions(pooled, f'Measures ({who})')))
+    found = {}
     arrays_list = list(arrays.values())
     if arrays_list:
-        out.append((f'Average detected wave on {channel} ({who})', plot_mean_waves(arrays_list, methods, channel)))
-        tf = plot_tf_maps(arrays_list, methods, channel)
-        if tf is not None:
-            out.append((f'Power around the troughs on {channel} ({who})', tf))
-    return out
+        found['wave'] = (f'Average detected wave on {channel} ({who})', plot_mean_waves(arrays_list, methods, channel))
+    topo = plot_density_topographies(table, f'Density per channel over the stages searched ({who})')
+    if topo is not None:
+        found['topographies'] = (f'Density per channel ({who})', topo)
+    tf = plot_tf_maps(arrays_list, methods, channel) if arrays_list else None
+    if tf is not None:
+        found['tf'] = (f'Power around the troughs on {channel} ({who})', tf)
+    if len(methods) > 1 and not agree.empty:
+        found['agreement'] = (f'Agreement between methods ({who})',
+                              plot_agreement(pooled_agreement(agree), f'Agreement ({who})'))
+    found['density'] = (f'Density per stage ({who})', plot_densities(table, f'Density per stage ({who})'))
+    found['measures'] = (f'Measures of the detected waves ({who})', plot_distributions(pooled, f'Measures ({who})'))
+    return [(key, *found[key]) for row in FIGURE_ROWS for key in row if key in found]

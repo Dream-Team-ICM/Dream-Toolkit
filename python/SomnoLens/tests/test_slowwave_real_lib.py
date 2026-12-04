@@ -166,17 +166,18 @@ def test_a_run_written_read_back_and_drawn(tmp_path):
     assert set(table['participant']) == set(agree['participant']) == {'117'}
     pooled = R.run_figures(table, agree, dets, arrays, METHODS, 'F3')
     one = R.run_figures(table, agree, dets, arrays, METHODS, 'F3', participant='117')
-    assert [t.replace('117', 'the participants pooled') for t, _f in one] == [t for t, _f in pooled]
-    assert any(t.startswith('Average detected wave on F3') for t, _f in one)
-    assert any(t.startswith('Power around the troughs on F3') for t, _f in one)
+    # in the page's rows: the average wave (no cap here, no topographies), the maps, agreement and density, the measures
+    assert [k for k, _t, _f in one] == [k for k, _t, _f in pooled] == ['wave', 'tf', 'agreement', 'density', 'measures']
+    assert [t.replace('117', 'the participants pooled') for _k, t, _f in one] == [t for _k, t, _f in pooled]
+    assert one[0][1].startswith('Average detected wave on F3') and one[1][1].startswith('Power around the troughs on F3')
     p = out['participant']
-    figures = pooled + one + [('trace', R.plot_trace(p, out['dets'], 'F3', 60.0, 30.0)),
-                              ('trace, raw, with a detection row', R.plot_trace(
-                                  p, out['dets'], 'F3', 60.0, 30.0, lowpass_hz=None,
-                                  detection=('muehlroth2019', *R.detection_trace(p, 'muehlroth2019', 'F3'))))]
-    assert len(figures) >= 10 and all(isinstance(f, matplotlib.figure.Figure) for _, f in figures)
-    assert len(figures[-1][1].axes) == len(figures[-2][1].axes) + 1
-    for _, f in figures:
+    figures = [f for _k, _t, f in pooled + one]
+    figures += [R.plot_trace(p, out['dets'], 'F3', 60.0, 30.0),
+                R.plot_trace(p, out['dets'], 'F3', 60.0, 30.0, lowpass_hz=None,
+                             detection=('muehlroth2019', *R.detection_trace(p, 'muehlroth2019', 'F3')))]
+    assert len(figures) == 12 and all(isinstance(f, matplotlib.figure.Figure) for f in figures)
+    assert len(figures[-1].axes) == len(figures[-2].axes) + 1          # the detection row
+    for f in figures:
         plt.close(f)
 
 
