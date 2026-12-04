@@ -485,7 +485,8 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   trace is the one each detector detects on (every detection's trough found on it, at the amplitude the detector
   measured, in its own reference, a forced average one and tool 2's); the trace's low-pass gives on the window what it
   gives on the whole night; the page runs two participants, leaves the one excluded in the study's registry out of the
-  pooled figures, and draws a participant's trace, redrawn when the method shown or the low-pass changes.
+  pooled figures, and draws a participant's trace, redrawn when the method shown or the low-pass changes (before any
+  run, the empty Run menu and *Load the trace* say what to do, without the turning sign).
 
 ## Smaller checks
 
