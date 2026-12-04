@@ -475,8 +475,12 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   low) gives exactly the detections of a run on every channel at once; without two mastoids, every method runs on the
   study's own reference (tool 2); on a night that drifts (a DC-coupled recording), YASA finds nothing without the 0.1 Hz
   high-pass and, with it, about what it finds on the same night without drift; the waves in an epoch rejected by tool 8
-  or 8bis, or on a dropped channel, are kept but flagged and left out of the counts; a method agrees fully with itself; the page runs two participants, leaves the one
-  excluded in the study's registry out of the pooled figures, and draws a participant's trace.
+  or 8bis, or on a dropped channel, are kept but flagged and left out of the counts; a method agrees fully with itself;
+  a participant named with digits only (117) keeps its figures once the run is read back; the signal shown under the
+  trace is the one each detector detects on (every detection's trough found on it, at the amplitude the detector
+  measured, in its own reference, a forced average one and tool 2's); the trace's low-pass gives on the window what it
+  gives on the whole night; the page runs two participants, leaves the one excluded in the study's registry out of the
+  pooled figures, and draws a participant's trace, redrawn when the method shown or the low-pass changes.
 
 ## Smaller checks
 

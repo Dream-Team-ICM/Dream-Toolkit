@@ -907,3 +907,10 @@ section 6 of the page. Differences with the text above:
   y_S005 in 26 min, then 80 min with the high-pass on a PC with about 2 GB free (the methods' code unchanged between the
   two, the high-pass costs 30 s at load), both with a 7.6 GB peak while MNE opens the Curry file. That peak is a TODO
   of SPEC.md (*Curry: opening a recording loads it whole*, the user's choice).
+
+Then (asked on 2026-12-03, after a look at ICEBERG 117): no legend on the trace (the rows of marks name the colours);
+6.3 showed no figure for a participant named 117 (the run's tables read back with the names as numbers), fixed in
+`read_run`; the trace low-passed for reading (`Display low-pass`, 30 Hz by default, 15, 8, none) and, under it, the
+signal one method detects on (`Detection signal of`, the user's choice of one row and a menu): its reference, the
+high-pass at load and the detector's own filter (`slowwave_lib.detection_signal`, a copy of the detectors' filtering
+lines checked by test), at most 1.3 s per channel and method on a night of 11.8 h.

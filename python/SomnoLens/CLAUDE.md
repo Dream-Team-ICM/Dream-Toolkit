@@ -399,7 +399,9 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   datasets with a ground truth, then on a study's participants (section 6). Computation in `slowwave_sim_lib`
   (generator), `slowwave_lib` (detectors, rules, catalogue: meant for the chain tool), `slowwave_compare_lib` (scoring,
   figures), `slowwave_real_lib` (real recordings: raw signal high-passed at 0.1 Hz, own reference when two mastoids, a
-  channel at a time, 8/8bis decisions flagged): edit the libraries, never the notebook. **A dataset regenerates identically from its JSON**: a generator change is gated by a setting whose
+  channel at a time, 8/8bis decisions flagged): edit the libraries, never the notebook. `slowwave_lib.detection_signal`
+  copies the detectors' filters (the trace's last row): change both, `tests/test_slowwave_real_lib.py` checks them.
+  **A dataset regenerates identically from its JSON**: a generator change is gated by a setting whose
   absence means the former behaviour, the former version fingerprinted before (`tests/test_slowwave_sim_lib.py`).
   → SPEC *Tool descriptions → Lab*.
 

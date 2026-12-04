@@ -675,3 +675,51 @@ def run_method(method, data, ch_names, sfreq, stages, mastoids, recording_refere
     candidates['reference'] = spec['reference']
     selected = RULES[spec['rule']](candidates, scope=spec['scope'], **spec['rule_settings']).reset_index(drop=True)
     return (selected, candidates) if with_candidates else selected
+
+
+def detection_signal(method, x, sfreq, overrides=None):
+    """The signal `method`'s detector finds its waves on, from one channel `x` (uV, at sfreq) already in the method's
+    reference: (y, its sampling rate, the filter in words). The same filter and resampling as the detector, on the
+    whole signal (the per-epoch inventory: each 30 s epoch on its own, as its script). For display; a copy of the
+    detectors' filtering lines, kept identical to them by tests/test_slowwave_real_lib.py."""
+    spec = method_spec(method, overrides)
+    s, detector = spec['settings'], spec['detector']
+    x = np.asarray(x, dtype=float)
+    if detector == 'yasa':
+        band = dict(YASA_PRESETS[s.get('preset', 'yasa_default')],
+                    **{k: v for k, v in s.items() if k != 'preset'})['freq_sw']
+        # yasa.sw_detect's own band-pass (yasa 0.8, detection.py), on the signal it is given
+        y = mne.filter.filter_data(x[None], sfreq, band[0], band[1], method='fir', verbose=False, l_trans_bandwidth=0.2,
+                                   h_trans_bandwidth=0.2)[0]
+        return y, sfreq, f'FIR {band[0]:g}-{band[1]:g} Hz'
+    if detector == 'inventory':
+        band, mode = s.get('band', INVENTORY_BAND), s.get('mode', 'continuous')
+        if mode == 'epoch':
+            ep_len = int(round(EPOCH_S * sfreq))
+            n_ep = len(x) // ep_len
+            if n_ep == 0:
+                return np.array([]), INVENTORY_SFREQ, ''
+            segments = x[:n_ep * ep_len].reshape(n_ep, ep_len)
+            filtered = mne.filter.filter_data(segments, sfreq, band[0], band[1], l_trans_bandwidth='auto',
+                                              h_trans_bandwidth='auto', filter_length='auto', phase='zero',
+                                              pad='edge', verbose='error')
+            y = mne.filter.resample(filtered, up=INVENTORY_SFREQ, down=sfreq, npad='auto', window='auto', pad='edge',
+                                    method='fft', verbose='error').ravel()
+            return y, INVENTORY_SFREQ, f'FIR {band[0]:g}-{band[1]:g} Hz per 30 s epoch, at {INVENTORY_SFREQ} Hz'
+        filtered = mne.filter.filter_data(x, sfreq, band[0], band[1], l_trans_bandwidth='auto',
+                                          h_trans_bandwidth='auto', filter_length='auto', phase='zero', verbose='error')
+        y = mne.filter.resample(filtered, up=INVENTORY_SFREQ, down=sfreq, npad='auto', verbose='error')
+        return y, INVENTORY_SFREQ, f'FIR {band[0]:g}-{band[1]:g} Hz, at {INVENTORY_SFREQ} Hz'
+    if detector == 'andrillon':
+        a = dict(ANDRILLON, **s)
+        fs = a['sfreq']
+        x_fs = x[None] if fs == sfreq else mne.filter.resample(x[None], up=fs, down=sfreq, npad='auto', verbose='error')
+        order, wn = signal.cheb2ord(a['pass_hz'], a['stop_hz'], a['pass_ripple_db'], a['stop_atten_db'], fs=fs)
+        sos = signal.cheby2(order, a['stop_atten_db'], wn, btype='bandpass', output='sos', fs=fs)
+        return (signal.sosfiltfilt(sos, x_fs[0]), fs,
+                f'Chebyshev {a["pass_hz"][0]:g}-{a["pass_hz"][1]:g} Hz, at {fs:g} Hz')
+    if detector == 'muehlroth':
+        m = dict(MUEHLROTH, **{k: v for k, v in s.items() if k in MUEHLROTH})
+        sos = signal.butter(m['order'], m['band'], btype='bandpass', output='sos', fs=sfreq)
+        return signal.sosfiltfilt(sos, x), sfreq, f'Butterworth {m["band"][0]:g}-{m["band"][1]:g} Hz'
+    raise ValueError(f'unknown detector {detector!r}')

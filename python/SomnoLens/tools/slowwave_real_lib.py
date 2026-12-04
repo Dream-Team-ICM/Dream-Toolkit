@@ -52,6 +52,9 @@ HIGHPASS_CHOICES = (0.1, 0.3, None)
 MASTOID_PAIRS = [('M1', 'M2'), ('A1', 'A2'), ('TP9', 'TP10')]
 MASTOID_REFERENCES = ('contralateral mastoid', 'linked mastoids')
 WAVE_WINDOW_S = (-1.0, 1.5)
+DISPLAY_LOWPASS_HZ = 30.0       # the trace's low-pass, for reading only (removes EMG and the mains, keeps spindles)
+LOWPASS_CHOICES = (30.0, 15.0, 8.0, None)
+DISPLAY_PAD_S = 5.0             # the window filtered with 5 s on each side, cut after (no edge effect in the window)
 SUMMARY_COLUMNS = ['participant', 'method', 'label', 'reference', 'channel', 'stage', 'minutes', 'n', 'density_per_min',
                    'ptp_uV', 'neg_dur_s', 'slope_down', 'slope_up_zc', 'slope_up', 'trough_pos', 'channel_dropped']
 AGREEMENT_COLUMNS = ['participant', 'channel', 'method_a', 'method_b', 'n_a', 'n_found_by_b', 'share']
@@ -237,6 +240,27 @@ def run_method(p, method, overrides=None, progress=None):
     det = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=L.COLUMNS)
     det['reference'] = reference
     return det, reference
+
+
+def detection_trace(p, method, channel, overrides=None):
+    """`channel` as `method` detects on it (the last row of the trace): in the method's reference as run_method builds
+    it, then the detector's own filter (slowwave_lib.detection_signal), over the whole night: (y, its sampling rate, the
+    filter and the reference in words)."""
+    spec = L.method_spec(method, overrides)
+    reference = spec['reference']
+    if reference in MASTOID_REFERENCES and p['mastoids'] is None:
+        reference = 'as recorded'
+    i = p['ch_names'].index(channel)
+    if reference == 'average':
+        x = p['data'][i].astype(np.float64) - p['data'].mean(axis=0, dtype=np.float64)
+    elif reference in MASTOID_REFERENCES:
+        rows = [channel, *p['mastoids']]
+        data = p['data'][[p['ch_names'].index(r) for r in rows]].astype(np.float64)
+        x = L.rereference(data, rows, reference, p['mastoids'], p['recording_reference'])[0][0]
+    else:
+        x = p['data'][i].astype(np.float64)
+    y, fs, text = L.detection_signal(method, x, p['sfreq'], overrides)
+    return y, fs, f'{text}, {reference}'
 
 
 # --- the decisions of tools 8 / 8bis -------------------------------------------------------------------------------
@@ -541,18 +565,33 @@ def trace_spectrogram(p, channel):
     return f, np.arange(len(t_hours) + 1) * SIM.EPOCH_S / 60, sxx
 
 
-def plot_trace(p, dets, channel, start_s=0.0, window_s=30.0, spectrogram=None):
+def lowpassed_window(x, sfreq, a, b, lowpass_hz):
+    """x[a:b] low-passed at `lowpass_hz` (zero phase, MNE's FIR), the window filtered with DISPLAY_PAD_S on each side;
+    as it is with None."""
+    if not lowpass_hz or lowpass_hz >= sfreq / 2:
+        return x[a:b]
+    pad = int(round(DISPLAY_PAD_S * sfreq))
+    lo, hi = max(0, a - pad), min(len(x), b + pad)
+    y = mne.filter.filter_data(x[lo:hi], sfreq, None, lowpass_hz, phase='zero', verbose='error')
+    return y[a - lo:b - lo]
+
+
+def plot_trace(p, dets, channel, start_s=0.0, window_s=30.0, spectrogram=None, lowpass_hz=DISPLAY_LOWPASS_HZ,
+               detection=None):
     """The night and a window of `channel`, as the simulated preview: the hypnogram, the hypnospectrogram, one row of
-    marks per method (its kept detections on this channel), then the trace of the window with each method's
-    detections (a mark above the trace at the trough, the wave shaded). Rejected epochs are greyed."""
+    marks per method (its kept detections on this channel), then the trace of the window (display reference,
+    low-passed at `lowpass_hz` for reading) with each method's detections (a mark above the trace at the trough, the
+    wave shaded). `detection` = (method, y, fs, text) from detection_trace: a last row with the signal that method
+    detects on and its detections, the trough marked. Rejected epochs are greyed."""
     sfreq = p['sfreq']
     x = display_signal(p, channel)
     if spectrogram is None:
         spectrogram = trace_spectrogram(p, channel)
     methods = list(dets)
     colors = dict(zip(methods, _colors(methods)))
-    fig = plt.figure(figsize=(13, 4.4), layout='constrained')
-    grid = fig.add_gridspec(4, 2, height_ratios=[0.75, 0.8, 0.25 + 0.12 * len(methods), 1.4], width_ratios=[1, 0.012])
+    heights = [0.75, 0.8, 0.25 + 0.12 * len(methods), 1.4] + ([1.2] if detection is not None else [])
+    fig = plt.figure(figsize=(13, 4.4 + (1.4 if detection is not None else 0)), layout='constrained')
+    grid = fig.add_gridspec(len(heights), 2, height_ratios=heights, width_ratios=[1, 0.012])
     a = min(max(0, int(round(start_s * sfreq))), len(x) - 1)
     b = min(len(x), a + int(round(window_s * sfreq)))
     t = np.arange(a, b) / sfreq
@@ -599,15 +638,36 @@ def plot_trace(p, dets, channel, start_s=0.0, window_s=30.0, spectrogram=None):
                        linewidth=0)
             ax.plot([r.neg_peak_s], [CMP.EEG_ROW_UV * (0.95 - 0.09 * k)], marker='v', markersize=5,
                     color='#b0b0b0' if grey else colors[method], clip_on=False)
-    ax.plot(t, x[a:b], color=CMP.TEXT_COLOR, linewidth=0.8, clip_on=False)
+    ax.plot(t, lowpassed_window(x, sfreq, a, b, lowpass_hz), color=CMP.TEXT_COLOR, linewidth=0.8, clip_on=False)
     ax.set_xlim(t[0], t[-1])
     ax.set_ylim(-CMP.EEG_ROW_UV, CMP.EEG_ROW_UV)
     ax.set_xlabel('Time (s)', fontsize=8)
+    shown = f'low-passed at {lowpass_hz:g} Hz' if lowpass_hz and lowpass_hz < sfreq / 2 else 'as loaded'
+    ax.set_title(f'{channel}, {shown} (display only)', fontsize=8, loc='left')
     ax.set_ylabel(f'{channel} (µV)', fontsize=8)
-    ax.legend(handles=[Line2D([], [], color=colors[m], marker='v', linestyle='', label=lab)
-                       for m, lab in zip(methods, _labels(methods))], fontsize=7, frameon=False, ncol=4,
-              loc='lower right', bbox_to_anchor=(1, 1.0))
-    CMP._style(ax)
+    CMP._style(ax)                  # no legend: the rows of marks above name each method's colour, in the same order
+    if detection is not None:
+        ax.set_xlabel('')
+        method, y, fs, text = detection
+        ax = fig.add_subplot(grid[4, 0], sharex=ax)
+        ya, yb = max(0, int(np.floor(t[0] * fs))), min(len(y), int(np.ceil(t[-1] * fs)) + 1)
+        ax.plot(np.arange(ya, yb) / fs, y[ya:yb], color=CMP.TEXT_COLOR, linewidth=0.8, clip_on=False)
+        ax.axhline(0, color=CMP.REFERENCE_LINE_COLOR, linewidth=0.6, linestyle='--')
+        d = dets.get(method, pd.DataFrame(columns=['channel', 'start_s', 'end_s']))
+        d = d[(d['channel'] == channel) & (d['end_s'] > t[0]) & (d['start_s'] < t[-1])]
+        for r in d.itertuples():
+            grey = r.rejected or r.channel_dropped
+            ax.axvspan(max(r.start_s, t[0]), min(r.end_s, t[-1]), color=colors.get(method, CMP.TRUTH_COLOR),
+                       alpha=0.06 if grey else 0.15, linewidth=0)
+            ax.plot([r.neg_peak_s], [-r.neg_amp_uV], marker='o', markersize=4,
+                    color='#b0b0b0' if grey else colors.get(method, CMP.TRUTH_COLOR), clip_on=False)
+        ax.set_xlim(t[0], t[-1])
+        ax.set_ylim(-CMP.EEG_ROW_UV, CMP.EEG_ROW_UV)
+        ax.set_xlabel('Time (s)', fontsize=8)
+        ax.set_ylabel(f'{channel} (µV)', fontsize=8)
+        ax.set_title(f'{_labels([method])[0]}: the signal it detects on ({text}; the trough of each detection '
+                     f'marked)', fontsize=8, loc='left')
+        CMP._style(ax)
     return fig
 
 
@@ -668,12 +728,14 @@ def read_run(run_dir):
     """A run as written: (settings, summary, agreement, {participant: {method: detections}}, {participant: curves})."""
     run_dir = Path(run_dir)
     settings = json.loads((run_dir / 'settings.json').read_text(encoding='utf-8'))
-    table = pd.read_csv(run_dir / 'summary.tsv', sep='\t', keep_default_na=False, na_values=[''])
-    agree = pd.read_csv(run_dir / 'agreement.tsv', sep='\t', keep_default_na=False, na_values=[''])
+    # the names stay text: a participant named 117 (or 007) must still match its files and the menu
+    names = {'participant': str, 'channel': str, 'stage': str}
+    table = pd.read_csv(run_dir / 'summary.tsv', sep='\t', keep_default_na=False, na_values=[''], dtype=names)
+    agree = pd.read_csv(run_dir / 'agreement.tsv', sep='\t', keep_default_na=False, na_values=[''], dtype=names)
     dets, arrays = {}, {}
     for path in sorted((run_dir / 'detections').glob('*__*.tsv')):
         participant, method = path.stem.rsplit('__', 1)
-        dets.setdefault(participant, {})[method] = pd.read_csv(path, sep='\t')
+        dets.setdefault(participant, {})[method] = pd.read_csv(path, sep='\t', dtype=names)
     for path in sorted((run_dir / 'curves').glob('*.npz')):
         with np.load(path) as z:
             arrays[path.stem] = {k: z[k] for k in z.files}

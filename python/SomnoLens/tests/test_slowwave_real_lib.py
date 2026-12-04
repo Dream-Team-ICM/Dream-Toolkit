@@ -153,7 +153,8 @@ def test_agreement_of_a_method_with_itself_is_one(tmp_path):
 
 
 def test_a_run_written_read_back_and_drawn(tmp_path):
-    edf, entry, hypno, _ = make_study(tmp_path)
+    """A participant named with digits only (ICEBERG's 117): read back as text, so its figures are found."""
+    edf, entry, hypno, _ = make_study(tmp_path, name='117')
     out = R.process_participant(edf, entry, hypno, METHODS)
     run = tmp_path / 'run'
     R.write_participant(run, out)
@@ -161,13 +162,52 @@ def test_a_run_written_read_back_and_drawn(tmp_path):
     out['agreement'].to_csv(run / 'agreement.tsv', sep='\t', index=False)
     (run / 'settings.json').write_text(json.dumps({'methods': METHODS}), encoding='utf-8')
     settings, table, agree, dets, arrays = R.read_run(run)
-    assert settings['methods'] == METHODS and set(dets['p01']) == set(METHODS) and 'p01' in arrays
-    figures = R.run_figures(table, agree, dets, arrays, METHODS, 'F3')
-    figures += R.run_figures(table, agree, dets, arrays, METHODS, 'F3', participant='p01')
-    figures.append(('trace', R.plot_trace(out['participant'], out['dets'], 'F3', 60.0, 30.0)))
+    assert settings['methods'] == METHODS and set(dets['117']) == set(METHODS) and '117' in arrays
+    assert set(table['participant']) == set(agree['participant']) == {'117'}
+    pooled = R.run_figures(table, agree, dets, arrays, METHODS, 'F3')
+    one = R.run_figures(table, agree, dets, arrays, METHODS, 'F3', participant='117')
+    assert [t.replace('117', 'the participants pooled') for t, _f in one] == [t for t, _f in pooled]
+    assert any(t.startswith('Average detected wave on F3') for t, _f in one)
+    assert any(t.startswith('Power around the troughs on F3') for t, _f in one)
+    p = out['participant']
+    figures = pooled + one + [('trace', R.plot_trace(p, out['dets'], 'F3', 60.0, 30.0)),
+                              ('trace, raw, with a detection row', R.plot_trace(
+                                  p, out['dets'], 'F3', 60.0, 30.0, lowpass_hz=None,
+                                  detection=('muehlroth2019', *R.detection_trace(p, 'muehlroth2019', 'F3'))))]
     assert len(figures) >= 10 and all(isinstance(f, matplotlib.figure.Figure) for _, f in figures)
+    assert len(figures[-1][1].axes) == len(figures[-2][1].axes) + 1
     for _, f in figures:
         plt.close(f)
+
+
+def test_the_detection_signal_is_what_each_detector_detects_on(tmp_path):
+    """The trace's last row: for each detector (the per-epoch inventory too), in the method's own reference, a forced
+    average reference and tool 2's, the signal detection_trace gives holds every detection's trough at its time, at the
+    amplitude the detector measured (slowwave_lib.detection_signal = a copy of the detectors' filtering lines)."""
+    edf, entry, hypno, _ = make_study(tmp_path / 'own')
+    p = R.load_participant(edf, entry, hypno)
+    remap = {'F3': 'F', 'C3': 'C', 'O1': 'O', 'M1': 'M'}
+    edf, entry, hypno, _ = make_study(tmp_path / 'tool2', remap=remap, ref=['M'])
+    p_tool2 = R.load_participant(edf, entry, hypno)
+    cases = [(p, m, None, 'F3') for m in METHODS + ['arthur_exgauss']]
+    cases += [(p, 'inventory_top', {'reference': 'average'}, 'C3'), (p_tool2, 'carrier2011', None, 'F')]
+    for participant, method, overrides, channel in cases:
+        det, reference = R.run_method(participant, method, overrides)
+        d = det[det['channel'] == channel]
+        y, fs, text = R.detection_trace(participant, method, channel, overrides)
+        assert len(d) > 0 and text.endswith(reference), (method, text)
+        troughs = np.round(d['neg_peak_s'].to_numpy() * fs).astype(int)
+        assert np.allclose(y[troughs], -d['neg_amp_uV'].to_numpy(), atol=1e-6), (method, overrides)
+
+
+def test_the_trace_is_low_passed_for_reading_only():
+    """The window low-passed with its padding = the whole signal low-passed, cut to the window."""
+    import mne
+    x = np.random.default_rng(3).standard_normal(256 * 120) * 20
+    whole = mne.filter.filter_data(x, 256.0, None, 30.0, phase='zero', verbose='error')
+    a, b = 256 * 40, 256 * 70
+    assert np.allclose(R.lowpassed_window(x, 256.0, a, b, 30.0), whole[a:b], atol=1e-6)
+    assert np.array_equal(R.lowpassed_window(x, 256.0, a, b, None), x[a:b])
 
 
 def test_a_cap_draws_its_densities_as_topographies(tmp_path):

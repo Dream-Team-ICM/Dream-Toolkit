@@ -4026,7 +4026,8 @@ own folder.
 - `slowwave_compare_lib.py`: the truth in a method's reference, matching, metrics, the figures of the page and of the
   report, the runs already made in a lab folder.
 - `slowwave_real_lib.py`: a participant of a study read as the methods need it, the methods run a channel at a time,
-  the decisions of tools 8 / 8bis, the summaries, the agreement between methods and the figures of section 6.
+  the decisions of tools 8 / 8bis, the summaries, the agreement between methods and the figures of section 6 (the
+  trace with the signal a method detects on).
 
 **The generator** (`slowwave_sim_lib`, `LIB_VERSION` 3):
 - **Montages**: *PSG* (F3, C3, O1 + M1, M2) or the Brain Products 32-channel cap (TP9 / TP10 as the mastoids), positions
@@ -4203,8 +4204,16 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
      **average detected wave** of each method (display reference: linked mastoids when found, else tool 2's) and its
      **trough-locked time-frequency map** on the channel of the maps (F3, else the first frontal channel: the same for
      every participant), then **Load the trace**: a participant's recording read again, the hypnogram, hypnospectrogram,
-     one row of marks per method and the window's trace with each method's detections (rejected ones greyed), a window
-     and a start slider.
+     one row of marks per method and the window's trace with each method's detections (rejected ones greyed, no legend:
+     the rows of marks name the colours), a window and a start slider. The trace is low-passed for reading only
+     (`Display low-pass`: 30 Hz by default, 15, 8 or none; the window filtered with 5 s on each side). Under it, the
+     **signal one method detects on** (`Detection signal of`, the first method by default): the channel in that
+     method's reference, after the high-pass at load and the detector's own filter and resampling, the trough of each of
+     its detections marked at the amplitude it measured. `slowwave_lib.detection_signal` copies the detectors' filtering
+     lines (YASA's band-pass from `yasa.sw_detect`), kept identical by `tests/test_slowwave_real_lib.py`; about 1 s per
+     channel and method on a night, the last four kept in memory.
+   - A run's tables are read back with the participant, channel and stage names as text (a participant named 117 or
+     007 keeps its figures).
    - Checked by hand on the user's two examples (counts and timings only): `ICEBERG_snippet/117.edf` (3 channels, tool
      2's mastoid M, 137 epochs rejected by 8bis, five methods in 92 s with the high-pass) and
      `MemoAge_pierre/.../y_S005.cdt` (32 EEG channels, 1024 Hz read down to 256 Hz, 11.8 h, no decision of 8 / 8bis):
