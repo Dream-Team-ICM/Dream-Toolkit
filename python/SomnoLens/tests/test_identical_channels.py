@@ -163,6 +163,37 @@ def test_the_host_is_the_member_whose_own_neighbours_match_the_group():
     assert roles['F8'][0] == roles['PO8'][0] == 'unknown'
 
 
+@pytest.mark.quick
+@pytest.mark.tool6bis
+def test_a_bridge_joins_neighbours_a_distant_pair_does_not():
+    xyz = np.array([STANDARD[ch] for ch in CAP])
+    spacing = ICL.cap_spacing(xyz)              # the median distance to the nearest electrode: 4.35 cm on this cap
+    assert 0.04 < spacing < 0.047
+    # F8-FC6 4.4 cm apart (neighbours), F8-PO8 14 cm (distant); Cz-FC1 and Cz-FC2 5.3 cm, FC1-FC2 6.9 cm (over 1.5 times
+    # the spacing): a gel bridge spreading over FC1-Cz-FC2 makes FC1-FC2 a bridge too
+    near = [('F8', 'FC6'), ('F8', 'PO8'), ('FC6', 'PO8'), ('FC1', 'FC2'), ('FC1', 'Cz'), ('FC2', 'Cz')]
+    links = ICL.pair_links(CAP, xyz, near, spacing)
+    assert links == {('F8', 'FC6'): 'bridge', ('F8', 'PO8'): 'distant', ('FC6', 'PO8'): 'distant',
+                     ('FC1', 'FC2'): 'bridge', ('FC1', 'Cz'): 'bridge', ('FC2', 'Cz'): 'bridge'}
+    # FC1-FC2 alone: not neighbours, distant
+    assert ICL.pair_links(CAP, xyz, [('FC1', 'FC2')], spacing) == {('FC1', 'FC2'): 'distant'}
+    # a position missing, or no spacing (12 placed electrodes or fewer: a PSG)
+    missing = xyz.copy()
+    missing[CAP.index('PO8')] = np.nan
+    assert ICL.pair_links(CAP, missing, near[:2], ICL.cap_spacing(missing)) == {('F8', 'FC6'): 'bridge',
+                                                                                ('F8', 'PO8'): 'unknown'}
+    assert np.isnan(ICL.cap_spacing(xyz[:12]))
+    assert set(ICL.pair_links(CAP, xyz, near, np.nan).values()) == {'unknown'}
+    # the counts of a pairs table: F8 is in a bridge and near-identical to the distant PO8, counted once, bridged
+    pairs = pd.DataFrame([{'channel_a': a, 'channel_b': b, 'status': 'near-identical', 'link': links[(a, b)]}
+                          for a, b in near[:3]] + [{'channel_a': 'O1', 'channel_b': 'O2', 'status': 'partly', 'link': ''}])
+    assert ICL.link_counts(pairs) == {'n_bridge_pairs': 1, 'n_bridged_electrodes': 2, 'n_distant_pairs': 2,
+                                      'n_distant_electrodes': 1, 'n_unknown_pairs': 0}
+    # a table written before the count: None with near-identical pairs, nothing to count without
+    assert ICL.link_counts(pairs.drop(columns='link')) is None
+    assert ICL.link_counts(pairs.drop(columns='link').iloc[3:]) == dict.fromkeys(ICL.LINK_COLUMNS, 0)
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Page 6bis
 # ---------------------------------------------------------------------------------------------------------
@@ -202,6 +233,7 @@ def test_a_recording_is_read_once_and_its_thresholds_applied_to_what_is_kept(tmp
     pair = applied['pairs'].iloc[0]
     assert (pair['channel_a'], pair['channel_b'], pair['status'], pair['share_pct']) == ('F8', 'PO8', 'near-identical',
                                                                                         100.0)
+    assert pair['link'] == 'distant' and 0.04 < applied['spacing'] < 0.047
     channels = applied['channels'].set_index('channel')
     assert channels.loc['PO8', 'reading'] == 'PO8 carries the signal of F8: not its own site'
     assert channels.loc['Fz', 'group'] == '' and channels.loc['Fz', 'cutoff_uV2'] == 3.0
@@ -222,7 +254,9 @@ def test_a_recording_is_read_once_and_its_thresholds_applied_to_what_is_kept(tmp
 @pytest.mark.tool6bis
 def test_the_study_summary_counts_what_recurs(tmp_path):
     frames = {}
-    for fid, carried in (('nap01', {'PO8': 'F8'}), ('nap02', {'PO8': 'F8', 'O1': 'Fp1'}), ('nap03', {})):
+    # nap04: FC1 and FC2 both carry Cz (a gel bridge spreading over FC1-Cz-FC2: three bridges, FC1-FC2 through Cz)
+    for fid, carried in (('nap01', {'PO8': 'F8'}), ('nap02', {'PO8': 'F8', 'O1': 'Fp1'}), ('nap03', {}),
+                         ('nap04', {'FC1': 'Cz', 'FC2': 'Cz'})):
         applied = ICL.apply_thresholds(ICL.analyse_recording(cap_recording(tmp_path, fid, carried, seed=3)),
                                        ICL.DEFAULTS)
         for end, table in ((ICL.CHANNELS_END, applied['channels']), (ICL.PAIRS_END, applied['pairs'])):
@@ -230,14 +264,31 @@ def test_the_study_summary_counts_what_recurs(tmp_path):
             table.to_csv(applied_path, sep='\t', index=False)
             frames.setdefault(end, []).append(ICL.read_table(applied_path, end))
     per_recording, recurrence, pairs = ICL.study_tables(frames[ICL.CHANNELS_END], frames[ICL.PAIRS_END])
-    assert per_recording['n_groups'].tolist() == [1, 2, 0]
+    assert per_recording['n_groups'].tolist() == [1, 2, 0, 1]
     assert per_recording.loc[1, 'carried'] == 'PO8, O1'
+    counts = per_recording.set_index('file_id')[ICL.LINK_COLUMNS]
+    assert counts.loc['nap01'].tolist() == [0, 0, 1, 2, 0]           # F8-PO8: two electrodes 14 cm apart
+    assert counts.loc['nap02'].tolist() == [0, 0, 2, 4, 0]
+    assert counts.loc['nap03'].tolist() == [0, 0, 0, 0, 0]
+    assert counts.loc['nap04'].tolist() == [3, 3, 0, 0, 0]
     first = recurrence.iloc[0]
     assert (first['channel'], first['n_in_a_group'], first['n_carried']) in {('F8', 2, 0), ('PO8', 2, 2)}
     assert pairs.set_index('pair').loc['F8-PO8', 'n_near_identical'] == 2
     items = ICL.summary_items(per_recording, recurrence, pairs, {'nap01': 'nap01_report.html'})
+    summary = items[0][2]
+    assert '<b>3</b> bridge(s) between neighbouring electrodes in <b>1</b> recording(s), 3 electrode(s)' in summary
+    assert '<b>3</b> near-identical pair(s) between electrodes that are not neighbours in <b>2</b> recording(s), 6 ' \
+           'electrode(s)' in summary
+    assert 'not counted' not in summary
     ICL.save_report_html(tmp_path / 'summary.html', 'summary', items)
     ICL.close_figs(items)
+    # nap01's pairs table written before the count (no link column): its counts empty, the totals without it, a warning
+    frames[ICL.PAIRS_END][0] = frames[ICL.PAIRS_END][0].drop(columns='link')
+    per_recording, recurrence, pairs = ICL.study_tables(frames[ICL.CHANNELS_END], frames[ICL.PAIRS_END])
+    assert per_recording.set_index('file_id').loc['nap01', ICL.LINK_COLUMNS].tolist() == [''] * 5
+    summary = ICL.summary_items(per_recording, recurrence, pairs, {})[0][2]
+    assert 'between electrodes that are not neighbours in <b>1</b> recording(s), 4 electrode(s)' in summary
+    assert 'Bridges not counted for 1 recording(s) whose tables were written before the count (nap01)' in summary
 
 
 @pytest.mark.tool6bis
@@ -266,8 +317,11 @@ def test_page_6bis_on_a_small_study(tmp_path):
             assert (reports / name).is_file(), name
         channels = pd.read_csv(data / f'nap01{ICL.CHANNELS_END}', sep='\t', dtype=str, keep_default_na=False)
         assert channels.set_index('channel').loc['PO8', 'role'] == 'carried'
-        summary = pd.read_csv(reports / ICL.SUMMARY_TSV, sep='\t', dtype=str, keep_default_na=False)
-        assert summary.set_index('file_id').loc['nap01', 'carried'] == 'PO8'
+        summary = pd.read_csv(reports / ICL.SUMMARY_TSV, sep='\t', dtype=str, keep_default_na=False).set_index('file_id')
+        assert summary.loc['nap01', 'carried'] == 'PO8'
+        assert summary.loc['nap01', ICL.LINK_COLUMNS].tolist() == ['0', '0', '1', '2', '0']
+        pairs = pd.read_csv(data / f'nap01{ICL.PAIRS_END}', sep='\t', dtype=str, keep_default_na=False)
+        assert pairs.loc[pairs['status'] == 'near-identical', 'link'].tolist() == ['distant']
         kept = os.path.getmtime(data / f'nap01{ICL.NPZ_END}')
         nb.set('txt_cutoff', 0.01)
         nb.click('btn_run')

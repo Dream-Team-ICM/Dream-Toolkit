@@ -436,10 +436,15 @@ by the test (no real recording):
 - **The host**: on a 33-electrode cap, a far electrode that carries another's signal is named *carried* and the other *host*;
   two bridged neighbours are both hosts; two electrodes carrying the mean of their sites are *undecided*; without positions, or
   with 12 electrodes or fewer, no host is named;
+- **Bridge or distant**: on the same cap, F8-FC6 (4.4 cm) is a bridge and F8-PO8 (14 cm) distant; FC1-FC2 (6.9 cm, more than
+  1.5 times the spacing of 4.35 cm) is distant alone and a bridge when both are joined to Cz; a position missing, or 12 placed
+  electrodes or fewer, gives *unknown*; an electrode in a bridge and near-identical to a distant one is counted once, bridged;
 - **The page's library**: a nap read once, its distances kept and read back equal, a stricter cutoff applied without reading the
-  nap again, tool 2's names followed and its EOG left out, the report written; over three naps the summary counts the channels
-  and pairs that recur;
-- **The page** (standard level), on two naps: the tables, the reports and the study summary, PO8 named carried by F8; then a
+  nap again, tool 2's names followed and its EOG left out, the report written; over four naps the summary counts the channels
+  and pairs that recur, the bridges (FC1-Cz-FC2: three) and the distant pairs (F8-PO8, O1-Fp1); a pairs table written before
+  the count leaves that nap's counts empty, with a warning;
+- **The page** (standard level), on two naps: the tables, the reports and the study summary (PO8 named carried by F8, the pair
+  distant); then a
   stricter cutoff and Run with *Skip* ticked: the naps are not read again (their distances unchanged on disk) and the tables
   follow the new cutoff.
 

@@ -5,7 +5,8 @@ its tests: quick + the page test pass) and the documentation of the page (SPEC ย
 the tests; README, TESTS.md, CLAUDE.md). Next: the user runs the page on the large dataset; phase 3 if kept (a TODO in
 SPEC *Planned modules*). P1 to P7 answered (section 9). Phase 3 (tools 6, 0 and 7) is
 decided after the page has run on the large dataset: the check may stay on the page only. **Section 10 (bridges and
-electrodes that are not neighbours, 2026-12-03): to confirm.**
+electrodes that are not neighbours): confirmed 2026-12-03, done 2026-12-04** (library, page texts, SPEC ยง6bis, TESTS.md,
+README; `-m tool6bis` and `test_ui_lib` pass).
 
 ## 1. The need
 
@@ -154,7 +155,7 @@ output changes.
 - **P6**. Tool 7's amber line (section 6).
 - **P7**. Order: the page first, tools 6 / 0 / 7 after the run on the large dataset (and only if the user keeps them).
 
-## 10. Bridges and electrodes that are not neighbours (user request of 2026-12-03, to confirm)
+## 10. Bridges and electrodes that are not neighbours (user request of 2026-12-03, done 2026-12-04)
 
 **The need.** The study summary should say how many bridges were found, and how many near-identical electrodes are not
 neighbours (probably not a gel bridge: a short, a wet pillow, an electrode picking up another site). Answered on

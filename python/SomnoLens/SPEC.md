@@ -3101,6 +3101,21 @@ baseline, with a far PO8 carried) is read *they record their region but repeat o
 hosts are not both kept (they would count twice in the average reference). On the two affected naps: 6 of 10 groups with a
 host and carried members, as a manual analysis found them, 4 undecided.
 
+**Bridge or distant** (2026-12-04, user request: how many bridges, how many near-identical electrodes are not neighbours).
+The **spacing** of the cap (`cap_spacing`) is the median, over the compared electrodes with a position, of the distance from
+each to its nearest one, in the file's own coordinates (their scale does not matter). It is known only with more than
+`HD_CHANNEL_THRESHOLD` placed electrodes, as for the host. Two electrodes are **neighbours** within `NEIGHBOUR_FACTOR` = 1.5
+times the spacing: about four neighbours each at any density (on standard positions, 4.6 cm on a 64-channel cap, 6.5 cm on
+biosemi32, 8.9 cm on a 19-channel 10-20). F8-FC6 (4 cm on the 62-channel naps) are neighbours. MNE's Delaunay adjacency
+(`find_ch_adjacency`) was set aside: it links electrodes up to 7.4 cm apart on the edge of a 64-channel cap. A near-identical
+pair is a **bridge** when its two electrodes are joined by near-identical neighbours, directly or through a chain
+(`pair_links`; a gel bridge spreading over A-B-C makes A-C a bridge too, two electrodes apart). It is **distant** when both
+electrodes are placed and not joined that way (not a gel bridge: a short, a wet pillow, an electrode picking up another
+site), and **unknown** otherwise (a position missing, no spacing). Counted per recording (`link_counts`, `LINK_COLUMNS`): the
+bridge pairs and the electrodes in at least one, the distant pairs and the electrodes near-identical to distant ones only (an
+electrode in a bridge and near-identical to a distant one, F8 bridged to FC6 and carried by PO8, is counted once, bridged; a
+group F8-PO8 alone gives two distant electrodes), the unknown pairs. Nothing the page sets: no new field, no new Skip setting.
+
 **The page.** 1. **Study folder**: the picker and *Recent studies*; *Inputs found*: tool 2's channel configuration (optional:
 the entry of a participant, by `file_id`, gives tool 2's names and leaves its context channels out; without it, each file's EEG
 under its own names) and the hypnogram suffix menu (optional, `pick_hypno_suffix` intent `expert`: drawn above the distances);
@@ -3123,10 +3138,12 @@ summary warns when the recordings were not all read with the same.
   `left_out`, and what it was computed with (`format_version`, `band_hz`, `segment_s`, `epoch_s`). About 8 MB for 64 channels
   over a night.
 - `…/{file_id}_identical_pairs.tsv`: the pairs near-identical or partly (`channel_a`, `channel_b`, `status`, `group`,
-  `distance_cm`, `median_ed_uV2`, `share_pct`, `share_third1_pct` … `share_third3_pct`).
+  `distance_cm`, `link`, `median_ed_uV2`, `share_pct`, `share_third1_pct` … `share_third3_pct`). `link` (2026-12-04,
+  additive): `bridge` / `distant` / `unknown` for a near-identical pair, empty for a partly one.
 - `…/{file_id}_identical_channels.tsv`: every EEG channel compared (`group`, `role`, `near_identical_to`, `partly_to`,
   `own_neighbours_uV2`, `baseline_uV2`, `noisy_or_flat_vs_median`, `reading`, `epochs_compared`, the five thresholds).
-- `reports_identical_channels/<subtree>/{file_id}_identical_channels_report.html`: the summary, the groups and what to do in
+- `reports_identical_channels/<subtree>/{file_id}_identical_channels_report.html`: the summary (with a group, the bridges
+  and the distant pairs and the spacing, `links_html`), the groups (a column *pairs: bridge or distant*) and what to do in
   tool 7, the electrodes seen from above (MNE's `make_eeg_layout`: a line per pair, coloured by role), each group's distance
   over the recording under the hypnogram (log scale, the cutoff dashed, `TIMELINE_GROUPS_SHOWN` = 12 groups; in grey behind
   each panel, for comparison, the closest healthy neighbours: each healthy electrode with its nearest healthy one,
@@ -3138,9 +3155,14 @@ summary warns when the recordings were not all read with the same.
   tables are spaced and centred (`TABLE_STYLE`), their titles in words (`PAIR_TITLES`, `HOST_TITLES`); the TSV files keep
   their column names.
 - `reports_identical_channels/identical_channels_summary.tsv` / `_recurrence.tsv` / `identical_pairs_recurrence.tsv` and
-  `identical_channels_summary.html` (rebuilt by globbing the per-recording tables): per recording the groups and roles; per
-  channel and per pair, in how many recordings (a channel or a pair that recurs points to the cap or the hardware); the
-  recordings with a link to their report. `identical_channels_failed.tsv`: the recordings that failed and why.
+  `identical_channels_summary.html` (rebuilt by globbing the per-recording tables): per recording the groups, the counts
+  of *Bridge or distant* (`n_bridge_pairs`, `n_bridged_electrodes`, `n_distant_pairs`, `n_distant_electrodes`,
+  `n_unknown_pairs`, after `n_channels_in_groups`) and the roles; per channel and per pair, in how many recordings (a
+  channel or a pair that recurs points to the cap or the hardware); the recordings with a link to their report. Its summary
+  gives the totals: the bridges and in how many recordings, the distant pairs (probably not a gel bridge) and the electrodes
+  near-identical to distant ones only. A recording whose pairs table predates the count (no `link`, with near-identical
+  pairs) gets empty counts and a ⚠ (the page run again with Skip ticked rewrites its tables without reading it).
+  `identical_channels_failed.tsv`: the recordings that failed and why.
 
 **Time**: about 25 s for a 62-channel nap and 2 min for a 32-channel night at 1024 Hz (reading included).
 
