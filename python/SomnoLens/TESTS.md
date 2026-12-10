@@ -402,6 +402,18 @@ hEOG / vEOG):
   hEOG as EOG1; a left + right pair keeps the former defaults;
 - **Tool 2** (standard, a Curry recording) saves the two roles in the channel configuration.
 
+`test_channel_names.py` checks the **names taken for EEG electrodes** when a recording declares no transducer type (an EDF
+written by MNE, the open ANPHY database):
+
+- **Tool 2's scan rule** (`edf_io_lib.EEG_LABEL_RE`, quick): the 10-10 / 10-05 electrodes with one or two digits (TP10, F11,
+  Nz), with an `EEG ` prefix or a reference suffix (`Fp1-Ref`, `F4-`, `C3-M2`), never the other channels of the test
+  recordings (SpO2, PTT, RCC1, Pleth...), a derivation between two electrodes or the face's SO1 / ZY1; every name the former
+  rule of the notebook took still passes;
+- **The channel types of tools 0 and 1** (quick): the same extended rows are EEG, and tool 1's three copies of its list (the
+  page and the two batch scripts) are the same;
+- **Tool 2** (standard, an EDF named like ANPHY): the scan keeps `Fp1-Ref`, `FZ-Ref`, `F4-`, TP10, F11, leaves SO1, the ECG
+  and the chin EMG out of the EEG selection, and the channel configuration renames them Fp1, Fz, F4, TP10, F11.
+
 Tool 6's comparison of each channel with the median channel of the same epoch (`test_quality_lib.py`): a channel 10 times larger
 than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. A night whose last minute is at
 numerical zero on every channel is compared over the epochs holding a signal (`vs_median_epochs`), and the report's line says how

@@ -1534,7 +1534,11 @@ instead of restating them. Only tool-specific deltas are kept inline.
   auricular references M1/M2 and A1/A2, as tool 1's `COMMON_EEG_label` and tool 2's pattern (A1/A2 added on
   2026-10-14: the A2 reference showed as "other" in tool 0) + literal `EEG`) or transducer `EEG`/`AGAGCL ELECTRODE`, excluding anything already matched as
   EOG/ECG/EMG. Defined in `tools/edf_io_lib.py` (moved from the former tool 0). Import it when a tool needs the scoring montage,
-  pre-filled as an editable selection so the user can correct misses.
+  pre-filled as an editable selection so the user can correct misses. **The extended rows of high-density caps** (AF9/AF10,
+  F9-F12, FT9-FT12, T9/T10, TP9-TP12, P9-P12, PO9/PO10, O9/O10, I1/I2, Iz, Nz) were added on 2026-12-10, to this list and to
+  tool 1's `COMMON_EEG_label` (its three copies: the page and the two batch scripts, kept the same by
+  `tests/test_channel_names.py`): the open ANPHY database writes TP10 or F11 with no transducer type, and they were "other".
+  An electrode outside the 10-10 / 10-05 system (the face's SO1 / ZY1) stays "other".
 - **Context-channel detection (`detect_context_channels`, tool 2)**: a **header-scan** variant of the same
   *transducer-type OR name* convention, used by `2_select&remap_channels_edf*` Section 3 to declare
   per-configuration EOG-Left/EOG-Right/hEOG/vEOG/EMG/ECG "context" channels. Unlike `detect_channel_types` (which
@@ -1903,9 +1907,18 @@ when it is kept with the method *None*, since it then stays flat. The local copi
 **Channel detection robustness**: The EDF scan section uses a 3-condition mask to identify EEG/EOG channels:
 1. `transducer_type` contains `EEG`, `AGAGCL ELECTRODE`, or `EOG` (standard acquisition systems)
 2. Channel name contains `EOG` (fallback for EOG channels)
-3. Channel name matches `KNOWN_EEG_CHANNEL_RE`: an anchored regex covering the full 10-10 system, mastoids (M1/M2, A1/A2), and common EOG labels (LOC, ROC, E1/E2)
+3. Channel name matches `edf_io_lib.EEG_LABEL_RE`: a regex anchored on the whole name, covering the 10-10 / 10-05 system
+   with one or two digits (the extended rows of high-density caps: F9-F12, FT9-FT12, T9/T10, TP9-TP12, P9-P12, PO9/PO10,
+   O9/O10, I1/I2, Iz, Nz), mastoids (M1/M2, A1/A2) and common EOG labels (LOC, ROC, E1/E2), with an optional `EEG ` prefix
+   and an optional reference suffix (`-Ref`, `-M2`, `-A1`, or a bare `-`), the ones *Section 4*'s renaming strips
+   (`normalize_label`: `Fp1-Ref` → `Fp1`, `FZ-Ref` → `Fz`, `F4-` → `F4`)
 
-Condition 3 is required for EDFs exported by `mne.export.export_raw()`, which writes an empty `transducer_type` field.
+Condition 3 is required for EDFs exported by `mne.export.export_raw()`, which writes an empty `transducer_type` field. Until
+2026-12-10 the notebook carried its own copy of the rule, one digit and nothing around the name: on the open ANPHY database
+(no transducer type) it left out 17 of the 83 EEG electrodes of every participant (F10, T10, P10, FT10, TP10, the 11/12 row,
+the face's SO / ZY) and, for the two recordings written `Fp1-Ref`, all but three. Every name the former rule accepted still
+passes (`tests/test_channel_names.py`), so a study whose names it took keeps its configurations. An electrode outside the
+system (SO1, ZY1) is not EEG: *Planned modules → Facial electrodes as response signals*.
 
 **Section 5: Define the re-reference method**: Section 5 groups configurations by their post-remap canonical channel set (the channels resulting from the Section 4 harmonization), so a re-reference method is defined **once per unique harmonised montage** rather than once per raw configuration. Original configurations that become identical after remapping share a single panel (its title lists the original configs it covers, e.g. `config. 1 (n=26) + config. 3 (n=4)`). On save, the chosen method is fanned out to every original configuration in the group, so `reref_plan_by_config` stays keyed by the original config label and Sections 6/7 are unaffected.
 
@@ -4371,7 +4384,8 @@ a section below. Update this list when an item is done.
 2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then *Code
    review of 2026-10-24: silent cases left* (same reason), then features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
-   hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*. *Recordings exported with derived channels*
+   hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*, *Facial electrodes
+   as response signals*. *Recordings exported with derived channels*
    before the first study that has some (one case is silently wrong in tool 3bis). *Near-identical channels in tools 6, 0
    and 7* once page 6bis has run on the user's large dataset (the user decides whether to keep it).
 3. Between larger jobs: *English everywhere*, *Tools 1 to 4: one code cell per section*, *Voila pages: a Stop button and
@@ -4555,6 +4569,20 @@ Research protocols run a cognitive task during the recording, and the task's tri
 
 It is a large piece of work, to start once at least the slow waves and spindles are implemented. Until then the triggers are
 ignored: the tools adapted to BrainVision read the `.vmrk` only for the recording start and the recording pauses.
+
+### Facial electrodes as response signals (TODO, asked on 2026-12-10)
+
+Some protocols of the user's lab put electrodes on the face so that a lucid dreamer can answer from within the dream:
+frowning (corrugator) or smiling (zygomaticus) gives a burst of muscle activity that the experimenter reads as a code (the
+eye movements of the classic left-right signal are on the EOG). The open ANPHY database has such sites, `SO1` / `SO2` above
+the eyes and `ZY1` / `ZY2` on the cheek bones. They are not EEG: their names are outside the 10-10 / 10-05 system, so tool 2's
+scan and the channel types leave them out (§2 *Channel detection robustness*, 2026-12-10). Wanted (user request):
+- **find them**: names outside the system (a list to set from the lab's montages), a context role of their own in tool 2,
+  like the EOG;
+- **detect the responses** in their signal (an EMG envelope over a threshold, or the eye movements on the EOG), with a review
+  to confirm them, written as events (the toolkit's event files, a `Source` of their own);
+- **use them as triggers**: analyses of the X seconds before a response (spectra, slow waves, spindles), which joins *Task
+  triggers* above.
 
 ### Simulated recording generator in tool 0 + rework of the `test_data` defect set (TODO)
 

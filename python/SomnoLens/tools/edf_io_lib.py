@@ -180,7 +180,9 @@ def header_channel_table(header):
 # 2_select&remap_channels_edf, Section 3)
 # ---------------------------------------------------------------------------------------------------------
 # Anchored full 10-10 system + mastoid / auricular references (M1/M2, A1/A2, as in tools 1 and 2) + older
-# 10-20 temporal labels (T3/T4/T5/T6) + literal 'EEG'.
+# 10-20 temporal labels (T3/T4/T5/T6) + literal 'EEG'. Since 2026-12-10 also the extended rows of high-density caps
+# (F9-F12, FT9-FT12, T9/T10, TP9-TP12, P9-P12, AF9/AF10, PO9/PO10, O9/O10, I1/I2, Iz, Nz: the open ANPHY database writes
+# TP10 or F11 with no transducer type); tool 1's COMMON_EEG_label (three copies) gained the same names.
 KNOWN_EEG_CHANNEL_RE = (
     r'\bFp1\b|\bFpz\b|\bFp2\b|\bAF7\b|\bAF3\b|\bAFz\b|\bAF4\b|\bAF8\b|\bF7\b|\bF5\b|\bF3\b|\bF1\b'
     r'|\bFz\b|\bF2\b|\bF4\b|\bF6\b|\bF8\b|\bFT7\b|\bFC5\b|\bFC3\b|\bFC1\b|\bFCz\b|\bFC2\b|\bFC4\b'
@@ -188,6 +190,20 @@ KNOWN_EEG_CHANNEL_RE = (
     r'|\bCP3\b|\bCP1\b|\bCPz\b|\bCP2\b|\bCP4\b|\bCP6\b|\bTP8\b|\bP7\b|\bP5\b|\bP3\b|\bP1\b|\bPz\b'
     r'|\bP2\b|\bP4\b|\bP6\b|\bP8\b|\bPO7\b|\bPO5\b|\bPO3\b|\bPOz\b|\bPO4\b|\bPO6\b|\bPO8\b|\bO1\b'
     r'|\bOz\b|\bO2\b|\bM1\b|\bM2\b|\bA1\b|\bA2\b|\bT3\b|\bT4\b|\bT5\b|\bT6\b|EEG'
+    r'|\bAF9\b|\bAF10\b|\bF9\b|\bF10\b|\bF11\b|\bF12\b|\bFT9\b|\bFT10\b|\bFT11\b|\bFT12\b|\bT9\b|\bT10\b'
+    r'|\bTP9\b|\bTP10\b|\bTP11\b|\bTP12\b|\bP9\b|\bP10\b|\bP11\b|\bP12\b|\bPO9\b|\bPO10\b|\bO9\b|\bO10\b'
+    r'|\bI1\b|\bI2\b|\bIz\b|\bNz\b'
+)
+# Tool 2's scan (2026-12-10): a channel name that IS an electrode of the 10-10 / 10-05 system, one or two digits (the
+# extended rows above), or a mastoid / auricular reference, or a common EOG label, with an optional 'EEG ' prefix and an
+# optional reference suffix ('-Ref', '-M2', '-A1', or a bare '-'): what tool 2's renaming strips. Anchored on the whole
+# name, so 'SpO2', 'PTT', 'Pulse' or 'RCC1' never pass. An electrode outside the system (the face's SO1 or ZY1 in ANPHY)
+# is not EEG. Every name the former rule of the notebook (one digit, nothing around it) accepted still passes.
+EEG_LABEL_RE = (
+    r'(?i)^\s*(?:EEG[\s_-]+)?'
+    r'(?:Fp[12z]|Nz|Iz|I[12]|(?:AF|FT|FC|CP|TP|PO|F|T|C|P|O)(?:[0-9]{1,2}|z)|M[12]|A[12]'
+    r'|LOC|ROC|E[12]|EOG[_\s]?[LRlr]?)'
+    r'(?:[\s_-]*(?:REF|M[12]|A[12]))?[\s_-]*$'
 )
 # A bipolar EOG recorded on one channel, one pair of electrodes: horizontal (the two outer canthi) or vertical (above
 # and below one eye). hEOG, HEOG, H-EOG, EOG-H, and HEO / VEO, the names of a Neuroscan amplifier's bipolar inputs.

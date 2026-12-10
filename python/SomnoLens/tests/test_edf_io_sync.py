@@ -27,7 +27,7 @@ COPIES = {
 }
 # tool file -> the names it now imports from edf_io_lib instead of defining them
 IMPORTS = {
-    'tools/2_select&remap_channels_edf_voila.ipynb': ['extract_filter_value'],
+    'tools/2_select&remap_channels_edf_voila.ipynb': ['extract_filter_value', 'EEG_LABEL_RE'],
     'tools/4_remap_events_edf_voila.ipynb': ['_TXT_DUR_RE', 'event_companion_paths'],
     'tools/6_quality_overview_voila.ipynb': ['drop_suffix_duplicates', 'adapt_remap_dict_to_suffixes',
                                              'get_phys_bounds_uV'],
