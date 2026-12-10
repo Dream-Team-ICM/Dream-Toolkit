@@ -383,7 +383,8 @@ In standard, `test_exclusion_tools.py` builds tool 8's report and checks it ends
 - **Tool 2** measures the ECG and the chin EMG of the first recordings only when **Check amplitude** is clicked (after the scan
   the lines say *not checked yet*: no section waits for the check), in one opening per recording (the same numbers as one
   reading per channel), proposes 100 without ever filling the field, and saves the factor in the channel configuration, only
-  when it is not 1 (a configuration without a correction stays the same);
+  when it is not 1 (a configuration without a correction stays the same); the field goes up to 1 000 000 and a channel a
+  million times too large (an EDF unit `?` read as volts) gets *Set Divide by to 1000000?* with its cause, never `1e+06`;
 - **Tools 3bis, 7 and 0** on two recordings of the same signal, the second 100 times too large on its ECG and EMG and corrected
   in tool 2: YASA gives the same hypnogram, tool 7's companion and tool 0's traces are the same, and the parameters files say
   what was divided;

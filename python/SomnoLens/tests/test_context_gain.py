@@ -114,6 +114,13 @@ def test_tool_2_proposes_the_factor_and_never_sets_it(tmp_path):
         'ok', 'ECG (ECG) divided by 100: R waves of 0.594-1.24 mV in 2 recording(s) (usual: 0.1-5 mV).')
     kind, text = CC.context_gain_advice('ecg', 'ECG', 'ECG', ecg, 10)        # a factor too small: the rest proposed
     assert kind == 'warn' and 'Set Divide by to 100?' in text
+    # a unit the file does not declare (EDF dimension '?', the ANPHY database): MNE reads the values as volts, a million
+    # times too large in uV; the factor written as the user types it (never 1e+06), the cause said
+    volts = [{'ecg_mV': 9.8e5, 'rate': 62}, {'ecg_mV': 1.3e6, 'rate': 58}]
+    kind, text = CC.context_gain_advice('ecg', 'ECG', 'ECG1', volts)
+    assert kind == 'warn' and 'about 1000000 times the usual 1 mV: its unit may be missing from the file' in text
+    assert text.endswith('Set Divide by to 1000000?'), text      # the factor as typed; the measures may read 9.8e+05
+    assert CC.context_gain_advice('ecg', 'ECG', 'ECG1', volts, 1e6)[1].startswith('ECG (ECG1) divided by 1000000: R waves')
     kind, text = CC.context_gain_advice('emg', 'Chin EMG', 'EMG', [{'emg_uV': 4.0}, {'emg_uV': 6.5}])
     assert kind == 'ok' and 'RMS of 4-6.5 uV in 2 recording(s) (usual: up to 100 uV)' in text
     assert CC.context_gain_advice('ecg', 'ECG', 'ECG', [None, None])[0] == 'info'
@@ -165,6 +172,7 @@ def test_tool2_checks_the_amplitude_and_saves_the_factor(tmp_path):
         unread = nb.value(advice)               # the scan reads no signal: the other sections never wait for the check
         nb.click_labelled('Check amplitude')
         before = nb.value(advice)
+        ceiling = nb.value(f'{field}["ecg"].max')     # a unit read as volts needs a million (BoundedFloatText clamps)
         nb.set(f'{field}["ecg"]', 100.0)
         nb.set(f'{field}["emg"]', 100.0)
         after = nb.value(advice)
@@ -175,6 +183,7 @@ def test_tool2_checks_the_amplitude_and_saves_the_factor(tmp_path):
         nb.click_labelled('Save re-reference')
         nb.click_labelled('Preview & Save')
         saved = json.loads(Path(nb.value('STATE.json_path')).read_text(encoding='utf-8'))
+    assert ceiling >= 1e6, ceiling
     assert 'ECG (ECG): amplitude not checked yet' in unread and 'R waves' not in unread, unread
     assert 'about 100 times the usual 1 mV' in before and 'Set Divide by to 100?' in before, before
     assert 'about 100 times the usual 5 uV' in before

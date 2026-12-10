@@ -1950,7 +1950,10 @@ companion shown under each epoch in tool 8) read it; the other tools ignore it (
 channel recorded through an input with its own gain reads that many times too large, and nothing in the file says so: on the
 BrainVision study of the plan, the ECG and the chin EMG go through a BIP2AUX adapter (gain 100, confirmed on the hardware)
 that the Recorder workspace does not compensate. Beside each context menu, a **Divide by** field (`BoundedFloatText`, 1 by
-default = as recorded, 0.001-10 000), per configuration and fanned out like the menus. Under the menus, a line per ECG / chin
+default = as recorded, 0.001-1 000 000), per configuration and fanned out like the menus. The ceiling was 10 000 until
+2026-12-09: an EDF channel whose physical dimension is not a unit (`?`, the EOG1, ECG1, chin and leg EMG of the open ANPHY
+database) is read by MNE as volts, a million times too large in µV, and the field corrects it like a gain (the line below
+then says *its unit may be missing from the file*, and every factor is written as it is typed, `1000000`, never `1e+06`). Under the menus, a line per ECG / chin
 EMG (`channel_check_lib.context_gain_advice`) gives their amplitude on the **first 3 recordings** of the configuration
 (`AMPLITUDE_CHECK_RECORDINGS`), divided by the field. **Read on demand** (2026-11-30): the scan reads no signal and the lines
 say *amplitude not checked yet*; the **Check amplitude** button (role `read`, beside *Save context selection*, a progress bar
