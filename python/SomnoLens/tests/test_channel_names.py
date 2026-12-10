@@ -72,25 +72,66 @@ def test_the_channel_types_know_the_extended_rows():
     assert not any(re.search(tool1, n, re.IGNORECASE) for n in ['SO1', 'ZY1', 'SpO2', 'PTT'])
 
 
+def anphy_like_edf(folder):
+    """Two minutes of an EDF with no transducer type, named like ANPHY: EOG2 before EOG1 and ECG2 before ECG1, as in 28 of
+    its 29 recordings."""
+    names = ['Fp1-Ref', 'FZ-Ref', 'F4-', 'C3', 'TP9', 'TP10', 'F11', 'SO1', 'ChEMG1', 'ChEMG2', 'EOG2', 'EOG1', 'ECG2',
+             'ECG1']
+    rng = np.random.default_rng(0)
+    signals = [edfio.EdfSignal(rng.normal(0, 20, 250 * 120), sampling_frequency=250, label=ch, physical_dimension='uV',
+                               physical_range=(-500, 500)) for ch in names]
+    edfio.Edf(signals, data_record_duration=1).write(str(Path(folder) / 'ep01.edf'))
+
+
+SAVE_BUTTONS = ('Save context selection', 'Save selection', 'Save remapping', 'Save re-reference', 'Preview & Save')
+
+
 @pytest.mark.tool2
 def test_tool2_keeps_the_anphy_like_names_and_renames_them(tmp_path):
     """An EDF with no transducer type, named like ANPHY: the scan keeps the EEG electrodes (a '-Ref' suffix, a bare '-',
     TP10, F11), leaves the face's SO1 and the ECG / chin EMG out of the EEG selection, and the renaming strips the
     suffixes."""
-    names = ['Fp1-Ref', 'FZ-Ref', 'F4-', 'C3', 'TP9', 'TP10', 'F11', 'SO1', 'EOG1', 'ECG1', 'ChEMG1']
-    rng = np.random.default_rng(0)
-    signals = [edfio.EdfSignal(rng.normal(0, 20, 250 * 120), sampling_frequency=250, label=ch, physical_dimension='uV',
-                               physical_range=(-500, 500)) for ch in names]
-    edfio.Edf(signals, data_record_duration=1).write(str(tmp_path / 'ep01.edf'))
+    anphy_like_edf(tmp_path)
     with NotebookSession(T2) as nb:
         nb.pick('chooser', tmp_path)
         nb.click('run_button')
         configs = nb.value('[list(k) for k in STATE.ch_config_dict]')
-        for button in ('Save context selection', 'Save selection', 'Save remapping', 'Save re-reference', 'Preview & Save'):
+        for button in SAVE_BUTTONS:
             nb.click_labelled(button)
         saved = json.loads(Path(nb.value('STATE.json_path')).read_text(encoding='utf-8'))
     assert len(configs) == 1
-    assert {'Fp1-Ref', 'FZ-Ref', 'F4-', 'C3', 'TP9', 'TP10', 'F11', 'EOG1'} <= set(configs[0]), configs
-    assert not {'SO1', 'ECG1', 'ChEMG1'} & set(configs[0]), configs
+    assert {'Fp1-Ref', 'FZ-Ref', 'F4-', 'C3', 'TP9', 'TP10', 'F11', 'EOG1', 'EOG2'} <= set(configs[0]), configs
+    assert not {'SO1', 'ECG1', 'ECG2', 'ChEMG1', 'ChEMG2'} & set(configs[0]), configs
     remap = saved['ep01']['remap']
     assert {remap[k] for k in ('Fp1-Ref', 'FZ-Ref', 'F4-', 'TP10', 'F11')} == {'Fp1', 'Fz', 'F4', 'TP10', 'F11'}, remap
+
+
+@pytest.mark.tool2
+def test_tool2_context_guess_and_json_test_on_an_excerpt(tmp_path):
+    """ANPHY (2026-12-10): EOG2 before EOG1 in the file gave EOG Left = EOG2 (and ECG = ECG2): the side is now read in the
+    name, the rest in alphabetical order. Section 7 read each night whole (about 18 GB for an ANPHY recording): it opens
+    the recording without its signal and loads its first 30 s, enough for the re-reference."""
+    anphy_like_edf(tmp_path)
+    with NotebookSession(T2) as nb:
+        nb.pick('chooser', tmp_path)
+        nb.click('run_button')
+        menus = nb.value("{w.description: w.value for w in list(widgets.Widget.widgets.values()) "
+                         "if isinstance(w, widgets.Dropdown) and w.description in ('EOG Left', 'EOG Right', 'EMG', 'ECG')}")
+        for button in SAVE_BUTTONS:
+            nb.click_labelled(button)
+        # every read of section 7, with what it asked for
+        nb.run('_reads = []\n'
+               '_read_raw = RL.read_raw\n'
+               'def _spy(*args, **kwargs):\n'
+               '    raw = _read_raw(*args, **kwargs)\n'
+               '    _reads.append((kwargs.get("preload"), raw))\n'
+               '    return raw\n'
+               'RL.read_raw = _spy')
+        nb.click('STATE.ui["run_testjson"]')
+        text = nb.widget_text()
+        reads = nb.value('[(preload, raw.preload, float(raw.times[-1])) for preload, raw in _reads]')
+    assert menus == {'EOG Left': 'EOG1', 'EOG Right': 'EOG2', 'EMG': 'ChEMG1', 'ECG': 'ECG1'}, menus
+    assert 'The remapping worked' in text, text[-1500:]
+    assert len(reads) == 1, reads
+    asked, loaded, last_time = reads[0]
+    assert asked is False and loaded is True and 29.9 < last_time <= 30.0, reads     # opened lazily, then 30 s loaded

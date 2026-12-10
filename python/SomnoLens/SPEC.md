@@ -1545,9 +1545,14 @@ instead of restating them. Only tool-specific deltas are kept inline.
   reads an MNE `Raw`), this one operates on the scanned header dataframe (`df_full`) because tool 2 never
   loads signal, and it **tolerates a missing `transducer_type` column** so a header without that field
   still works by channel name alone. One copy, in `edf_io_lib` (tools 2 and 0 import it). The bipolar EOG first, by name
-  (`HEOG_NAME_RE`, `VEOG_NAME_RE`: hEOG / HEO / H-EOG / EOG-H, the same with V); then, among the other EOG, the sides:
-  `E1|LOC|left|gauche` → left, `E2|ROC|right|droit` → right (any unsided EOG fills the first empty L/R slot, user can swap;
-  a bipolar EOG never does). `detect_channel_types` types `HEO` / `VEO` EOG by name too.
+  (`HEOG_NAME_RE`, `VEOG_NAME_RE`: hEOG / HEO / H-EOG / EOG-H, the same with V); then, among the other EOG, the sides read
+  in the name (`EOG_LEFT_NAME_RE`, `EOG_RIGHT_NAME_RE`, AASM: E1 left, E2 right): `E1|LOC|left|gauche`, `EOG1`, `EOG L`,
+  `L-EOG` → left, the same with 2 / R → right, the 1 / L / R standing alone (`EOG-Ref`, `EOG12` say no side). Any unsided
+  EOG fills the first empty L/R slot, user can swap; a bipolar EOG never does. The names are taken in **alphabetical
+  order** (that of the menus), **never in the order of the file** (2026-12-10): two configurations holding the same names
+  get the same guess. ANPHY has EOG1 before EOG2 in one recording and after it in the 28 others, and the first recording of
+  each configuration decided: EOG Left was EOG1 in one configuration, EOG2 in the others, the ECG ECG1 or ECG2.
+  `detect_channel_types` types `HEO` / `VEO` EOG by name too.
 - **ipywidgets `Box` stray per-row scrollbars**: jupyter-widgets ships
   `.widget-box { box-sizing: border-box; overflow: auto; }`, so any bordered + padded `HBox`/`VBox` row
   whose children overflow the content box by even 1–2 px renders a per-row ▲▼ vertical scrollbar the user
@@ -2006,7 +2011,7 @@ and the save records the path in `config_param/file_names.json`, where the later
 
 **Robust JSON loading** (see *Cross-cutting procedures*): every read of the channel configuration (info line, scan filter, save-merge, section 7 test) goes through the shared lenient loader.
 
-**Section 7: Test the JSON**: applies each participant's remap + re-reference and reports the resulting channel configurations (harmonization succeeds when a single configuration remains). A **scope** toggle selects what to test: **Whole database** (default, every participant in the JSON that has an EDF in the folder, normcase-matched) or **New files (this session)**. The toggle and run button persist in their own area with results rendered below, so the test can be re-run with a changed scope (e.g. verify the just-modified participants, then the whole database) without redoing the workflow.
+**Section 7: Test the JSON**: applies each participant's remap + re-reference and reports the resulting channel configurations (harmonization succeeds when a single configuration remains). Each recording is opened without its signal (`preload=False`), then only its first 30 s (`TEST_EXCERPT_S`) are loaded, enough for `set_eeg_reference` (2026-12-10: the whole night of an ANPHY recording, 94 channels at 1000 Hz, took about 18 GB of memory and saturated the PC; a BrainVision online reference recreated still loads the night, `recreate_online_reference`). A **scope** toggle selects what to test: **Whole database** (default, every participant in the JSON that has an EDF in the folder, normcase-matched) or **New files (this session)**. The toggle and run button persist in their own area with results rendered below, so the test can be re-run with a changed scope (e.g. verify the just-modified participants, then the whole database) without redoing the workflow.
 
 The archived Jupyter version (`tools/jupyter_notebook/2_select&remap_channels_edf.ipynb`, frozen) had the same skip + cumulative-merge workflow when it was archived.
 
@@ -4334,7 +4339,7 @@ as OFF; only tool 6 stopped, with numpy's *autodetected range of [nan, nan] is n
   | 0 | `edf_io_lib.read_eeg_raw` (tool 2's montage), or after `raw.load_data()` (the channels ticked by hand) | the load stops with the message |
   | 3bis, 0 | `autoscoring_lib`: `_load_channels` (GSSC's EEG), `load_eog`, `read_signals` (YASA, SleepFM) | that model fails for the participant (`failed_autoscoring.tsv`), the others go on |
   | 5, 0 | `macrostructure_lib.detect_lights_from_channel`, `load_spo2_signal` | Light: the next lights source is tried; SpO2: T90 not computed, warning (§5) |
-  | 2 | the re-reference test (data preloaded) | ⚠ line naming the participant (tool 2 configures, it fails nobody) |
+  | 2 | the re-reference test (its first 30 s loaded, since 2026-12-10) | ⚠ line naming the participant (tool 2 configures, it fails nobody; the whole night is checked by the tools that analyse it) |
 
   The channel checks and page 6bis read epoch by epoch: each epoch read is checked instead (*Cross-cutting → Channel
   checks*), page 6bis failing the recording. Not checked: tools 1, 1bis, 3, 4 (headers, hypnograms, events), tools 8, 8bis

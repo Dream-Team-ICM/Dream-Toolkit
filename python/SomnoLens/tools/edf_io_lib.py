@@ -209,6 +209,11 @@ EEG_LABEL_RE = (
 # and below one eye). hEOG, HEOG, H-EOG, EOG-H, and HEO / VEO, the names of a Neuroscan amplifier's bipolar inputs.
 HEOG_NAME_RE = r'^(H[-_ ]?EOG?|EOG[-_ ]?H)$'
 VEOG_NAME_RE = r'^(V[-_ ]?EOG?|EOG[-_ ]?V)$'
+# The eye of a one-electrode EOG read in its name (AASM: E1 below the left outer canthus, E2 above the right one): E1, LOC,
+# left, EOG1, EOG L, L-EOG for the left eye, the same with 2 / R for the right. The 1 / L / R stands alone ('EOG-Ref' and
+# 'EOG12' say no side). Since 2026-12-10: the ANPHY database names them EOG1 / EOG2.
+EOG_LEFT_NAME_RE = r'E1|LOC|left|gauche|EOG[\s_-]*(?:1|L)(?![0-9a-z])|(?<![a-z])L[\s_-]*EOG'
+EOG_RIGHT_NAME_RE = r'E2|ROC|right|droit|EOG[\s_-]*(?:2|R)(?![0-9a-z])|(?<![a-z])R[\s_-]*EOG'
 
 
 def detect_channel_types(channels, transducers):
@@ -241,8 +246,11 @@ def detect_context_channels(df_sub):
     """Guess EOG-left/right, horizontal / vertical bipolar EOG, EMG and ECG channels from the scanned header dataframe of
     one configuration's participants. Follows the toolkit convention 'transducer type OR channel
     name' but works on the header scan (tool 2 never loads signal). Tolerant of a missing
-    'transducer_type' column (name-only then)."""
-    chans = list(dict.fromkeys(df_sub['channel'].tolist()))
+    'transducer_type' column (name-only then).
+    The names are taken in alphabetical order (the order of tool 2's menus), never in the order of the file: two
+    configurations holding the same names get the same guess (ANPHY: EOG1 before EOG2 in one recording, after it in the
+    28 others, and the first recording of each configuration decided which eye was left)."""
+    chans = sorted(dict.fromkeys(df_sub['channel'].tolist()))
     if 'transducer_type' in df_sub.columns:
         trans = dict(zip(df_sub['channel'], df_sub['transducer_type'].astype(str)))
     else:
@@ -255,8 +263,8 @@ def detect_context_channels(df_sub):
     eog = [c for c in chans if c not in (eog_h, eog_v)
            and (re.search(r'\bEOG\b', td(c), re.I)
                 or re.search(r'LOC|ROC|\bE1\b|\bE2\b|eog', c, re.I))]
-    eog_left  = next((c for c in eog if re.search(r'E1|LOC|left|gauche', c, re.I)), None)
-    eog_right = next((c for c in eog if re.search(r'E2|ROC|right|droit', c, re.I)), None)
+    eog_left  = next((c for c in eog if re.search(EOG_LEFT_NAME_RE, c, re.I)), None)
+    eog_right = next((c for c in eog if re.search(EOG_RIGHT_NAME_RE, c, re.I)), None)
     for c in eog:
         if c in (eog_left, eog_right):
             continue

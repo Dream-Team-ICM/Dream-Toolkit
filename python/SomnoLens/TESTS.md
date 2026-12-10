@@ -411,8 +411,15 @@ written by MNE, the open ANPHY database):
   rule of the notebook took still passes;
 - **The channel types of tools 0 and 1** (quick): the same extended rows are EEG, and tool 1's three copies of its list (the
   page and the two batch scripts) are the same;
-- **Tool 2** (standard, an EDF named like ANPHY): the scan keeps `Fp1-Ref`, `FZ-Ref`, `F4-`, TP10, F11, leaves SO1, the ECG
-  and the chin EMG out of the EEG selection, and the channel configuration renames them Fp1, Fz, F4, TP10, F11.
+- **Tool 2** (standard, an EDF named like ANPHY, EOG2 before EOG1 and ECG2 before ECG1 as in 28 of its 29 recordings): the
+  scan keeps `Fp1-Ref`, `FZ-Ref`, `F4-`, TP10, F11, leaves SO1, the ECG and the chin EMG out of the EEG selection, and the
+  channel configuration renames them Fp1, Fz, F4, TP10, F11. Section 3 guesses EOG Left = EOG1, EOG Right = EOG2, EMG =
+  ChEMG1, ECG = ECG1. Section 7 opens the recording without its signal, loads its first 30 s only, and the remapping works.
+
+`test_edf_io_lib.py` (quick) checks the **guess of the context channels** of tool 2 (`detect_context_channels`): the same
+names in any order give the same guess (ANPHY gave EOG Left = EOG1 in one configuration, EOG2 in the others). The side is
+read in the name (E1, LOC, EOG1, EOG L, L-EOG for the left eye, the same with 2 / R), the rest in alphabetical order;
+`EOG-Ref` or `EOG12` say no side.
 
 Tool 6's comparison of each channel with the median channel of the same epoch (`test_quality_lib.py`): a channel 10 times larger
 than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. A night whose last minute is at
