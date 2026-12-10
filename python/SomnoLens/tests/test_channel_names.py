@@ -1,7 +1,8 @@
 """The names the toolkit takes for EEG electrodes when a recording declares no transducer type (an EDF written by MNE, the
 open ANPHY database, asked on 2026-12-10): tool 2's scan rule (edf_io_lib.EEG_LABEL_RE, anchored on the whole name) and
 the word list of the channel types (edf_io_lib.KNOWN_EEG_CHANNEL_RE, tools 0 and 1). Both take the extended rows of
-high-density caps (TP10, F11, Nz...), tool 2 also a reference suffix ('-Ref', a bare '-'), which its renaming strips."""
+high-density caps (TP10, F11, Nz...), tool 2 also a reference suffix ('-Ref', a bare '-'), which its renaming strips.
+On such a recording, tool 2's context-channel guess and its section 7 (an excerpt of 30 s, a JSON saved earlier)."""
 import json
 import re
 import sys
@@ -135,3 +136,28 @@ def test_tool2_context_guess_and_json_test_on_an_excerpt(tmp_path):
     assert len(reads) == 1, reads
     asked, loaded, last_time = reads[0]
     assert asked is False and loaded is True and 29.9 < last_time <= 30.0, reads     # opened lazily, then 30 s loaded
+
+
+@pytest.mark.tool2
+def test_tool2_tests_a_json_saved_in_an_earlier_session(tmp_path):
+    """Asked on 2026-12-10: with every participant already in the channel configuration (Skip ticked), the scan stopped
+    before section 7 was built, and its test read the path remembered by section 6. Section 7 is built after every scan
+    now and tests the JSON on disk, without sections 2 to 6; a file name with no JSON says to save it first."""
+    anphy_like_edf(tmp_path)
+    (tmp_path / 'config_param').mkdir()
+    remap = {'Fp1-Ref': 'Fp1', 'FZ-Ref': 'Fz', 'F4-': 'F4', 'C3': 'C3', 'TP9': 'TP9', 'TP10': 'TP10'}
+    entry = {'remap': remap, 'ref_channels': ['TP9', 'TP10']}
+    (tmp_path / 'config_param' / 'channel_config.json').write_text(json.dumps({'ep01': entry}), encoding='utf-8')
+    with NotebookSession(T2) as nb:
+        nb.pick('chooser', tmp_path)
+        nb.click('run_button')
+        scan = nb.widget_text()
+        nb.click('STATE.ui["run_testjson"]')
+        tested = nb.widget_text()
+        nb.set('fname_text', 'missing.json')
+        nb.click('STATE.ui["run_testjson"]')
+        missing = nb.widget_text()
+    assert 'No new participant to configure' in scan, scan[-1500:]
+    assert 'The remapping worked' in tested, tested[-1500:]
+    assert "('C3', 'F4', 'Fp1', 'Fz')" in tested, tested[-1500:]         # renamed, the mastoids gone with the reference
+    assert 'No channel configuration saved yet (missing.json' in missing, missing[-800:]

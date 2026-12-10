@@ -415,6 +415,9 @@ written by MNE, the open ANPHY database):
   scan keeps `Fp1-Ref`, `FZ-Ref`, `F4-`, TP10, F11, leaves SO1, the ECG and the chin EMG out of the EEG selection, and the
   channel configuration renames them Fp1, Fz, F4, TP10, F11. Section 3 guesses EOG Left = EOG1, EOG Right = EOG2, EMG =
   ChEMG1, ECG = ECG1. Section 7 opens the recording without its signal, loads its first 30 s only, and the remapping works.
+  With a channel configuration already on disk and every participant in it, the Scan stops early and section 7 tests that
+  file without sections 2 to 6 (renamed channels, the mastoids gone with the reference); a file name with no JSON says to
+  save it in section 6 first.
 
 `test_edf_io_lib.py` (quick) checks the **guess of the context channels** of tool 2 (`detect_context_channels`): the same
 names in any order give the same guess (ANPHY gave EOG Left = EOG1 in one configuration, EOG2 in the others). The side is
