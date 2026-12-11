@@ -1,6 +1,7 @@
 """tools/voila.py, the settings file of the Voila server (asked on 2026-12-10): a page stayed on its loading screen for ever
 when zmq lost the signal announcing the kernel's answer. No kernel and no page here: the lost signal is made on purpose on
-a real zmq connection, and Voila is asked whether it reads the file when launched from tools/."""
+a real zmq connection, and Voila is asked whether it reads the file when launched from tools/, and from SomnoLens/
+(voila.py there refers to it, asked on 2026-12-11)."""
 import asyncio
 import os
 import subprocess
@@ -16,7 +17,8 @@ from traitlets.config.loader import PyFileConfigLoader
 
 pytestmark = pytest.mark.quick
 
-TOOLS = Path(__file__).resolve().parent.parent / 'tools'
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / 'tools'
 
 
 async def answer_received(signal_lost):
@@ -56,7 +58,8 @@ def test_an_answer_whose_signal_is_lost_is_still_read(monkeypatch):
     assert asyncio.run(answer_received(signal_lost=True))
 
 
-def test_voila_reads_the_file_when_launched_from_tools(tmp_path):
+@pytest.mark.parametrize('folder', [TOOLS, ROOT], ids=['tools', 'SomnoLens'])
+def test_voila_reads_the_file_whatever_the_launch_folder(folder, tmp_path):
     """As the `voila` command: the folder is not on the import path (-P), or `import voila` would find the settings file."""
     code = ('from voila.app import Voila\n'
             'from jupyter_client.channels import AsyncZMQSocketChannel as Channel\n'
@@ -65,7 +68,7 @@ def test_voila_reads_the_file_when_launched_from_tools(tmp_path):
             'app.initialize(["--no-browser"])\n'
             'print("REPLACED" if Channel.get_msg is not before else "UNCHANGED", app.loaded_config_files)\n')
     env = {**os.environ, 'JUPYTER_CONFIG_DIR': str(tmp_path)}            # not the user's own Voila settings
-    done = subprocess.run([sys.executable, '-P', '-c', code], cwd=TOOLS, env=env, capture_output=True, text=True,
+    done = subprocess.run([sys.executable, '-P', '-c', code], cwd=folder, env=env, capture_output=True, text=True,
                           encoding='utf-8', errors='replace', timeout=120)
     assert 'REPLACED' in done.stdout, done.stdout + done.stderr
     assert 'Exception while loading config file' not in done.stderr, done.stderr

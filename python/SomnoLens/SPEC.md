@@ -66,7 +66,7 @@ SomnoLens/
 │   ├── qc_rejected_epochs_lib.py                # Shared analysis/plotting for tool 8 (notebook + batch)
 │   ├── participant_selection_lib.py             # Shared exclusion registry + participant selector (tools 5-9)
 │   ├── ui_lib.py                                # The look of every Voila page: headers, colours, buttons, widths, progress bars
-│   ├── voila.py                                 # Settings file of the Voila server, read when `voila` is launched from tools/ (see "How to run")
+│   ├── voila.py                                 # Settings file of the Voila server, read when `voila` is launched from tools/; SomnoLens/voila.py refers to it (see "How to run")
 │   ├── 8bis_reject_automatically_voila.ipynb   # Automatic epoch rejection (channel-first then epoch, Voila GUI)
 │   ├── 9_spectral_features_voila.ipynb        # Spectral features: band power + aperiodic fit (Voila GUI)
 │   ├── lab_slowwave_detectors_voila.ipynb     # Lab, outside the chain: slow-wave detectors compared on simulated signals
@@ -241,10 +241,11 @@ kernel idle: 6 loads of tool 2's page of 40, with no data and no browser. The ke
 in the server's shell socket (zmq says a message is there), but the wake-up of zmq never came, and nbclient waits for it
 with `get_msg(timeout=None)`. The signal is lost below Python (libzmq 4.3.5), so any page can be hit. It is also what made
 the test kernels hang in October (`nbdriver._repoll_channel`). `tools/voila.py` makes the server look at the socket again
-every 2 s (`REPOLL_MS`), without a time limit on the cell: 110 loads of 110 opened. Voila (0.5.13) reads a `voila.py` from
-the folder it is launched from, so it applies to `voila` typed in `tools/`, **not** to `voila tools/<app>.ipynb` from
-`SomnoLens/`, which keeps the former behaviour: reload the page when it does not open within about 20 s. It is not a
-module: no page imports it, and `python -m voila` launched from `tools/` would run it instead of the package. A page that
+every 2 s (`REPOLL_MS`), without a time limit on the cell: 150 loads of 150 opened. Voila (0.5.13) reads a `voila.py` from
+the folder it is launched from, so `SomnoLens/voila.py` (2026-12-11) refers to the one of `tools/` (`load_subconfig`): the
+settings are the same from either folder, and are edited in `tools/voila.py` only. Launched from **any other folder**,
+Voila keeps the former behaviour: reload the page when it does not open within about 20 s. These files are not modules:
+no page imports them, and `python -m voila` launched from either folder would run them instead of the package. A page that
 hangs leaves its kernel behind (about 1.8 GB reserved) until Voila is stopped. Not covered: the messages of the widgets
 once a page is open, which take another path (no loss seen there). `tests/test_voila_server.py`.
 

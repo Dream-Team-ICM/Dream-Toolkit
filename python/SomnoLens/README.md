@@ -81,8 +81,9 @@ It opens a web browser where you can open each tool by simply clicking on it.
 
 To launch a single tool from the `SomnoLens` folder, use:
 `voila tools/<app>.ipynb` (quote the names that contain a `&`:
-`voila "tools/2_select&remap_channels_edf_voila.ipynb"`). Prefer the launch from `tools/`: it also reads `tools/voila.py`,
-which keeps a page from staying on its loading screen on Windows.
+`voila "tools/2_select&remap_channels_edf_voila.ipynb"`). Launch Voila from `tools/` or from
+`SomnoLens/`, not from another folder: each holds a `voila.py`, which keeps a page from staying on its loading screen on
+Windows.
 
 ### The study folder
 
