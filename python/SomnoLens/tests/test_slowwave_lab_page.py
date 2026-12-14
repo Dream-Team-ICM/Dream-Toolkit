@@ -4,7 +4,7 @@ memory note, the mean wave drawn beside the shape table, nothing else drawn at o
 settings said instead of crashing, the trace following the two sliders, a changed setting said until the next preview),
 a dataset and a sweep written in a lab folder (the sweep menu naming the settings of the shape table in full), the
 datasets to compare ticked in 5.1 (all at first, the earlier runs said), two methods run on them, the outputs, a dataset
-removed. Synthetic signals only."""
+removed; the scenario of the real nights (slow waves by stage) and its targets. Synthetic signals only."""
 import json
 
 import pandas as pd
@@ -23,6 +23,28 @@ def test_lab_page(tmp_path):
     with NotebookSession(PAGE) as nb:
         assert 'Click Preview' in nb.value('lbl_preview.value')      # nothing drawn while the page opens
         assert nb.value('img_trace.layout.display') == 'none'
+        # the scenario of the real nights first: the slow waves by stage, their table shown, the one law hidden
+        assert nb.value('dd_scenario.value') == 'Younger adult (ANPHY)'
+        assert nb.value('dd_slow_waves.value') == 'by stage'
+        assert nb.value('[wave_table.layout.display, shape_table.layout.display]') == ['', 'none']
+        assert nb.value('[box_by_stage_space.layout.display, box_one_law_placement.layout.display]') == ['', 'none']
+        assert nb.value("get_params()['stage_waves']['N3']['train_share']") == 0.7
+        assert nb.value("[get_params()[k] for k in ('target_ptp_uV', 'sw_origin', 'fast_spindle_origin')]") == [
+            75.0, 'Fz', 'CPz']
+        sweep_keys = nb.value('[k for _label, k in dd_sweep.options]')
+        assert 'sw_ptp_uV' not in sweep_keys and 'target_ptp_uV' in sweep_keys and 'sw_spread_cm' in sweep_keys
+        # a cell of the table reaches the settings and the drawing of the median waves
+        shape = nb.value('hash(img_shape.value)')
+        nb.set("WAVE_FIELDS[('N3', 'ptp_uV')]", 120.0)
+        assert nb.value("get_params()['stage_waves']['N3']['ptp_uV']") == 120.0
+        assert nb.value('hash(img_shape.value)') != shape
+        # the Younger adult of Muehlroth: one law; one slope stays one slope (the exponent above 12 Hz follows)
+        nb.set('dd_scenario', 'Younger adult')
+        assert nb.value('[wave_table.layout.display, shape_table.layout.display]') == ['none', '']
+        assert nb.value("STAGE_FIELDS[('N2', 'bg_exponent_high')].value") == 2.4
+        nb.set("STAGE_FIELDS[('N2', 'bg_exponent')]", 2.6)
+        assert nb.value("get_params()['stage_background']['N2']['bg_exponent_high']") == 2.6
+        nb.set("STAGE_FIELDS[('N2', 'bg_exponent')]", 2.4)
         # but the mean wave of the shape table, redrawn when a mean changes
         shape = nb.value('hash(img_shape.value)')
         assert nb.value('len(img_shape.value)') > 0
@@ -109,6 +131,7 @@ def test_lab_page(tmp_path):
         assert sweep_menu['PTP on F3 (µV)'] == 'sw_ptp_uV'
         assert sweep_menu['PTP on F3, SD between waves (µV)'] == 'sw_ptp_sd_uV'
         assert sweep_menu['Trough position, SD between waves'] == 'sw_trough_pos_sd'
+        nb.set('dd_sweep', 'sw_ptp_uV')         # the menu kept the target chosen while the slow waves were by stage
         nb.set('txt_sweep', '60, 140')
         nb.click('btn_sweep')
         # section 3 selects for Load / Remove only; 5.1 ticks every dataset written since the lab folder was picked
@@ -184,6 +207,18 @@ def test_lab_page(tmp_path):
         assert nb.value('chosen_methods()') == ['carrier2011', 'carrier2011_v2']
         nb.click("slot_of('carrier2011_v2')['remove']")
         assert nb.value('chosen_methods()') == ['carrier2011']
+        # a dataset of the real nights' scenario (two short blocks): its targets said in 5.1, scored with neutral waves
+        nb.set('dd_scenario', 'Younger adult (ANPHY)')
+        nb.run("set_blocks([{'stage': 'N2', 'minutes': 1.0, 'sw_density': 8.0}, "
+               "{'stage': 'N3', 'minutes': 1.0, 'sw_density': 44.0}])")
+        nb.set('txt_name', 'anphy')
+        nb.click('btn_add')
+        assert 'anphy added' in nb.value('lbl_add.value')
+        assert nb.value('run_datasets()') == ['anphy', 'young_sw_ptp_uV_140']        # in the order of their names
+        assert 'targets ≥ 75 µV' in nb.value('box_run_datasets.children[1].value')
+        nb.set('txt_run', 'third')
+        nb.click('btn_run')
+        assert 'Done, 2 dataset(s) x 1 method(s), 0 failed' in nb.value('lbl_run.value')
 
     assert not (lab / 'young_sw_ptp_uV_60.json').exists() and not (lab / 'young_sw_ptp_uV_60.edf').exists()
     meta = json.loads((lab / 'young_sw_ptp_uV_140.json').read_text(encoding='utf-8'))
@@ -209,6 +244,11 @@ def test_lab_page(tmp_path):
     assert f3.loc['carrier2011_v2', 'n_detected'] >= f3.loc['carrier2011', 'n_detected']     # a lower PTP threshold
     assert f3.loc['carrier2011_v2', 'label'] == 'YASA (Carrier 2011) #2'
     assert json.loads((run / 'settings.json').read_text(encoding='utf-8'))['overrides'] == {}
+    # the third run: the waves of the ANPHY dataset under 75 uV neutral, every wave of the former one a target
+    third = pd.read_csv(lab / 'results' / 'third' / 'metrics.tsv', sep='	').set_index(['dataset', 'channel'])
+    assert third.loc[('anphy', 'F3'), 'target_ptp_uV'] == 75.0 and third.loc[('anphy', 'F3'), 'n_small'] > 0
+    assert third.loc[('young_sw_ptp_uV_140', 'F3'), 'n_small'] == 0
+    assert 'Targets (the true PTP' in (lab / 'results' / 'third' / 'report.html').read_text(encoding='utf-8')
 
 
 # --- section 6: real recordings ------------------------------------------------------------------------------------

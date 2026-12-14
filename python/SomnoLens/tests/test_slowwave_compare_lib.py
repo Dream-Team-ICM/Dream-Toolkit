@@ -40,6 +40,16 @@ def test_clean_signal_is_the_data_without_background(montage, reference):
     assert np.allclose(C.clean_signal(d), d['data'], atol=1e-9)
 
 
+def test_clean_signal_of_waves_by_stage():
+    """Version 4: sharp waves, an origin of their own, propagation, a recording reference: rebuilt from the truth."""
+    p = S.scenario_params('Younger adult (ANPHY)')
+    p.update(montage='32 electrodes', recording_reference='Cz', background='uniform', bg_uV=0.0, white_uV=0.0,
+             alpha_uV=0.0, spindle_density=0.0, blocks=[{'stage': 'N3', 'minutes': 1.0, 'sw_density': 30.0}])
+    d = S.generate(p)
+    assert d['truth']['train_id'].max() > 0 and d['truth_channels']['delay_s'].max() > 0
+    assert np.allclose(C.clean_signal(d), d['data'], atol=1e-9)
+
+
 def test_true_waves_in_each_reference():
     d = S.generate(quiet(blocks=[{'stage': 'N3', 'minutes': 1.0, 'sw_density': 1.0}]))
     wave = d['truth'].iloc[0]
@@ -106,6 +116,45 @@ def test_metrics():
     assert (f3['slope_down_ratio'], f3['slope_up_zc_ratio'], f3['slope_up_ratio']) == pytest.approx((0.9, 0.5, 1.0))
     assert (f3['on_distractor'], f3['on_artefact'], f3['background']) == (1, 1, 4)
     assert rows.loc['all', 'n_detected'] == 8
+
+
+def test_small_waves_are_neither_hits_nor_false_alarms():
+    """D1 of the calibration plan: with a target of 75 uV, the wave of 50 uV is neutral. The detection on it is
+    counted apart and left out of the precision; missing it is not a miss."""
+    truth, tw, det = hand_made()
+    matched, true_matched = C.match(det, tw, truth, tolerance_s=0.25, target_ptp_uV=75.0)
+    assert matched.loc[2, 'match'] == 'small_wave' and matched.loc[1, 'match'] == 'sw'
+    assert true_matched['target'].tolist() == [True, False, False]
+    dataset = {'stages': ['N2', 'N2'], 'params': {'target_ptp_uV': 75.0}}
+    spec = {'include': ('N2',), 'label': 'x', 'philosophy': '1', 'reference': 'linked mastoids'}
+    f3 = C.metrics(matched, true_matched, dataset, 'x', spec).set_index('channel').loc['F3']
+    assert (f3['n_true'], f3['n_small'], f3['on_small'], f3['tp']) == (1, 1, 1, 1)
+    assert f3['recall'] == 1.0 and f3['precision'] == pytest.approx(1 / 6) and f3['target_ptp_uV'] == 75.0
+    # without a target threshold: every wave a target, as before
+    matched, true_matched = C.match(det, tw, truth, tolerance_s=0.25)
+    f3 = C.metrics(matched, true_matched, {'stages': ['N2', 'N2']}, 'x', spec).set_index('channel').loc['F3']
+    assert (f3['n_true'], f3['n_small'], f3['on_small'], f3['tp']) == (2, 0, 0, 2)
+
+
+def test_targets_of_a_dataset_by_stage():
+    """The Younger adult (ANPHY) scenario: its waves under 75 uV on a channel are neutral there; the same dataset scored
+    with every wave a target counts them all."""
+    p = S.scenario_params('Younger adult (ANPHY)')
+    d = S.generate(p, max_minutes=6)
+    ev = C.evaluate(d, ['carrier2011'], dataset_name='anphy')
+    assert ev['failed'] == {}
+    f3 = ev['metrics'].set_index('channel').loc['F3']
+    tw = ev['truth']['carrier2011']
+    on_f3 = tw[(tw['channel'] == 'F3') & (tw['kind'] == 'sw')]
+    assert f3['n_true'] == (on_f3['true_ptp_uV'] >= 75).sum() and f3['n_small'] == (on_f3['true_ptp_uV'] < 75).sum()
+    assert f3['n_true'] > 0 and f3['n_small'] > f3['n_true'] and f3['on_small'] > 0
+    det = ev['detections']['carrier2011']
+    assert f3['precision'] == pytest.approx(f3['tp'] / (f3['n_detected'] - f3['on_small']))
+    every = C.evaluate(dict(d, params=dict(d['params'], target_ptp_uV=0.0)), ['carrier2011'])
+    f3_every = every['metrics'].set_index('channel').loc['F3']
+    assert f3_every['n_true'] == len(on_f3) and f3_every['n_small'] == 0 and f3_every['on_small'] == 0
+    assert (det['match'] == 'small_wave').sum() == f3['on_small'] + ev['metrics'].set_index('channel').drop(
+        ['F3', 'all'])['on_small'].sum()
 
 
 def test_recall_by_ptp():
@@ -207,6 +256,9 @@ def test_figures_render():
     figures += [C.plot_preview_summary(d, 'C3'), C.plot_preview_trace(w, 'Fz', 0.0), C.plot_preview_summary(w, 'Fz'),
                 C.plot_preview_trace(none, 'F3', 100.0, 120), C.plot_preview_summary(none, 'F3')]
     # the mean wave beside the shape table: the defaults, small fast waves, a wave larger than the fixed axes
+    figures += [C.plot_wave_shape(S.scenario_params('Younger adult (ANPHY)')),          # by stage: one wave a stage
+                C.plot_preview_summary(S.generate(S.scenario_params('Younger adult (ANPHY)'), max_minutes=2), 'F3')]
+    assert len(figures[-2].axes[0].get_lines()) == 5 + 1          # every stage holds waves, and the zero line
     figures += [C.plot_wave_shape(S.DEFAULT_PARAMS), C.plot_wave_shape(S.scenario_params('Wake local sleep')),
                 C.plot_wave_shape({'sw_ptp_uV': 600.0, 'sw_ratio': 1.5, 'sw_d_neg_s': 2.0, 'sw_d_pos_s': 2.5,
                                    'sw_trough_pos': 0.2})]

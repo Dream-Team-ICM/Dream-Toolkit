@@ -8,6 +8,9 @@ of the slow-wave lab page (lab_slowwave_detectors_voila).
   distractor (same rule), on an artefact (inside its window +- tolerance) or on the background.
 - The truth of a method = the slow waves of the stages it searches (its `include`): a method is not blamed for a wave
   in a stage it does not look at. Densities are per minute of those stages.
+- A target = a slow wave whose true PTP on the channel, in the method's reference, reaches the dataset's
+  `target_ptp_uV` (0 = every wave, the datasets written before version 4 of the generator). A smaller one is neutral:
+  a detection on it is neither a hit nor a false alarm (counted apart, `on_small`), missing it is not a miss.
 """
 import base64
 import html
@@ -48,7 +51,7 @@ METRIC_COLUMNS = ['dataset', 'method', 'label', 'philosophy', 'reference', 'chan
                   'n_detected', 'tp', 'recall', 'precision', 'f1', 'density_true_per_min',
                   'density_detected_per_min', 'dt_median_ms', 'dt_bias_ms', 'ptp_ratio', 'neg_dur_ratio',
                   'slope_down_ratio', 'slope_up_zc_ratio', 'slope_up_ratio', 'on_distractor', 'on_artefact',
-                  'background', 'background_per_min']
+                  'background', 'background_per_min', 'target_ptp_uV', 'n_small', 'on_small']
 # what a matched detection carries from the wave it matched (and the measured / true ratios of the metrics)
 TRUE_MEASURES = ['true_ptp_uV', 'true_neg_amp_uV', 'true_d_neg_s', 'true_slope_down', 'true_slope_up_zc',
                  'true_slope_up']
@@ -151,9 +154,11 @@ def _pairs(det_times, true_times, tolerance):
     return out
 
 
-def match(detections, truth_waves, truth, tolerance_s=DEFAULT_TOLERANCE_S):
-    """The detections with what each one hit ('match': sw / distractor / artefact / background, the event, dt_s =
-    detection - truth negative peak, the true amplitudes), and the true waves with 'detected'."""
+def match(detections, truth_waves, truth, tolerance_s=DEFAULT_TOLERANCE_S, target_ptp_uV=0.0):
+    """The detections with what each one hit ('match': sw / small_wave / distractor / artefact / background, the event,
+    dt_s = detection - truth negative peak, the true amplitudes), and the true waves with 'detected' and 'target' (a
+    slow wave of at least target_ptp_uV of true PTP on its channel). A detection is paired with the closest slow wave,
+    a target or not: on a smaller one it is a 'small_wave'."""
     det = detections.reset_index(drop=True).copy()
     det['match'] = 'background'
     det['event_id'] = -1
@@ -161,6 +166,7 @@ def match(detections, truth_waves, truth, tolerance_s=DEFAULT_TOLERANCE_S):
         det[column] = np.nan
     tw = truth_waves.reset_index(drop=True).copy()
     tw['detected'] = False
+    tw['target'] = (tw['kind'] == 'sw') & (tw['true_ptp_uV'] >= target_ptp_uV)
     for channel in sorted(set(det['channel']) | set(tw['channel'])):
         for kind in ('sw', 'distractor'):
             free = det.index[(det['channel'] == channel) & (det['match'] == 'background')]
@@ -172,6 +178,8 @@ def match(detections, truth_waves, truth, tolerance_s=DEFAULT_TOLERANCE_S):
             d = free[[i for i, _ in pairs]]
             t = targets[[j for _, j in pairs]]
             det.loc[d, 'match'] = kind
+            if kind == 'sw':
+                det.loc[d[~tw.loc[t, 'target'].to_numpy()], 'match'] = 'small_wave'
             det.loc[d, 'event_id'] = tw.loc[t, 'event_id'].to_numpy()
             det.loc[d, 'dt_s'] = det.loc[d, 'neg_peak_s'].to_numpy() - tw.loc[t, 'neg_peak_s'].to_numpy()
             for column in TRUE_MEASURES:
@@ -201,18 +209,24 @@ def _median_ratio(measured, true):
 
 
 def metrics(det, tw, dataset, method, spec, dataset_name=''):
-    """One row per EEG channel and one row 'all' (the channels pooled) for one method on one dataset."""
+    """One row per EEG channel and one row 'all' (the channels pooled) for one method on one dataset. The targets: the
+    slow waves of `tw` marked 'target' by match (all of them when the column is absent); the smaller ones are counted
+    apart (n_small, and on_small the detections on them, out of the precision)."""
     include = spec['include']
     minutes = included_minutes(dataset['stages'], include)
-    true_sw = tw[(tw['kind'] == 'sw') & (tw['stage'].isin(include) if include else True)]
+    target_ptp = float(dataset.get('params', {}).get('target_ptp_uV', 0.0))
+    all_sw = tw[(tw['kind'] == 'sw') & (tw['stage'].isin(include) if include else True)]
+    targets = all_sw['target'] if 'target' in all_sw else pd.Series(True, index=all_sw.index)
+    true_sw, small = all_sw[targets], all_sw[~targets]
     rows = []
-    for channel in sorted(set(true_sw['channel']) | set(det['channel'])) + ['all']:
+    for channel in sorted(set(all_sw['channel']) | set(det['channel'])) + ['all']:
         t = true_sw if channel == 'all' else true_sw[true_sw['channel'] == channel]
         d = det if channel == 'all' else det[det['channel'] == channel]
         hits = d[d['match'] == 'sw']
+        on_small = int((d['match'] == 'small_wave').sum())
         n_true, n_det, tp = len(t), len(d), len(hits)
         recall = t['detected'].mean() if n_true else np.nan
-        precision = tp / n_det if n_det else np.nan
+        precision = tp / (n_det - on_small) if n_det > on_small else np.nan
         f1 = 2 * recall * precision / (recall + precision) if n_true and n_det and recall + precision > 0 else np.nan
         rows.append({'dataset': dataset_name, 'method': method, 'label': spec['label'],
                      'philosophy': spec['philosophy'], 'reference': spec['reference'], 'channel': channel,
@@ -228,7 +242,10 @@ def metrics(det, tw, dataset, method, spec, dataset_name=''):
                      'on_distractor': int((d['match'] == 'distractor').sum()),
                      'on_artefact': int((d['match'] == 'artefact').sum()),
                      'background': int((d['match'] == 'background').sum()),
-                     'background_per_min': (d['match'] == 'background').sum() / minutes if minutes else np.nan})
+                     'background_per_min': (d['match'] == 'background').sum() / minutes if minutes else np.nan,
+                     'target_ptp_uV': target_ptp,
+                     'n_small': len(small) if channel == 'all' else int((small['channel'] == channel).sum()),
+                     'on_small': on_small})
     return pd.DataFrame(rows, columns=METRIC_COLUMNS)
 
 
@@ -259,7 +276,8 @@ def evaluate(dataset, methods, tolerance_s=DEFAULT_TOLERANCE_S, overrides=None, 
                                       dataset['params']['recording_reference'], overrides.get(method))
             if spec['reference'] not in truth_per_reference:
                 truth_per_reference[spec['reference']] = true_waves(dataset, spec['reference'])
-            det, tw = match(detections, truth_per_reference[spec['reference']], dataset['truth'], tolerance_s)
+            det, tw = match(detections, truth_per_reference[spec['reference']], dataset['truth'], tolerance_s,
+                            dataset['params'].get('target_ptp_uV', 0.0))
             include = spec['include']
             tw = tw[tw['stage'].isin(include)] if include else tw
             out['metrics'].append(metrics(det, tw, dataset, method, spec, dataset_name))
@@ -728,6 +746,12 @@ def plot_preview_summary(dataset, channel):
         if column == 0:
             for threshold in (75, 140):
                 ax.axvline(threshold, color=REFERENCE_LINE_COLOR, linewidth=1, linestyle='--')
+            # the dataset's targets: the waves right of this line on the channel scored
+            target = float(dataset['params'].get('target_ptp_uV', 0.0))
+            if target > 0:
+                ax.axvline(target, color=TEXT_COLOR, linewidth=1.2)
+                ax.text(target, 1.0, ' target', color=TEXT_COLOR, fontsize=7, ha='left', va='top',
+                        transform=ax.get_xaxis_transform())
         ax.set_xlabel(label, fontsize=8)
         ax.set_ylabel('Slow waves', fontsize=8)
         ax.yaxis.set_major_locator(MaxNLocator(integer=True))
@@ -739,17 +763,61 @@ SHAPE_Y_UV = 200.0      # the fixed axes of the shape schematic, widened only fo
 SHAPE_X_S = 2.0
 
 
+def _shape_of(p):
+    return float(p['sw_sharpness']), float(p['sw_pos_sharpness']), float(p['sw_pos_peak'])
+
+
+def plot_stage_wave_shapes(params):
+    """The slow waves by stage (version 4): the median wave of each stage holding slow waves in the night (N2 and N3
+    when none does), one colour each, on the fixed axes of plot_wave_shape; their values in a panel on the right."""
+    p = S.complete_params(params)
+    sfreq = 500.0
+    stages = [s for s in S.STAGES if any(b['stage'] == s and b['sw_density'] > 0 for b in p['blocks'])] or ['N2', 'N3']
+    fig, (ax, panel) = plt.subplots(1, 2, figsize=(5.4, 2.3), width_ratios=[3, 1.35], constrained_layout=True)
+    ax.axhline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8, linestyle='--')
+    y_lim, x_end, lines = SHAPE_Y_UV, SHAPE_X_S, []
+    for k, stage in enumerate(stages):
+        law = p['stage_waves'][stage]
+        ptp, ratio = float(law['ptp_uV']), float(law['ratio'])
+        d_neg, d_pos = float(law['d_neg_s']), float(law['d_pos_s'])
+        depth = ptp / (1 + ratio)
+        wave = depth * S.wave_template(sfreq, d_neg, d_pos, ratio, float(law['trough_pos']), *_shape_of(p))
+        y_lim = max(y_lim, 1.2 * max(depth, ratio * depth))
+        x_end = max(x_end, d_neg + d_pos + 0.6)
+        t = np.concatenate([[-0.25], np.arange(len(wave)) / sfreq, [d_neg + d_pos]])
+        ax.plot(t, np.concatenate([[0.0], wave, [0.0]]), color=SERIES_COLORS[k], linewidth=2,
+                label=S.STAGE_NAMES[stage])
+        lines.append((S.STAGE_NAMES[stage], f'{ptp:g} µV, {d_neg:g} + {d_pos:g} s', SERIES_COLORS[k]))
+    ax.set_xlim(-0.25, x_end)
+    ax.set_ylim(-y_lim, y_lim)
+    ax.set_xlabel('Time (s)', fontsize=8)
+    ax.set_ylabel('µV (F3, linked mastoids)', fontsize=8)
+    ax.set_title('The median slow wave of each stage', fontsize=9, color=TEXT_COLOR)
+    _style(ax)
+    panel.axis('off')
+    for k, (name, value, color) in enumerate(lines):
+        panel.text(0, 0.9 - 0.17 * k, name, fontsize=8, color=color, fontweight='bold', va='center',
+                   transform=panel.transAxes)
+        panel.text(1, 0.9 - 0.17 * k, value, fontsize=8, color=TEXT_COLOR, va='center', ha='right',
+                   transform=panel.transAxes)
+    panel.text(0, 0.9 - 0.17 * len(lines), 'median PTP, half-waves', fontsize=7, color=REFERENCE_LINE_COLOR,
+               va='center', transform=panel.transAxes)
+    return fig
+
+
 def plot_wave_shape(params):
     """The mean slow wave of `params` (the Mean column of the page's shape table), short marks on it (the two
     half-waves, the trough, the PTP) and their values in a panel on the right. The axes are fixed (+-200 uV, 2 s,
-    widened for a larger wave), so changing a mean changes the drawing."""
+    widened for a larger wave), so changing a mean changes the drawing. Slow waves by stage: plot_stage_wave_shapes."""
     p = S.complete_params(params)
+    if p['slow_waves'] == 'by stage':
+        return plot_stage_wave_shapes(p)
     sfreq = 500.0
     ptp, ratio = float(p['sw_ptp_uV']), float(p['sw_ratio'])
     d_neg, d_pos, trough_pos = float(p['sw_d_neg_s']), float(p['sw_d_pos_s']), float(p['sw_trough_pos'])
     depth = ptp / (1 + ratio)
     height = ratio * depth
-    wave = depth * S.wave_template(sfreq, d_neg, d_pos, ratio, trough_pos)
+    wave = depth * S.wave_template(sfreq, d_neg, d_pos, ratio, trough_pos, *_shape_of(p))
     lead = 0.25                                       # flat signal before the wave, so its start shows
     end = d_neg + d_pos
     y_lim = max(SHAPE_Y_UV, 1.2 * max(depth, height))
@@ -772,7 +840,8 @@ def plot_wave_shape(params):
     ax.text(t_trough, -depth - 0.05 * y_lim, 'trough', ha='center', va='top', **small)
     x_ptp = end + 0.12
     ax.plot([t_trough, x_ptp], [-depth, -depth], color=REFERENCE_LINE_COLOR, linewidth=0.6, linestyle=':')
-    ax.plot([d_neg + d_pos / 2, x_ptp], [height, height], color=REFERENCE_LINE_COLOR, linewidth=0.6, linestyle=':')
+    ax.plot([d_neg + float(p['sw_pos_peak']) * d_pos, x_ptp], [height, height], color=REFERENCE_LINE_COLOR,
+            linewidth=0.6, linestyle=':')
     ax.annotate('', xy=(x_ptp, -depth), xytext=(x_ptp, height), arrowprops=arrow)
     ax.text(x_ptp + 0.04, (height - depth) / 2, 'PTP', ha='left', va='center', **small)
     ax.set_xlim(-lead, x_end)
@@ -803,7 +872,7 @@ def fig_png(fig, dpi=100):
 
 SUMMARY_COLUMNS = ['dataset', 'label', 'philosophy', 'reference', 'n_true', 'n_detected', 'recall', 'precision', 'f1',
                    'density_true_per_min', 'density_detected_per_min', 'ptp_ratio', 'slope_down_ratio',
-                   'slope_up_zc_ratio', 'dt_median_ms', 'on_distractor', 'background_per_min']
+                   'slope_up_zc_ratio', 'dt_median_ms', 'on_small', 'on_distractor', 'background_per_min']
 
 
 def summary_table(all_metrics, channel=S.FRONTAL):

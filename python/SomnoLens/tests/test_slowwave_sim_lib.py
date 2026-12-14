@@ -1,6 +1,7 @@
 """The slow-wave lab's generator (slowwave_sim_lib): simulated datasets whose slow waves are known. The ground truth must
 say exactly what the signal holds, the user-facing amplitude must be what F3 shows in linked-mastoid reference, and a
 change of one setting must leave the rest of the signal as it was. Synthetic signals only."""
+import copy
 import hashlib
 import sys
 from pathlib import Path
@@ -285,6 +286,16 @@ def test_check_params_names_the_problems():
         S.check_params({'background': 'loud'})
     with pytest.raises(ValueError, match=r'stage background, REM: theta, RMS at Cz \(µV\) must not be negative'):
         S.check_params({'stage_background': {'R': {'theta_uV': -1.0}}})
+    with pytest.raises(ValueError, match="slow_waves 'all' not in"):
+        S.check_params({'slow_waves': 'all'})
+    with pytest.raises(ValueError, match='slow waves, N3: the half-waves must last 0.1 to 2 s'):
+        S.check_params({'stage_waves': {'N3': {'d_neg_s': 2.5}}})
+    with pytest.raises(ValueError, match='slow waves, N2: the share in trains must be between 0 and 1'):
+        S.check_params({'stage_waves': {'N2': {'train_share': 1.5}}})
+    with pytest.raises(ValueError, match="sw_origin 'XX' is not an electrode"):
+        S.check_params({'sw_origin': 'XX'})
+    with pytest.raises(ValueError, match='stage background, W: the noise must be flat below a frequency above 0'):
+        S.check_params({'stage_background': {'W': {'bg_floor_hz': 0.0}}})
 
 
 # --- the background by stage (version 3) ---------------------------------------------------------------------------
@@ -293,8 +304,14 @@ def test_the_stage_table_is_completed_value_by_value():
     p = S.scenario_params('Wake local sleep')
     assert p['stage_background']['W']['alpha_uV'] == 10.0
     assert p['stage_background']['W']['bg_uV'] == S.STAGE_BACKGROUND['W']['bg_uV']
-    assert p['stage_background']['N3'] == S.STAGE_BACKGROUND['N3']
+    # a table without the exponent above 12 Hz (version 4) keeps one slope: its own exponent
+    assert p['stage_background']['N3'] == dict(S.STAGE_BACKGROUND['N3'], bg_exponent_high=2.8)
+    own = S.complete_params({'stage_background': {'N2': {'bg_exponent': 3.1}}})['stage_background']['N2']
+    assert own['bg_exponent_high'] == 3.1 and own['bg_floor_hz'] == S.STAGE_NOISE_FLOOR_HZ
     assert S.complete_params({})['background'] == 'uniform'          # a JSON written before version 3
+    assert S.complete_params({})['slow_waves'] == 'uniform'          # before version 4
+    waves = S.complete_params({'stage_waves': {'N3': {'ptp_uV': 50.0}}})['stage_waves']
+    assert waves['N3'] == dict(S.STAGE_WAVES['N3'], ptp_uV=50.0) and waves['N2'] == S.STAGE_WAVES['N2']
 
 
 def by_stage_night(**table):
@@ -395,9 +412,9 @@ VERSION_1 = {
 }
 
 
-def fingerprint(d, drop=('trough_pos',)):
+def fingerprint(d, drop=('trough_pos', *S.SHAPE_COLUMNS)):
     """The signal (rounded to 1e-6 uV) and the truth tables, without the truth columns of `drop` (by default the
-    trough_pos column version 1 did not have)."""
+    trough_pos column version 1 did not have, and the shape columns of version 4)."""
     h = hashlib.sha256()
     h.update(np.round(d['data'], 6).tobytes())
     h.update(d['truth'][[c for c in d['truth'].columns if c not in drop]].round(9).to_csv(index=False).encode())
@@ -435,9 +452,40 @@ VERSION_2 = {
 @pytest.mark.parametrize('name', list(VERSION_2))
 def test_version_2_datasets_regenerate_identically(name):
     params, expected = VERSION_2[name]
-    assert fingerprint(S.generate(params), drop=()) == expected
+    assert fingerprint(S.generate(params), drop=S.SHAPE_COLUMNS) == expected
     # 'uniform' written out is what a JSON without the setting means
-    assert fingerprint(S.generate(dict(params, background='uniform')), drop=()) == expected
+    assert fingerprint(S.generate(dict(params, background='uniform')), drop=S.SHAPE_COLUMNS) == expected
+
+
+# two datasets of version 3 (before the slow waves by stage), their fingerprints taken on 2026-12-14 before the change:
+# the background by stage, a table given in part (as a scenario gives it), local waves and a recording reference
+V3_BASE = dict(V2_BASE, background='by stage')
+VERSION_3 = {
+    'psg_by_stage': (dict(V3_BASE, placement='mixed', blink_density=4.0, movement_bursts=1, sweat_episodes=1,
+                          stage_background={'N2': {'theta_uV': 5.0}, 'R': {'spindle_density': 1.0}},
+                          blocks=[{'stage': 'W', 'minutes': 0.5, 'sw_density': 0.0, 'amp_scale': 1.0, 'cycle': 1},
+                                  {'stage': 'N1', 'minutes': 0.5, 'sw_density': 1.0, 'amp_scale': 1.0, 'cycle': 1},
+                                  {'stage': 'N2', 'minutes': 1.0, 'sw_density': 4.0, 'amp_scale': 1.0, 'cycle': 1},
+                                  {'stage': 'N3', 'minutes': 1.0, 'sw_density': 8.0, 'amp_scale': 1.0, 'cycle': 1},
+                                  {'stage': 'R', 'minutes': 0.5, 'sw_density': 0.0, 'amp_scale': 1.0, 'cycle': 1}]),
+                     '8140d8d1c260fedaa0f7f03b1dee902e08f327fd2cc0c82392e02d5a356e4d14'),
+    'cap_local': (dict(V3_BASE, montage='32 electrodes', recording_reference='FCz', local_share=0.5,
+                       local_amp_scale=1.0, speed_m_s=2.0, sw_ptp_uV=40.0, sw_ptp_sd_uV=10.0,
+                       stage_background={'W': {'alpha_uV': 10.0}},
+                       blocks=[{'stage': 'W', 'minutes': 1.0, 'sw_density': 5.0, 'amp_scale': 1.0},
+                               {'stage': 'N3', 'minutes': 0.5, 'sw_density': 6.0, 'amp_scale': 0.8}]),
+                  '62ccf53edacd1d5745d47999b80057d091ac73e0227eb676283df044311a8f8a'),
+}
+
+
+@pytest.mark.parametrize('name', list(VERSION_3))
+def test_version_3_datasets_regenerate_identically(name):
+    params, expected = VERSION_3[name]
+    assert fingerprint(S.generate(params), drop=S.SHAPE_COLUMNS) == expected
+    # the settings of version 4 written out with the values that mean "absent"
+    former = dict(params, slow_waves='uniform', sw_sharpness=1.0, sw_pos_sharpness=1.0, sw_pos_peak=0.5,
+                  sw_origin='FCz', fast_spindle_origin='Cz')
+    assert fingerprint(S.generate(former), drop=S.SHAPE_COLUMNS) == expected
 
 
 def test_wave_template_trough_position():
@@ -474,3 +522,192 @@ def test_trough_draws_leave_the_other_streams_alone():
     assert (a['truth']['trough_pos'] == 0.5).all()
     drawn = b['truth'].loc[b['truth']['kind'] == 'sw', 'trough_pos']
     assert drawn.std() > 0.03 and drawn.between(*S.TROUGH_POS_RANGE).all()
+
+
+# --- the slow waves by stage (version 4) ---------------------------------------------------------------------------
+
+def quiet_by_stage(**changes):
+    """Slow waves by stage alone: no background, no rhythm, every wave the median of its stage, from sw_origin with the
+    median spread, no propagation."""
+    p = S.scenario_params('Younger adult (ANPHY)')
+    p.update(background='uniform', bg_uV=0.0, white_uV=0.0, alpha_uV=0.0, spindle_density=0.0, distractor_density=0.0,
+             origin_sd_lr_cm=0.0, origin_sd_ap_cm=0.0, sw_spread_log_sd=0.0, speed_m_s=0.0)
+    for stage in S.STAGES:
+        p['stage_waves'][stage].update(ptp_log_sd=0.0, ratio_log_sd=0.0, d_neg_sd_s=0.0, d_pos_sd_s=0.0,
+                                       trough_pos_sd=0.0)
+    p.update(changes)
+    return p
+
+
+def test_head_sphere_fits_the_electrodes():
+    from scipy.optimize import least_squares
+    p = np.array([v for k, v in S.POSITIONS.items() if k not in ('LPA', 'RPA', 'NASION')])
+    fit = least_squares(lambda q: np.linalg.norm(p - q[:3], axis=1) - q[3], [0, 0, 0.04, 0.1]).x
+    assert np.allclose(fit[:3], S.HEAD_CENTRE_M, atol=1e-4) and fit[3] == pytest.approx(S.HEAD_RADIUS_M, abs=1e-4)
+    for name in ('Fz', 'Cz', 'F3', 'TP9', 'Oz'):
+        assert abs(np.linalg.norm(S.POSITIONS[name] - S.HEAD_CENTRE_M) - S.HEAD_RADIUS_M) < 0.004
+    # an offset on the scalp: on the sphere, to the right and to the front of its centre
+    right, front = S.scalp_offset(S.POSITIONS['Fz'], 0.03, 0.0), S.scalp_offset(S.POSITIONS['Fz'], 0.0, 0.03)
+    for point in (right, front):
+        assert np.linalg.norm(point - S.HEAD_CENTRE_M) == pytest.approx(S.HEAD_RADIUS_M)
+    centre = S.on_scalp(S.POSITIONS['Fz'])
+    assert right[0] - centre[0] > 0.025 and abs(right[1] - centre[1]) < 0.005      # the sphere bends it a little
+    # to the front of Fz: forward and down, along the forehead
+    assert front[1] - centre[1] > 0.012 and front[2] < centre[2] and abs(front[0] - centre[0]) < 0.001
+
+
+def test_wave_template_sharpness_and_positive_peak():
+    fs, d_neg, d_pos = 1000, 0.5, 0.6
+    mid = int(round(d_neg * fs))
+    former = S.wave_template(fs, d_neg, d_pos, 0.4, 0.4)
+    assert np.array_equal(S.wave_template(fs, d_neg, d_pos, 0.4, 0.4, 1.0, 1.0, 0.5), former)
+    sharp = S.wave_template(fs, d_neg, d_pos, 0.4, 0.4, sharpness=1.5, pos_sharpness=1.2, pos_peak=0.42)
+    # the same trough (depth, place) and zero crossings, a narrower trough, the positive peak at 42 % of its phase
+    assert sharp.min() == pytest.approx(-1.0) and np.argmin(sharp) == np.argmin(former)
+    assert (sharp[1:mid] < 0).all() and (sharp[mid + 1:-1] > 0).all()
+    assert (sharp < -0.5).sum() < (former < -0.5).sum()
+    assert abs(np.argmax(sharp) - (mid + 0.42 * d_pos * fs)) <= 1 and sharp.max() == pytest.approx(0.4, rel=1e-4)
+
+
+def test_two_slopes_bend_at_the_knee():
+    f = np.linspace(0.1, 60, 600)
+    one = S._two_slopes(2.0, 2.0, 0.5)(f)
+    assert np.array_equal(one, S._power_law(2.0, 0.5)(f))          # one exponent: the law of version 3 itself
+    two = S._two_slopes(1.5, 4.0, 0.5)(f)
+    power = two ** 2
+    low, high = (f > 2) & (f < 6), (f > 35) & (f < 60)
+    for band, exponent in ((low, 1.5), (high, 4.0)):
+        slope = -np.polyfit(np.log10(f[band]), np.log10(power[band]), 1)[0]
+        assert slope == pytest.approx(exponent, abs=0.25)
+    assert np.allclose(two[f < 0.5], two[0])                       # flat below the floor
+
+
+def test_the_anphy_scenarios():
+    young, older = S.scenario_params('Younger adult (ANPHY)'), S.scenario_params('Older adult (ANPHY)')
+    for p in (young, older):
+        assert p['slow_waves'] == 'by stage' and p['background'] == 'by stage' and p['target_ptp_uV'] == 75.0
+        assert sum(b['minutes'] for b in p['blocks']) == 45.0
+    assert {b['stage']: b['sw_density'] for b in young['blocks']} == S.ANPHY_DENSITY
+    for stage in ('N2', 'N3'):
+        assert older['stage_waves'][stage]['ptp_uV'] == pytest.approx(young['stage_waves'][stage]['ptp_uV'] * 75 / 123,
+                                                                      abs=0.05)
+        assert older['stage_waves'][stage]['ptp_log_sd'] == young['stage_waves'][stage]['ptp_log_sd']
+    assert {b['stage']: b['minutes'] for b in older['blocks']} == S.OLDER_MINUTES
+    assert [b['sw_density'] for b in older['blocks'] if b['stage'] == 'N3'] == [round(S.ANPHY_DENSITY['N3'] * 3.6 / 3.8,
+                                                                                       2)]
+    assert S.scenario_params('Wake local sleep')['target_ptp_uV'] == 20.0
+    assert S.scenario_params('Younger adult')['target_ptp_uV'] == 0.0     # the former scenarios as they were
+
+
+def test_a_median_wave_has_the_asked_amplitude_shape_and_place():
+    d = S.generate(quiet_by_stage(blocks=[{'stage': 'N3', 'minutes': 0.5, 'sw_density': 2.0}]))
+    sw = d['truth']
+    assert len(sw) == 1 and (sw['kind'] == 'sw').all()
+    row = sw.iloc[0]
+    f3 = linked(d, 'F3')
+    median = S.STAGE_WAVES['N3']['ptp_uV']
+    assert f3.max() - f3.min() == pytest.approx(median, rel=1e-3) and row.ptp_ref_uV == pytest.approx(median)
+    assert abs(f3.argmin() / d['sfreq'] - row.neg_peak_s) <= 1 / d['sfreq']
+    assert abs(f3.argmax() / d['sfreq'] - row.pos_peak_s) <= 1 / d['sfreq']
+    assert (row.sharpness, row.pos_sharpness, row.pos_peak) == (1.5, 1.2, 0.42)
+    # from Fz, on the scalp
+    origin = np.array([row.origin_x_m, row.origin_y_m, row.origin_z_m])
+    assert np.allclose(origin, S.on_scalp(S.POSITIONS['Fz']))
+    assert row.spread_cm == pytest.approx(S.SCENARIOS['Younger adult (ANPHY)']['params']['sw_spread_cm'])
+    # the truth rebuilds the signal sample for sample
+    rebuilt = S.render_events(d['truth'], d['truth_channels'], d['ch_names'], d['sfreq'], d['data'].shape[1])
+    assert np.allclose(rebuilt, d['data'], atol=1e-9)
+
+
+def test_waves_by_stage_in_trains_and_pauses():
+    """Every wave of a block in it, in order, none overlapping; all in one train (share 1), none in a train (share 0),
+    or the share asked."""
+    def waves(share, density=20.0, minutes=5.0):
+        p = quiet_by_stage(blocks=[{'stage': 'N2', 'minutes': 1.0, 'sw_density': 0.0},
+                                   {'stage': 'N3', 'minutes': minutes, 'sw_density': density}])
+        p['stage_waves']['N3']['train_share'] = share
+        p['stage_waves']['N3'].update(d_neg_sd_s=0.15, d_pos_sd_s=0.2)
+        d = S.generate(p)
+        return d['truth'].sort_values('start_s').reset_index(drop=True), d
+    for share in (0.0, 0.5, 1.0):
+        sw, d = waves(share)
+        assert len(sw) == 100 and (sw['stage'] == 'N3').all() and d['warnings'] == []
+        assert (sw['start_s'] >= 60.0).all() and (sw['end_s'] <= d['data'].shape[1] / d['sfreq'] - S.EDGE_S).all()
+        assert (sw['start_s'].to_numpy()[1:] >= sw['end_s'].to_numpy()[:-1] - 1e-9).all()
+        in_trains = (sw['train_id'] > 0).mean()
+        if share == 0.0:
+            assert in_trains == 0
+        elif share == 1.0:
+            assert sw['train_id'].nunique() == 1 and list(sw['train_pos']) == list(range(1, 101))
+        else:
+            assert 0.4 < in_trains < 0.85
+            for _, train in sw[sw['train_id'] > 0].groupby('train_id'):
+                assert list(train['train_pos']) == list(range(1, len(train) + 1))
+                gaps = train['start_s'].to_numpy()[1:] - train['end_s'].to_numpy()[:-1]
+                assert (gaps < 0.3).all()                          # |N(0, 0.05 s)|: no pause inside a train
+    # too many waves for the block: the ones that fit, said
+    sw, d = waves(0.0, density=80.0, minutes=1.0)
+    assert 0 < len(sw) < 80 and 'could not be placed' in d['warnings'][0]
+    assert sw['end_s'].max() <= d['data'].shape[1] / d['sfreq'] - S.EDGE_S
+
+
+def test_waves_by_stage_draw_their_laws():
+    p = S.scenario_params('Younger adult (ANPHY)')
+    p.update(montage='32 electrodes', blocks=[{'stage': 'N3', 'minutes': 30.0, 'sw_density': 40.0}])
+    d = S.generate(p)
+    sw = d['truth']
+    law = p['stage_waves']['N3']
+    logs = np.log(sw['ptp_ref_uV'])
+    assert np.exp(np.median(logs)) == pytest.approx(law['ptp_uV'], rel=0.05)
+    assert logs.std() == pytest.approx(law['ptp_log_sd'], rel=0.08)
+    assert sw['d_neg_s'].mean() == pytest.approx(law['d_neg_s'], abs=0.02)
+    assert (sw['train_pos'] > 1).mean() == pytest.approx(law['train_share'], abs=0.05)     # follows the previous one
+    assert sw['spread_cm'].between(*S.SPREAD_RANGE_CM).all()
+    # the origins on the scalp around Fz, 4 cm left-right drawn in the tangent plane (a little less once brought back
+    # onto the sphere, more so as the 13 cm front-back pull the points away)
+    origins = sw[['origin_x_m', 'origin_y_m', 'origin_z_m']].to_numpy()
+    assert np.allclose(np.linalg.norm(origins - S.HEAD_CENTRE_M, axis=1), S.HEAD_RADIUS_M)
+    assert 0.02 < origins[:, 0].std() < 0.04
+    assert np.linalg.norm(S.on_scalp(origins.mean(axis=0)) - S.on_scalp(S.POSITIONS['Fz'])) < 0.01
+    # propagation: a channel far from the origin sees the trough later
+    ch = d['truth_channels']
+    first = ch[ch['event_id'] == sw['event_id'].iloc[0]].set_index('channel')
+    assert first.loc['O1', 'delay_s'] > first.loc['Fz', 'delay_s']
+
+
+def test_changing_the_waves_by_stage_keeps_the_rest():
+    """A median amplitude or a ratio changed: the same waves at the same places with the same durations, and the
+    signal changes by the waves only (the draws do not depend on the values)."""
+    p = S.scenario_params('Younger adult (ANPHY)')
+    a = S.generate(p, max_minutes=4)
+    changed = copy.deepcopy(p)
+    changed['stage_waves']['N3']['ptp_uV'] = 120.0
+    changed['stage_waves']['N2']['d_neg_sd_s'] = 0.05
+    b = S.generate(changed, max_minutes=4)
+    n3 = a['truth']['stage'] == 'N3'
+    assert np.array_equal(a['truth'].loc[n3, 'start_s'], b['truth'].loc[n3, 'start_s'])
+    assert np.allclose(b['truth'].loc[n3, 'ptp_ref_uV'] / a['truth'].loc[n3, 'ptp_ref_uV'],
+                       120 / S.STAGE_WAVES['N3']['ptp_uV'])
+    n = a['data'].shape[1]
+    ev_a = S.render_events(a['truth'], a['truth_channels'], a['ch_names'], a['sfreq'], n)
+    ev_b = S.render_events(b['truth'], b['truth_channels'], b['ch_names'], b['sfreq'], n)
+    assert np.allclose(a['data'] - b['data'], ev_a - ev_b, atol=1e-9)
+
+
+def test_fast_spindles_where_they_are_set():
+    """N2 with spindles only: the fast ones (13-15 Hz) largest at Pz when set there, at Cz as before."""
+    from scipy.signal import welch
+
+    def fast_power(origin):
+        p = S.complete_params({'montage': '32 electrodes', 'background': 'by stage', 'white_uV': 0.0,
+                               'fast_spindle_origin': origin, 'blocks': [{'stage': 'N2', 'minutes': 2.0}]})
+        p['stage_background']['N2'].update(bg_uV=0.0, theta_uV=0.0, beta_uV=0.0, spindle_density=20.0,
+                                           distractor_density=0.0)
+        d = S.generate(p)
+        out = {}
+        for name in ('Cz', 'Pz'):
+            f, pxx = welch(channel(d, name), d['sfreq'], nperseg=512)
+            out[name] = pxx[(f >= 13.5) & (f <= 14.5)].mean()
+        return out
+    parietal, central = fast_power('Pz'), fast_power('Cz')
+    assert parietal['Pz'] > 2 * parietal['Cz'] and central['Cz'] > 2 * central['Pz']

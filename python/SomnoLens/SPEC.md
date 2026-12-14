@@ -89,6 +89,7 @@ tests/                                         # pytest suite: the Voila noteboo
 ├── outside_chain.py / refactor_check.py       # scripts: what the chain does not run + before / after
 │                                              # comparison of a code move into a library
 ├── score_edf_equivalence.py                   # script: tool 3bis against python/Score_EDF (run by hand)
+├── slowwave_calibration.py                    # script: the lab's generator against real nights (run by hand)
 ├── test_*.py                                  # golden, known answers, tools 1/3/4, variants, invariants, notebooks execute,
 │                                              # the environment files
 └── golden/synthetic/ (versioned), golden/real/ (git-ignored: real participant data)
@@ -521,6 +522,12 @@ test must point it at a copied `preproc_epo`.
   and Score_EDF's epochs scored the way tool 3bis does (an epoch a model did not predict left out) must give tool 3bis's
   metrics; tool 3bis's tables are mapped back to Score_EDF's names (its comparison is in the SomnoLens layout since
   2026-11-23).
+- `slowwave_calibration.py` (a script, run by hand with the `somnolens` python): the slow-wave lab's generator against
+  real nights (*Tool descriptions → Lab*, *The calibration on real nights*). `extract` (each night of a study with its
+  cleaning matrices at 125 Hz, high-passed at 0.1 Hz, int16, in a work folder out of OneDrive: about 16 GB for ANPHY's
+  29 nights), `measure` (the measures of each real night, about 2 min each, 3 at a time), `simulate` (a scenario or a
+  JSON of settings, 4 nights of 104.5 min on the 32-electrode cap, its stages in the shares of the real nights), `compare` (the real nights of one half, `adjust` or
+  `check`, or `all`, against groups of simulated nights: three tables and a figure in the work folder).
 - `test_autoscoring_metrics.py` (quick, markers `tool3bis`, `tool0`): `autoscoring_lib.agreement_metrics`, a nap worked
   by hand (macro-F1 0.875 over the expert's two stages, 0.583 with the union), a single-stage night (κ undefined or 0,
   MCC 0, flagged, the note of the metrics table), MT / `?` left out, equality with sklearn when every stage is present,
@@ -4086,12 +4093,13 @@ own folder.
   the decisions of tools 8 / 8bis, the summaries, the agreement between methods and the figures of section 6 (the
   trace with the signal a method detects on).
 
-**The generator** (`slowwave_sim_lib`, `LIB_VERSION` 3):
+**The generator** (`slowwave_sim_lib`, `LIB_VERSION` 4):
 - **Montages**: *PSG* (F3, C3, O1 + M1, M2) or the Brain Products 32-channel cap (TP9 / TP10 as the mastoids), positions
   from MNE's `colin27_1005`. Default 256 Hz.
 - **Spatial model**: every source (a slow wave, a rhythm, a spindle, a blink) has an origin and a Gaussian spread, its
-  amplitude falls with the distance. The mastoids are electrodes like the others. A *global* wave starts around FCz
-  (`origin_jitter_cm`, 1 cm), its spread set so that a mastoid sees `mastoid_fraction` (0.25) of what F3 sees; a *local*
+  amplitude falls with the distance. The mastoids are electrodes like the others. A *global* wave starts around
+  `sw_origin` (a midline electrode, `MIDLINE`; FCz by default and in the datasets written before version 4,
+  `origin_jitter_cm`, 1 cm), its spread set so that a mastoid sees `mastoid_fraction` (0.25) of what F3 sees; a *local*
   wave (`local_share`, 0 by default) around a random electrode of the cap but the mastoids (3 cm). Optional propagation
   (`speed_m_s`, 0). Potentials against a point at infinity (the *ideal* reference: each method re-references anyway) or
   against a `recording_reference` electrode, subtracted from every channel and not written.
@@ -4101,7 +4109,28 @@ own folder.
   elsewhere two quarter-sines) then a positive half-sine (`sw_d_pos_s`, height `sw_ratio` × the depth). Each wave draws
   each measure from a normal law (the mean and the SD between waves), kept within limits (PTP ≥ 1 µV, ratio ≥ 0,
   half-waves ≥ 0.05 s, trough position 0.15-0.85). The SD is not a bound: a third of the waves lie beyond the mean ± SD,
-  and the origin jitter moves what F3 shows by about ±10 %.
+  and the origin jitter moves what F3 shows by about ±10 %. Version 4, both modes: the negative half-wave raised to
+  `sw_sharpness` (a narrower trough, the same depth and zero crossings), the positive one to `sw_pos_sharpness`, its peak
+  at `sw_pos_peak` of it (a time warp); 1, 1, 0.5 = the former waves, as written (`wave_template`). The truth carries them
+  per wave (`sharpness`, `pos_sharpness`, `pos_peak`), so `render_events` rebuilds every wave.
+- **Slow waves by stage** (version 4, `slow_waves` = `'by stage'`, `'uniform'` = the one law above): the table
+  `stage_waves` (`STAGE_WAVES`, rows `STAGE_WAVE_ROWS`, stages in columns, completed value by value); the waves per
+  minute stay in the night structure (the blocks). Each wave draws its PTP and ratio from a **log-normal** law (median,
+  SD of the log: many small waves, a few large, no gap between them), its half-waves (kept within `HALF_WAVE_RANGE_S`,
+  0.1-2 s) and trough position from a normal law drawn through its inverse (`_truncated_normal`: exactly one uniform draw
+  per value, so the next draws do not move when a value changes). **Placement in order**: a wave follows the previous one
+  at once (a train, jitter `train_gap_sd_s`) with the chance `train_share` of its stage, after a pause otherwise; the
+  pauses are exponential and share the block's free time, one pause's worth left at its end; the waves that do not fit
+  in the block are left out, said in the warnings. A global wave starts **on the scalp** (`on_scalp`: the sphere
+  `HEAD_CENTRE_M` / `HEAD_RADIUS_M` that fits the electrodes, within 3 mm of the 10-20 ones) around the point under
+  `sw_origin`, offset by `origin_sd_lr_cm` left-right and `origin_sd_ap_cm` front-back in the plane tangent to the
+  scalp there, then brought back onto the sphere (`scalp_offset`: a large offset lands closer than its length, 13 cm
+  about 9 cm away along the scalp), with a spread of its own (log-normal around `sw_spread_cm`, SD of the log
+  `sw_spread_log_sd`, kept within `SPREAD_RANGE_CM`, 5-25 cm); `sw_ptp_uV` of the table = what F3 shows in linked
+  mastoids for a wave from that point with the median spread. A local wave: around an electrode of the cap
+  (`origin_jitter_cm`, the same way). The
+  distractors draw from their stage's law, scaled. Every draw of a block comes from the slow-wave stream, in a fixed
+  order.
 - **Placement**: *isolated* (a minimal gap), *trains* (3 to 6 waves in a row, a jitter between them) or *mixed* (a
   share in trains). **Distractors**: smaller, faster delta waves (0.3 × the amplitude, 0.5 × the durations), in the truth
   as `distractor`. **Artefacts**: blinks in W, sweat drifts, movement bursts, in the truth as `artefact`.
@@ -4124,25 +4153,71 @@ own folder.
   the noise's RMS set so that its power at 2 Hz stays the uniform background's: louder, it made waves of its own (Carrier's
   precision fell to 0.65) and hid the effect of a fixed threshold in older adults. To check against real recordings.
   `bg_spatial_corr`, `white_uV` and the distractors' amplitude and duration factors are one value for every stage.
+  Version 4 adds two rows: `bg_exponent_high`, the exponent above `KNEE_HZ` (12 Hz, a smooth bend, `_two_slopes`: the
+  real spectra bend there, which one exponent cannot give; a table without it keeps the stage's `bg_exponent`, one slope
+  and exactly the former law) and `bg_floor_hz` (the noise flat below it, 1 Hz = `STAGE_NOISE_FLOOR_HZ` absent); and
+  `fast_spindle_origin` (Cz absent, Pz on the real nights). The page's exponent above 12 Hz follows the exponent while
+  both are the same.
 - **Random streams**: one seed split into nine streams (background, alpha, spindles, slow waves, distractors, artefacts,
   trough positions, theta, beta), so changing the slow waves keeps the background (a sweep compares like with like). By
   stage, each noise source and each electrode draws from its own spawned stream: a recording-reference electrode added
   last leaves the montage's noise as it is.
 - **Versions: a dataset regenerates identically from its JSON** (the Run regenerates every dataset instead of reading its
   EDF). 1: the first. 2: the trough position (drawn from the 7th stream only when its SD is above 0). 3: the background by
-  stage (a JSON without `background` means `'uniform'`). A change of the generator is gated by a setting whose absence
-  means the former behaviour, and the tests hold fingerprints of version-1 and version-2 datasets taken before each change.
-- **Scenarios** (`SCENARIOS`, each with its source, the background by stage): *Younger adult* (Muehlroth 2019: PTP ~123 µV,
-  ~3.8 /min of NREM: N2 2.1 and N3 5.8 /min on one 45 min cycle), *Older adult* (PTP ~75 µV, ~3.6 /min, 1.5 min of N3),
-  *No slow waves* (negative control), *Trains in N3*, *Isolated waves in N2*, *Wake local sleep* (Andrillon 2021, 32
-  electrodes, local waves). Only the two adult scenarios come from measured values.
+  stage (a JSON without `background` means `'uniform'`). 4: the slow waves by stage, the shape, the origin, the two
+  slopes and floor of the noise, the fast spindles, the targets (each absent = the former behaviour). A change of the
+  generator is gated by a setting whose absence means the former behaviour, and the tests hold fingerprints of two
+  datasets of each former version (1, 2, 3) taken before each change (the truth columns added since left out).
+- **Scenarios** (`SCENARIOS`, each with its source, the background by stage), in the menu's order: *Younger adult
+  (ANPHY)* (version 4, calibrated on 22 real nights, below; chosen when the page opens), *Older adult (ANPHY)* (the same
+  with Muehlroth's age differences: amplitudes × 75 / 123, densities × 3.6 / 3.8, half-waves × 0.79 / 0.78, the night of
+  Older adult; `_older_waves`), *Younger adult* (Muehlroth 2019: PTP ~123 µV, ~3.8 /min of NREM: N2 2.1 and N3 5.8 /min
+  on one 45 min cycle), *Older adult* (PTP ~75 µV, ~3.6 /min, 1.5 min of N3), *No slow waves* (negative control), *Trains
+  in N3*, *Isolated waves in N2*, *Wake local sleep* (Andrillon 2021, 32 electrodes, local waves, targets of 20 µV). The
+  ANPHY scenarios and the two adult ones come from measured values; the four others are first guesses.
+- **The targets** (`target_ptp_uV`, 0 = every wave, the default and the datasets written before; 75 µV in the ANPHY
+  scenarios, the AASM criterion; 20 µV in *Wake local sleep*): used by the scoring only (below), the signal does not
+  depend on it. Decided with the user on 2026-12-14 (D1, D2 of the calibration plan): with every size of wave in the
+  truth, every wave a target would blame the methods for waves of 20 µV.
+- **The calibration on real nights** (2026-12-11 to 12-14, `tests/slowwave_calibration.py`, run by hand): the open
+  ANPHY-Sleep database (Wei et al. 2024, CC0, 29 healthy adults aged 23 to 44, 83 EEG at 1000 Hz), the authors'
+  cleaning matrices applied per (epoch, channel) (their rows follow the EDF file's channel order, checked on the signal),
+  22 participants kept (left out: EPCTL05, its matrix a copy of EPCTL04's; 06 and 08, the user's choice; 14, 16 and 23,
+  frontal electrodes popping without marks; 18, massive drifts in N2: signs of bad signal only, never the size of the
+  waves). The same measures on real and simulated nights (F3 against linked mastoids): the waves per minute by PTP (the
+  lab's inventory), what YASA Carrier, inventory + top 10 %, Arthur's ex-Gaussian, Andrillon 2021 and Muehlroth 2019
+  keep, the shape of the waves of 75 µV and more, the time to the next wave, Muehlroth's average waves, the depth of the
+  waves along the scalp, the propagation speed, the spectra by stage, the spindles. Half of the participants adjusted the
+  values (`halves`: one in two by id), the other half checked them. What the real nights said: the generator of
+  version 3 copied what Muehlroth's method detects (2.1 and 5.8 /min), not the signal: real N3 holds 26.5 waves of 75 µV
+  and more per minute on F3 (5.3 in version 3), with no gap between small and large waves, in trains (the next one 1 to
+  1.25 s later most often), with a narrower trough, durations twice as variable, a louder background with a bend near
+  12 Hz, origins spread widely around Fz and a propagation of about 2.5 m/s. A caution: the real epochs with their
+  phases shuffled (same spectrum, no wave) hold as many waves of 75 µV, only those of 200 µV and more go clearly beyond
+  chance: below about 100 µV a slow wave and a fluctuation of the delta activity cannot be told apart on one channel.
+  How the values were set: the waves of each stage by hand, then the noise of each stage fitted on the real spectra once
+  the waves were set (`fit-noise`: the noise's RMS is that of its whole spectrum, a slope changed by hand moves its
+  power everywhere), the night simulated with the stages in the shares of the real nights (Andrillon's top 10 % is
+  taken over the whole night). **Result on the checking half** (11 nights that set nothing; F3, the simulated median
+  against the real median [quartiles], per min): N3 waves of 75 µV and more 25.6 against 27.4 [18.1-33.7], YASA Carrier
+  17.5 against 15.7, Arthur 21.1 against 24.0, Andrillon 47.9 against 46.1, Muehlroth 9.6 against 8.7, the shapes
+  (negative half-wave, period, ratio, trough position) within the quartiles; N2 waves of 75 µV and more 4.0 against 5.7
+  [4.3-6.4], Carrier 2.5 against 2.3, Andrillon 14.1 against 14.0, Muehlroth 1.7 against 1.9; W, N1 and REM 20 to 30 %
+  short of the waves of 40 µV and more and of Arthur's count, Andrillon's within the quartiles; the depth of the waves
+  along the scalp within 0.05 of the real one from Pz to O1; the propagation 2.0 to 2.3 m/s against 1.7 to 2.4. **Not
+  reproduced**:
+  Arthur in N2 (5.3 against 11.5: the real medium waves of 40 to 75 µV are often short, under 0.25 s, while the
+  simulated ones last as long as the large ones, so the mode of Arthur's ex-Gaussian fit and its threshold are
+  higher); the depth at Fp1 (0.84 against 0.97 of F3) and from C3 to CP1 (0.07 to 0.16 too deep): the real map is
+  flatter at the front than a Gaussian around Fz; the spindles (too many slow ones at Fz, too few fast ones at Pz: they are half
+  slow and half fast); the large waves of wake (eye and body movements, left to the artefacts).
 - **Files** (`write_dataset`, the JSON written last = the dataset is complete): `<name>.edf` (edfio, a range of at
   least ±500 µV), `<name>_Hypnogram_remapped.txt`, `<name>_truth.tsv` (one row per event: kind `sw` / `distractor` /
   `artefact`, subtype, extent, train, stage, origin, spread, the times at the origin, durations, amplitude, ratio, trough
-  position, PTP on F3 in linked mastoids), `<name>_truth_channels.tsv` (event × electrode: gain, delay, start, trough
-  time), `<name>.json` (the settings, the library version, the counts, the warnings). `signal_gb` gives a dataset's size
-  before generating it: the page says it under the cycles and warns from `MEMORY_NOTE_GB` (0.5 GB; simulating takes about
-  `MEMORY_PEAK_FACTOR` = 3 times the signal, measured).
+  position, PTP on F3 in linked mastoids, the shape of version 4), `<name>_truth_channels.tsv` (event × electrode: gain,
+  delay, start, trough time), `<name>.json` (the settings, the library version, the counts, the warnings). `signal_gb`
+  gives a dataset's size before generating it: the page says it under the cycles and warns from `MEMORY_NOTE_GB` (0.5
+  GB; simulating takes about `MEMORY_PEAK_FACTOR` = 3 times the signal, measured).
 
 **The methods** (`slowwave_lib`). A method = a re-reference + a **detector** (finds candidate waves) + a **selection
 rule** (keeps some). Detectors: `yasa` (`yasa.sw_detect`, presets `YASA_PRESETS`), `inventory` (Claudia's
@@ -4184,11 +4259,18 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
 - **Matching**, per channel, one to one, the closest first: a detection hits an injected slow wave when its negative peak
   lies within ±tolerance of the wave's (150 ms by default); otherwise it is counted on a distractor, an artefact (inside
   its window ± tolerance) or the background.
-- **Metrics** per method × dataset × channel, and `all` (`METRIC_COLUMNS`): recall, precision, F1, true and detected
-  densities, timing (median |Δt| and bias), measured / true PTP, negative half-wave and slopes (medians over the hits),
-  detections on distractors, on artefacts, on the background (and per minute). No specificity: a continuous signal has no
-  countable negatives. Reading them: the precision depends on what the truth calls a slow wave (the distractors are
-  not), the recall on the scenario's amplitudes, and detected / true density = recall / precision.
+- **Targets and neutral waves** (version 4, decision D1 of the calibration): a target = a slow wave whose true PTP on the
+  channel, in the method's reference, reaches the dataset's `target_ptp_uV`. A detection is paired with the closest slow
+  wave, a target or not: on a smaller one its match is `small_wave`, neither a hit nor a false alarm, out of the
+  precision; a missed small wave is not a miss. 0 = every wave a target (a dataset written before version 4 scores as
+  it did).
+- **Metrics** per method × dataset × channel, and `all` (`METRIC_COLUMNS`): recall, precision, F1, true (targets) and
+  detected densities, timing (median |Δt| and bias), measured / true PTP, negative half-wave and slopes (medians over the
+  hits), detections on distractors, on artefacts, on the background (and per minute), the target (`target_ptp_uV`), the
+  neutral waves (`n_small`) and the detections on them (`on_small`). No specificity: a continuous signal has no
+  countable negatives. Reading them: the precision depends on what the truth calls a slow wave (the distractors and the
+  small waves are not), the recall on the scenario's amplitudes, and detected / true density = recall / precision when
+  no detection falls on a small wave.
 - **Figures**: recall by true PTP (one panel per philosophy, the 75 and 140 µV lines), the average detected waves vs the
   injected ones, method × dataset tables, recall per channel (a topography on 32 electrodes, bars on PSG), each metric
   against a swept setting. Colours: a method's place in its philosophy group (`method_colors`).
@@ -4199,11 +4281,14 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
 1. **Lab folder**.
 2. **Generator**: 2.1 montage, recording reference, scenario (its source under it); 2.2 *Night structure* (one grid per
    cycle, a stage menu and a × per column, *Add a stage*, *Remove cycle*, *Add a cycle*; under them the night's length,
-   the size of its signal, a wrong value as it is typed); 2.3 *Slow waves* (the Mean / SD between waves table with a short
-   description per row and a drawing of the mean wave beside it, `plot_wave_shape`, redrawn when a mean changes;
-   placement; local waves); 2.4 *Background* (*by stage*: the stage table; *the same in every stage*: the single settings,
-   shown for a dataset loaded from versions 1-2); 2.5 *Distractors and artefacts*; *Advanced* (mastoid fraction, origin
-   jitter, propagation, sampling rate, seed); 2.6 *Preview*, on demand: **Preview** simulates the whole dataset *Add
+   the size of its signal, a wrong value as it is typed); 2.3 *Slow waves* (the menu *by stage* / *the same in every
+   stage*; by stage the table of the laws, stages in columns, with the origin's SDs and the spread; else the Mean / SD
+   between waves table with a short description per row and the placement; beside the table a drawing redrawn when a
+   value changes, `plot_wave_shape`: the mean wave, by stage the median wave of each stage of the night holding slow
+   waves, `plot_stage_wave_shapes`; the sharpness, the origin of the global waves, local waves, the **target**); 2.4
+   *Background* (*by stage*: the stage table and where the fast spindles are; *the same in every stage*: the single
+   settings, shown for a dataset loaded from versions 1-2); 2.5 *Distractors and artefacts*; *Advanced* (mastoid
+   fraction, origin jitter, propagation, sampling rate, seed); 2.6 *Preview*, on demand: **Preview** simulates the whole dataset *Add
    dataset* would write. A first image: the hypnogram, the channel's multitaper hypnospectrogram (computed once per preview
    and channel), the injected events, the trace of a window (fixed ±150 µV scale), a window slider (5-120 s) and a start
    slider redrawing it alone. The window's place on the night is a **cursor** through the hypnogram, the
@@ -4212,22 +4297,27 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
    hypnospectrogram, among the coloured marks, under which it is drawn), a triangle above the hypnogram, the start of the
    window in the title (`slowwave_compare_lib.draw_night_cursor`, the real mode's trace too). A second image of summaries: the injected waves aligned on their trough, the trough-locked
    time-frequency map (Morlet 2-30 Hz, dB against the stages holding slow waves, `RdBu_r`), the topography (or bars), the
-   PSD with tool 6's frequency bands and Hz ticks, histograms of the true PTP, the negative half-wave and the true slopes.
+   PSD with tool 6's frequency bands and Hz ticks, histograms of the true PTP (the 75 and 140 µV lines, the dataset's
+   target in black), the negative half-wave and the true slopes.
    A setting changed since the preview is said in orange above the button.
 3. **Datasets**: *Add dataset*, *Add sweep datasets* (one dataset per value of one setting, `<name>_<setting>_<value>`;
-   the cells of the stage table are not swept, and by stage the menu leaves out the uniform background's settings), the
-   list of the lab folder (*Load its settings*, *Remove datasets* after a confirmation).
+   the cells of the stage tables are not swept, and the menu leaves out the settings the page's choices leave unused:
+   the uniform background's by stage, the one law of slow waves by stage, the spatial settings of the slow waves by
+   stage with one law; the setting chosen is kept while it stays offered, else *PTP on F3*, else the target), the list
+   of the lab folder (*Load its settings*, *Remove datasets* after a confirmation; each dataset named with its montage,
+   length, scenario, sweep and target).
 4. **Methods**: the groups by philosophy; under each ticked method a closed **Values** box (its thresholds and bands at
    its paper's values, min and max side by side, a changed value said in its title, **Paper values**); YASA's Preset menu
    in its box, its line named *YASA* with the preset beside it; **Add a variant** under each shown method, **Remove** on a
    variant; *Other methods*; *Tick all* / *Untick all* on the shown methods; the tolerance; the catalogue table;
    *Advanced*: one reference or one scope of the relative rules for every method.
 5. **Run**: 5.1 the datasets to compare (all ticked when the lab folder is picked, a dataset added later ticked, each
-   row naming the runs that already compared it the same way: informative only); 5.2 the run regenerates each ticked
+   row naming the runs that already compared it the same way, and its target: informative only); 5.2 the run regenerates each ticked
    dataset from its JSON (a dataset written by another version is said in the log), runs every ticked method (a failure
    is recorded, the others go on) and writes `results/<run>/`: `settings.json` (datasets, methods, tolerance, `overrides` =
    the changed values only, `variants`, library version), `metrics.tsv` (the data before the report),
-   `detections/<dataset>__<method>.tsv`, `figures/`, `report.html`. A min above its max is refused at Run, the method and
+   `detections/<dataset>__<method>.tsv`, `figures/`, `report.html` (its introduction gives each dataset's target). A min
+   above its max is refused at Run, the method and
    the value named.
 
 6. **Real recordings** (phase 6, 2026-12-03; `slowwave_real_lib`), the methods of section 4 (values, presets, variants):
@@ -4706,20 +4796,23 @@ starts from `_all-epo.fif` as tool 9 does (user request, 2026-11-05).
 
 ### Slow-wave lab: follow-ups (TODO)
 
-- **Calibrate the generator on real nights** (the real mode, section 6 of the lab, gives the measures): the trough
-  position ((trough − start) / negative half-wave, in the measures figure), the densities per stage for the scenarios,
-  the background by stage (a real hypnospectrogram beside a simulated one). No run on real data without asking first.
-- **Where the slow waves start** (asked 2026-12-02): today a global wave starts around FCz (± 1 cm) and a local one around
-  any electrode of the cap. Wanted: a setting for the origin of the global waves and a region for the local ones
-  (frontal, central, parietal, occipital).
+- **Calibrate the generator on real nights**: done on 2026-12-14 on ANPHY (version 4, *The generator* above,
+  `tests/slowwave_calibration.py`). Left: other nights (older adults, a PSG montage) through the same script; whether the
+  measures of the real mode (section 6) should give the calibration's figures for a study.
+- **Where the slow waves start** (asked 2026-12-02): the origin of the global waves is a setting since version 4
+  (`sw_origin`, a midline electrode) and by stage their spread around it (`origin_sd_lr_cm`, `origin_sd_ap_cm`). Left: a
+  region for the local ones (frontal, central, parietal, occipital).
 - **A slow-wave shape closer to physiology** (asked 2026-12-02, reference: Andrillon et al. 2021, Fig. 2a-b, the average
-  wake and sleep slow waves and their topographies): a sleep slow wave starts from a positive deflection before its
-  trough (about +20 µV, 0.1 s before), then a steep descent (to about −55 µV) and a slower return to a positive phase near
-  0.6 s; a wake slow wave is small (about −12 µV) and sharp, a brief positive peak right before a fast descent; the
-  topography is central in wake, broadly frontal in sleep. Today the template starts at a down-going zero crossing from a
-  flat line with an angle (a little broadband power at its start on the trough-locked map). To settle then: a positive
-  phase before the trough (its height and duration, mean and SD between waves), an asymmetric return, scenario values
-  read on the published averages. As every generator change: a new version, the former datasets regenerating identically.
+  wake and sleep slow waves and their topographies): version 4 narrows the trough (`sw_sharpness`) and moves the positive
+  peak (`sw_pos_peak`); on the real nights the positive deflection before the trough comes from the waves before it (in
+  N3 the waves come in trains: the generator gives it so, its average waves match the real ones); in N2 it is small (+5
+  µV before a trough of −160). Left: the wake slow waves (small and sharp, a brief positive peak right before a fast
+  descent, a central topography), and whether an isolated wave needs a positive phase of its own before its trough.
+- **A sweep of the amplitude of every stage** (version 4): the laws by stage are cells of a table, not swept; a factor on
+  every median PTP (as the blocks' amplitude factor, for the whole night) would sweep the age effect.
+- **What the calibration did not reproduce** (*The calibration on real nights* above): a duration that follows the
+  amplitude (the medium waves shorter than the large ones: a correlation between the log PTP and the half-waves, per
+  stage, would bring Arthur's threshold in N2 down), a share of slow spindles per stage, a map flatter at the front.
 - **An algorithm editor**: every parameter of a detector and of a rule (filter type and order, resampling, ...), beyond
   the thresholds and bands of the Values boxes (asked 2026-12-02).
 - **Sweeps over a cell of the stage background table** (the sweep menu takes the single settings only).

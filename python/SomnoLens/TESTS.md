@@ -487,17 +487,32 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   two datasets of each former version of the generator were fingerprinted before each change and must regenerate bit for
   bit.
 - **The background by stage**: the aperiodic slope steeper in N3 than in N2 and in wake, more high frequencies awake,
-  the spindles in N2 on F3, theta in REM, alpha on O1 awake; no jump or dip of the noise at a stage change.
+  the spindles in N2 on F3, theta in REM, alpha on O1 awake; no jump or dip of the noise at a stage change; a second
+  slope above 12 Hz where set (one exponent gives exactly the former noise); the fast spindles largest where they are set.
+- **The slow waves by stage** (calibrated on real nights): a wave of the median of its stage has its amplitude on F3, its
+  trough and positive peak where the truth says, starts on the scalp under its origin, and the truth rebuilds the signal
+  sample for sample; the waves of a block stay in it, in order and without overlapping, all in one train, none, or the
+  share asked, and the ones that do not fit are said; over many waves the amplitudes, durations, trains and origins
+  follow their laws; changing a value of the table moves no wave; the sphere of the scalp fits the electrodes; the
+  sharper trough keeps the depth and the zero crossings; the two scenarios of the real nights (the older one = the
+  younger one with the age differences of Muehlroth's papers), and the former scenarios with every wave a target.
 - **The detectors and rules**: each detector finds clean waves at their place; each selection rule keeps what it should on
   small tables worked by hand (the top 20 % gives exactly Claudia's former p80); a value changed in the page reaches its
   detector or rule, and the papers' values give what the methods gave before; a variant is scored like its method with
   its own values; every method has its own short name for the figures, on one line (a variant's carries its number).
-- **The scoring**: the matching, the metrics and the true slopes on hand-made cases; and a published result reproduced:
-  on whole simulated nights, a fixed 75 µV threshold loses many of the older adults' waves while the 1.25 × mean rule
-  does not (Muehlroth & Werkle-Bergner 2020).
-- **The page**, driven as a user would (standard level): the night in cycles, the background menu, the preview, datasets
-  and a sweep written, the datasets to compare, a changed value said and refused when wrong, YASA presets and variants
-  compared side by side, the run's tables and settings.
+- **The scoring**: the matching, the metrics and the true slopes on hand-made cases; a slow wave under the dataset's
+  target is neither found nor missed, a detection on it counted apart and out of the precision (on a hand-made case and
+  on a night of the real nights' scenario, which with every wave a target counts them all); and a published result
+  reproduced: on whole simulated nights, a fixed 75 µV threshold loses many of the older adults' waves while the 1.25 ×
+  mean rule does not (Muehlroth & Werkle-Bergner 2020).
+- **The page**, driven as a user would (standard level): the scenario of the real nights chosen at opening (its table by
+  stage, its target, the sweep menu without the settings it leaves unused), a cell of the table drawn at once, the
+  exponent above 12 Hz following the exponent, the night in cycles, the background menu, the preview, datasets and a
+  sweep written, the datasets to compare (each with its target), a changed value said and refused when wrong, YASA
+  presets and variants compared side by side, the run's tables and settings, a dataset of the real nights' scenario
+  scored with its neutral waves.
+- **Against real nights**, by hand (`tests/slowwave_calibration.py`): the open ANPHY nights and simulated ones measured
+  the same way, half of the participants to adjust the scenario, the other half to check it.
 - **The real mode** (section 6), on small studies the tests write from simulated nights: a recording resampled by
   chunks gives what a resampling of the whole night gives; running the methods one channel at a time (to keep the memory
   low) gives exactly the detections of a run on every channel at once; without two mastoids, every method runs on the
