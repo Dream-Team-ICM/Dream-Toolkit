@@ -4186,31 +4186,45 @@ own folder.
   frontal electrodes popping without marks; 18, massive drifts in N2: signs of bad signal only, never the size of the
   waves). The same measures on real and simulated nights (F3 against linked mastoids): the waves per minute by PTP (the
   lab's inventory), what YASA Carrier, inventory + top 10 %, Arthur's ex-Gaussian, Andrillon 2021 and Muehlroth 2019
-  keep, the shape of the waves of 75 µV and more, the time to the next wave, Muehlroth's average waves, the depth of the
-  waves along the scalp, the propagation speed, the spectra by stage, the spindles. Half of the participants adjusted the
-  values (`halves`: one in two by id), the other half checked them. What the real nights said: the generator of
+  keep, the shape of the waves of 75 µV and more, the time to the next wave, how the large waves follow each other
+  (`train_table`), Muehlroth's average waves, the depth of the waves along the scalp, the propagation speed, the spectra
+  by stage, the spindles. Arthur's ex-Gaussian and Andrillon 2021 were made for the slow waves of wake: shown, never a
+  criterion (the user, 2026-12-14); the criteria are the counts by PTP, YASA Carrier and Muehlroth. Half of the
+  participants adjusted the values (`halves`: one in two by id), the other half checked them. What the real nights said:
+  the generator of
   version 3 copied what Muehlroth's method detects (2.1 and 5.8 /min), not the signal: real N3 holds 26.5 waves of 75 µV
   and more per minute on F3 (5.3 in version 3), with no gap between small and large waves, in trains (the next one 1 to
   1.25 s later most often), with a narrower trough, durations twice as variable, a louder background with a bend near
-  12 Hz, origins spread widely around Fz and a propagation of about 2.5 m/s. A caution: the real epochs with their
+  12 Hz, origins spread widely around Fz and a propagation of about 2.5 m/s. In N3 their density alone puts the large
+  waves in trains (the next large one within 1.5 s: 49 %, as many as with their troughs placed at random in their
+  epoch); in N2 they follow each other more than their count per epoch explains (a large wave followed at once by
+  another large one: 27 % against 10 % for the share of large waves in its epoch; 58 % alone, 23 % in pairs, 17 % in
+  threes or more): trains, hence `train_share` 0.45 in N2 (2026-12-14, after the first check: 0.15 gave 10 % of next
+  large waves within 1.5 s against 26 % on the real nights). A caution: the real epochs with their
   phases shuffled (same spectrum, no wave) hold as many waves of 75 µV, only those of 200 µV and more go clearly beyond
   chance: below about 100 µV a slow wave and a fluctuation of the delta activity cannot be told apart on one channel.
   How the values were set: the waves of each stage by hand, then the noise of each stage fitted on the real spectra once
   the waves were set (`fit-noise`: the noise's RMS is that of its whole spectrum, a slope changed by hand moves its
   power everywhere), the night simulated with the stages in the shares of the real nights (Andrillon's top 10 % is
-  taken over the whole night). **Result on the checking half** (11 nights that set nothing; F3, the simulated median
-  against the real median [quartiles], per min): N3 waves of 75 µV and more 25.6 against 27.4 [18.1-33.7], YASA Carrier
-  17.5 against 15.7, Arthur 21.1 against 24.0, Andrillon 47.9 against 46.1, Muehlroth 9.6 against 8.7, the shapes
-  (negative half-wave, period, ratio, trough position) within the quartiles; N2 waves of 75 µV and more 4.0 against 5.7
-  [4.3-6.4], Carrier 2.5 against 2.3, Andrillon 14.1 against 14.0, Muehlroth 1.7 against 1.9; W, N1 and REM 20 to 30 %
+  taken over the whole night), then the share of trains in N2. **Result on the checking half** (11 nights that set
+  nothing; F3, the simulated median against the real median [quartiles], per min): N3 waves of 75 µV and more 25.6
+  against 27.4 [18.1-33.7], YASA Carrier 17.5 against 15.7, Arthur 21.1 against 24.0, Andrillon 48.5 against 46.1,
+  Muehlroth 9.7 against 8.7, the shapes (negative half-wave, period, ratio, trough position) within the quartiles; N2
+  waves of 75 µV and more 4.1 against 5.7 [4.3-6.4], Carrier 2.8 against 2.3 [1.8-3.3] (2.5 without the trains),
+  Andrillon 13.9 against 14.0, Muehlroth 1.7 against 1.9, the next large wave within 1.5 s 22 % against 26 % [17-31], a
+  large wave followed at once by another large one 23 % against 27 % [18-35]; W, N1 and REM 20 to 30 %
   short of the waves of 40 µV and more and of Arthur's count, Andrillon's within the quartiles; the depth of the waves
   along the scalp within 0.05 of the real one from Pz to O1; the propagation 2.0 to 2.3 m/s against 1.7 to 2.4. **Not
   reproduced**:
-  Arthur in N2 (5.3 against 11.5: the real medium waves of 40 to 75 µV are often short, under 0.25 s, while the
-  simulated ones last as long as the large ones, so the mode of Arthur's ex-Gaussian fit and its threshold are
-  higher); the depth at Fp1 (0.84 against 0.97 of F3) and from C3 to CP1 (0.07 to 0.16 too deep): the real map is
+  Arthur in N2 (5.2 against 11.5, not a criterion: the real medium waves of 40 to 75 µV are often short, under 0.25 s,
+  while the simulated ones last as long as the large ones, so the mode of Arthur's ex-Gaussian fit and its threshold
+  are higher); the depth at Fp1 (0.84 against 0.97 of F3) and from C3 to CP1 (0.07 to 0.16 too deep): the real map is
   flatter at the front than a Gaussian around Fz; the spindles (too many slow ones at Fz, too few fast ones at Pz: they are half
-  slow and half fast); the large waves of wake (eye and body movements, left to the artefacts).
+  slow and half fast); the large waves of wake (eye and body movements, left to the artefacts); the N2 waves more
+  frequent near N3 (10.4 large waves per min within 1 min of an N3 epoch against 3.8 beyond 15 min, 3.7 in the last
+  third of the night against 5.6 before): no score of the lab depends on where a wave is in the night (the relative
+  thresholds take the amplitudes of the whole night); two N2 blocks of different densities in the night structure give
+  it by hand.
 - **Files** (`write_dataset`, the JSON written last = the dataset is complete): `<name>.edf` (edfio, a range of at
   least ±500 µV), `<name>_Hypnogram_remapped.txt`, `<name>_truth.tsv` (one row per event: kind `sw` / `distractor` /
   `artefact`, subtype, extent, train, stage, origin, spread, the times at the origin, durations, amplitude, ratio, trough
@@ -4812,7 +4826,8 @@ starts from `_all-epo.fif` as tool 9 does (user request, 2026-11-05).
   every median PTP (as the blocks' amplitude factor, for the whole night) would sweep the age effect.
 - **What the calibration did not reproduce** (*The calibration on real nights* above): a duration that follows the
   amplitude (the medium waves shorter than the large ones: a correlation between the log PTP and the half-waves, per
-  stage, would bring Arthur's threshold in N2 down), a share of slow spindles per stage, a map flatter at the front.
+  stage, would bring Arthur's threshold in N2 down), a share of slow spindles per stage, a map flatter at the front, a
+  density of the N2 waves that rises near N3 (by hand today: two N2 blocks).
 - **An algorithm editor**: every parameter of a detector and of a rule (filter type and order, resampling, ...), beyond
   the thresholds and bands of the Values boxes (asked 2026-12-02).
 - **Sweeps over a cell of the stage background table** (the sweep menu takes the single settings only).

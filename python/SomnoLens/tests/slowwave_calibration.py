@@ -20,10 +20,14 @@ half to check them (`halves`).
 How the values were set (2026-12-14): the waves of each stage by hand (their counts by amplitude, what the methods keep,
 their shape, the map), then the noise of each stage by `fit-noise` once the waves were set (the noise's RMS is that of
 its whole spectrum: changing a slope by hand moves its power everywhere), then a last look at the counts; the checking
-half compared at the end only. What the generator does not give (SPEC, Lab: Calibration): the medium waves of the real
+half compared at the end only. Then the trains of N2 (`train_table`: the real large waves follow each other more than
+their count per epoch explains): `train_share` 0.45 (0.15 gave 10 % of next large waves within 1.5 s, 0.45 gives 22 %,
+the real nights 26 %). Arthur's ex-Gaussian and Andrillon 2021 were made for the slow waves of wake: shown, never a
+criterion. What the generator does not give (SPEC, Lab: Calibration): the medium waves of the real
 nights (40-75 µV) are often short where the simulated ones last as long as the large ones, which leaves Arthur's
 ex-Gaussian threshold too high in N2; the map is a little rounder than the real one (Fp1 shallower, C3 and Cz deeper);
-the slow spindles of Fz too frequent and the fast ones of Pz too rare.
+the slow spindles of Fz too frequent and the fast ones of Pz too rare; the N2 waves more frequent near N3 (10.4 large
+waves per min within 1 min of it against 3.8 beyond 15 min), which no score of the lab depends on.
 
 The real nights: a SomnoLens study (`<id>/<id>.edf`, tool 3's `<id>_hypno_remapped.txt`, tool 2's
 `config_param/channel_config.json`) with the authors' cleaning matrices (`Artifact matrix/<id>*.mat`, key `artndxn`:
@@ -563,6 +567,50 @@ def stage_table(groups, channel='F3'):
     return pd.DataFrame(rows)
 
 
+def train_measures(o, stage, channel='F3', low=75.0, close_s=1.5, min_gap_s=0.5, repeats=50):
+    """How the waves of `low` µV and more follow each other in a stage (the inventory, clean epochs), or None: the share
+    whose next large wave comes within close_s; the same with their troughs placed at random in their own epoch (each
+    epoch keeps its count, at least min_gap_s apart: what a rate changing from epoch to epoch gives with no train); the
+    share whose next cycle (within 2 s) is large too; and the share of large cycles among the others of their epoch."""
+    w = waves_of(o, channel, stage).sort_values('neg_peak_s')
+    t, epoch = w['neg_peak_s'].to_numpy(), w['n_epoch'].to_numpy(int)
+    big = w['ptp_uV'].to_numpy() >= low
+    if big.sum() < 20 or minutes_of(o, channel, stage) < MIN_MINUTES:
+        return None
+    epochs = np.unique(epoch)                       # every clean epoch of the stage holds small half-waves
+    counts = [int(np.sum(big & (epoch == e))) for e in epochs]
+    rng = np.random.default_rng(0)
+    random_close = []
+    for _ in range(repeats):
+        placed = []
+        for e, n in zip(epochs, counts):
+            if n:
+                u = np.sort(rng.random(n)) * (EPOCH_S - (n - 1) * min_gap_s)
+                placed.append(e * EPOCH_S + u + np.arange(n) * min_gap_s)
+        random_close.append(np.mean(np.diff(np.sort(np.concatenate(placed))) < close_s))
+    follows = np.flatnonzero(big[:-1] & (np.diff(t) < 2.0))
+    others = []
+    for i in follows:
+        same = epoch == epoch[i]
+        others.append((big[same].sum() - 1) / max(same.sum() - 1, 1))
+    return {'next large < 1.5 s': np.mean(np.diff(t[big]) < close_s), 'random in its epoch': np.mean(random_close),
+            'next cycle large': np.mean(big[follows + 1]), 'large in its epoch': np.mean(others)}
+
+
+def train_table(groups, channel='F3'):
+    """Per stage and group: train_measures in % (medians over the nights; the real ones with their quartiles). In N2 the
+    real large waves follow each other more than their count per epoch explains: trains (`train_share` of the stage)."""
+    rows = []
+    for s in ('N2', 'N3'):
+        for group, nights in groups.items():
+            found = [m for m in (train_measures(o, s, channel) for o in nights) if m is not None]
+            row = {'stage': s, 'nights': group}
+            for key in ('next large < 1.5 s', 'random in its epoch', 'next cycle large', 'large in its epoch'):
+                row[key + ' %'] = _summary(np.array([100 * m[key] for m in found]), 0)
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def _summary(values, digits=1):
     """'median [q25-q75]' (the quartiles for 6 values or more)."""
     if len(values) == 0:
@@ -700,6 +748,7 @@ def compare(work, names, half='adjust'):
     pd.set_option('display.max_columns', 40)
     print(f'Participants ({half}): {", ".join(ids)}')
     print(stage_table(groups).to_string(index=False))
+    print(train_table(groups).to_string(index=False))
     print(scalp_table(groups).to_string(index=False))
     print(spindle_table(groups).to_string(index=False))
     path = Path(work) / f'compare_{"_".join(names)}_{half}.png'

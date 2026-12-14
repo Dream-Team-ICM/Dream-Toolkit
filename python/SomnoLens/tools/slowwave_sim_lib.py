@@ -139,14 +139,16 @@ STAGE_WAVE_ROWS = [('ptp_uV', 'PTP on F3, median (µV)'), ('ptp_log_sd', 'PTP, S
                    ('train_share', 'share following the previous wave')]
 # measured on 22 nights of ANPHY (F3, linked mastoids, the authors' cleaning matrices, tests/slowwave_calibration.py)
 # and adjusted until the simulated nights gave the same counts by PTP, the same methods' counts, shapes and spectra. The
-# density per minute stays in the night structure (the blocks)
+# density per minute stays in the night structure (the blocks). The trains: in N2 the large waves follow each other more
+# than their count per epoch explains (a large wave followed at once by another one: 27 % against 10 %), hence 45 %;
+# in N3 their density alone puts them in trains
 STAGE_WAVES = {
     'W': {'ptp_uV': 42.0, 'ptp_log_sd': 0.65, 'ratio': 1.0, 'ratio_log_sd': 0.4, 'd_neg_s': 0.5, 'd_neg_sd_s': 0.2,
           'd_pos_s': 0.55, 'd_pos_sd_s': 0.22, 'trough_pos': 0.49, 'trough_pos_sd': 0.1, 'train_share': 0.1},
     'N1': {'ptp_uV': 42.0, 'ptp_log_sd': 0.65, 'ratio': 0.45, 'ratio_log_sd': 0.4, 'd_neg_s': 0.45, 'd_neg_sd_s': 0.17,
            'd_pos_s': 0.55, 'd_pos_sd_s': 0.22, 'trough_pos': 0.46, 'trough_pos_sd': 0.1, 'train_share': 0.1},
     'N2': {'ptp_uV': 80.0, 'ptp_log_sd': 0.72, 'ratio': 0.32, 'ratio_log_sd': 0.45, 'd_neg_s': 0.5, 'd_neg_sd_s': 0.17,
-           'd_pos_s': 0.5, 'd_pos_sd_s': 0.22, 'trough_pos': 0.42, 'trough_pos_sd': 0.1, 'train_share': 0.15},
+           'd_pos_s': 0.5, 'd_pos_sd_s': 0.22, 'trough_pos': 0.42, 'trough_pos_sd': 0.1, 'train_share': 0.45},
     'N3': {'ptp_uV': 65.0, 'ptp_log_sd': 0.58, 'ratio': 0.62, 'ratio_log_sd': 0.4, 'd_neg_s': 0.46, 'd_neg_sd_s': 0.17,
            'd_pos_s': 0.46, 'd_pos_sd_s': 0.22, 'trough_pos': 0.36, 'trough_pos_sd': 0.1, 'train_share': 0.7},
     'R': {'ptp_uV': 32.0, 'ptp_log_sd': 0.5, 'ratio': 0.9, 'ratio_log_sd': 0.4, 'd_neg_s': 0.55, 'd_neg_sd_s': 0.17,
@@ -281,7 +283,8 @@ SCENARIOS = {
     'Younger adult (ANPHY)': {
         'source': '22 nights of healthy adults aged 23 to 44 (ANPHY-Sleep, Wei et al. 2024, open data), F3 against '
                   'linked mastoids, the artefacts their authors marked left out: slow waves of every size (a '
-                  'log-normal PTP; per min 55 in N3, 70 % of them in trains, 8 in N2, 11 small ones in W, N1 and '
+                  'log-normal PTP; per min 55 in N3, 70 % of them in trains, 8 in N2, 45 % in trains, 11 small ones '
+                  'in W, N1 and '
                   'REM), their shape, where they start (around Fz, SD 4 cm left-right and 13 cm front-back, drawn '
                   'in the plane tangent to the scalp), how far they spread (20 cm) and travel (4.5 m/s), the '
                   'background by stage (two slopes, fitted on the real spectra), fast spindles at CPz. Half of the '
