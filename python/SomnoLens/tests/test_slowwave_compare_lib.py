@@ -270,6 +270,24 @@ def test_figures_render():
     assert set(C.method_colors()) == set(L.METHODS)
 
 
+def test_help_of_the_slow_wave_table():
+    """The help panel of the table by stage (lab, 2.3): a wave with no spread has its trough, PTP / (1 + ratio), on
+    one side of the threshold or the other; with the laws of the real nights, N2 (the lowest ratio) reaches 40 µV more
+    often than N3, and REM least; the figure: two annotated waves and the ratio panel."""
+    law = {'ptp_uV': 80.0, 'ptp_log_sd': 0.0, 'ratio': 0.32, 'ratio_log_sd': 0.0}
+    assert C.target_trough_shares({'N2': law}) == {'N2': 1.0}                        # trough 60.6 µV
+    assert C.target_trough_shares({'N2': dict(law, ratio=1.5)}) == {'N2': 0.0}       # trough 32 µV
+    assert np.isnan(C.target_trough_shares({'N2': dict(law, ptp_uV=50.0)})['N2'])    # no wave of 75 µV
+    shares = C.target_trough_shares(S.STAGE_WAVES)
+    assert shares['N2'] > shares['N3'] > shares['R']
+    fig = C.plot_wave_parameters()
+    assert len(fig.axes) == 3
+    n2 = S.STAGE_WAVES['N2']
+    trough = n2['ptp_uV'] / (1 + n2['ratio'])
+    assert fig.axes[0].get_title() == f"N2: peak / trough = {n2['ratio'] * trough:.0f} / {trough:.0f} = {n2['ratio']:g}"
+    plt.close(fig)
+
+
 def write_run(lab, run, tolerance_s, overrides, detections):
     """A run folder as the page writes it: settings.json, one detections file per dataset x method scored."""
     folder = lab / 'results' / run

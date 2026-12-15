@@ -29,6 +29,10 @@ def test_lab_page(tmp_path):
         assert nb.value('[wave_table.layout.display, shape_table.layout.display]') == ['', 'none']
         assert nb.value('[box_by_stage_space.layout.display, box_one_law_placement.layout.display]') == ['', 'none']
         assert nb.value("get_params()['stage_waves']['N3']['train_share']") == 0.7
+        # the help of the table: a closed panel under it, its figure drawn at opening, shown with the table
+        assert nb.value('acc_wave_rows.selected_index is None') is True
+        assert nb.value('len(img_wave_parameters.value)') > 0
+        assert nb.value('[acc_wave_rows.layout.display, lbl_wave_parameters.value]') == ['', '']
         assert nb.value("[get_params()[k] for k in ('target_ptp_uV', 'sw_origin', 'fast_spindle_origin')]") == [
             75.0, 'Fz', 'CPz']
         sweep_keys = nb.value('[k for _label, k in dd_sweep.options]')
@@ -41,6 +45,7 @@ def test_lab_page(tmp_path):
         # the Younger adult of Muehlroth: one law; one slope stays one slope (the exponent above 12 Hz follows)
         nb.set('dd_scenario', 'Younger adult')
         assert nb.value('[wave_table.layout.display, shape_table.layout.display]') == ['none', '']
+        assert nb.value('acc_wave_rows.layout.display') == 'none'
         assert nb.value("STAGE_FIELDS[('N2', 'bg_exponent_high')].value") == 2.4
         nb.set("STAGE_FIELDS[('N2', 'bg_exponent')]", 2.6)
         assert nb.value("get_params()['stage_background']['N2']['bg_exponent_high']") == 2.6

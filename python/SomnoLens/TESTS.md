@@ -495,7 +495,9 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   share asked, and the ones that do not fit are said; over many waves the amplitudes, durations, trains and origins
   follow their laws; changing a value of the table moves no wave; the sphere of the scalp fits the electrodes; the
   sharper trough keeps the depth and the zero crossings; the two scenarios of the real nights (the older one = the
-  younger one with the age differences of Muehlroth's papers), and the former scenarios with every wave a target.
+  younger one with the age differences of Muehlroth's papers), and the former scenarios with every wave a target. The
+  help of the table: a wave with no spread has its trough on the side of the threshold its PTP and ratio give, and with
+  the laws of the real nights N2 (the lowest ratio) reaches the 40 µV of YASA's presets more often than N3, REM least.
 - **The detectors and rules**: each detector finds clean waves at their place; each selection rule keeps what it should on
   small tables worked by hand (the top 20 % gives exactly Claudia's former p80); a value changed in the page reaches its
   detector or rule, and the papers' values give what the methods gave before; a variant is scored like its method with
@@ -506,7 +508,8 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   reproduced: on whole simulated nights, a fixed 75 µV threshold loses many of the older adults' waves while the 1.25 ×
   mean rule does not (Muehlroth & Werkle-Bergner 2020).
 - **The page**, driven as a user would (standard level): the scenario of the real nights chosen at opening (its table by
-  stage, its target, the sweep menu without the settings it leaves unused), a cell of the table drawn at once, the
+  stage, its target, the sweep menu without the settings it leaves unused, the closed help panel of the table with its
+  figure, hidden with the table for the one law), a cell of the table drawn at once, the
   exponent above 12 Hz following the exponent, the night in cycles, the background menu, the preview, datasets and a
   sweep written, the datasets to compare (each with its target), a changed value said and refused when wrong, YASA
   presets and variants compared side by side, the run's tables and settings, a dataset of the real nights' scenario

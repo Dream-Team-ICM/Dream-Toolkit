@@ -127,14 +127,18 @@ FAST_SPINDLES = ('Cz', 6.0, (13.0, 15.0))       # the origin: `fast_spindle_orig
 
 # --- the slow waves by stage (version 4) ----------------------------------------------------------------------------
 SLOW_WAVE_MODES = ('uniform', 'by stage')
-# the rows of the slow-wave table, stages in columns: (key, what it is). Every wave draws its PTP and its ratio from a
-# log-normal law (the median and the SD of the log: 0.6 puts half of the waves between 0.67 and 1.5 times the median),
-# its durations and trough position from a normal law kept within limits. `train_share` = the share of the waves that
-# follow the previous one at once (a train); the others come after a random pause
+# the rows of the slow-wave table, stages in columns: (key, what it is). Every wave draws its PTP and its ratio (the
+# height of the positive peak / the depth of the trough, both from zero: trough = PTP / (1 + ratio)) from a log-normal
+# law (the median and the SD of the log: 0.6 puts half of the waves between 0.67 and 1.5 times the median), its
+# half-wave durations and trough position from a normal law kept within limits. `train_share` = the share of the waves
+# that follow the previous one at once (a train); the others come after a random pause
 STAGE_WAVE_ROWS = [('ptp_uV', 'PTP on F3, median (µV)'), ('ptp_log_sd', 'PTP, SD of its log'),
-                   ('ratio', 'positive / negative, median'), ('ratio_log_sd', 'ratio, SD of its log'),
-                   ('d_neg_s', 'negative half, mean (s)'), ('d_neg_sd_s', 'negative half, SD (s)'),
-                   ('d_pos_s', 'positive half, mean (s)'), ('d_pos_sd_s', 'positive half, SD (s)'),
+                   ('ratio', 'peak / trough amplitude, median'),
+                   ('ratio_log_sd', 'peak / trough amplitude, SD of its log'),
+                   ('d_neg_s', 'negative half-wave duration, mean (s)'),
+                   ('d_neg_sd_s', 'negative half-wave duration, SD (s)'),
+                   ('d_pos_s', 'positive half-wave duration, mean (s)'),
+                   ('d_pos_sd_s', 'positive half-wave duration, SD (s)'),
                    ('trough_pos', 'trough position, mean'), ('trough_pos_sd', 'trough position, SD'),
                    ('train_share', 'share following the previous wave')]
 # measured on 22 nights of ANPHY (F3, linked mastoids, the authors' cleaning matrices, tests/slowwave_calibration.py)

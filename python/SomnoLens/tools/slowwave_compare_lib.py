@@ -824,16 +824,16 @@ def plot_wave_shape(params):
     x_end = max(SHAPE_X_S, end + 0.6)
     t = np.concatenate([[-lead], np.arange(len(wave)) / sfreq, [end, x_end]])
     y = np.concatenate([[0.0], wave, [0.0, 0.0]])
-    fig, (ax, panel) = plt.subplots(1, 2, figsize=(5.4, 2.3), width_ratios=[3, 1.35], constrained_layout=True)
+    fig, (ax, panel) = plt.subplots(1, 2, figsize=(5.9, 2.3), width_ratios=[3, 1.8], constrained_layout=True)
     ax.axhline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8, linestyle='--')
     ax.plot(t, y, color=SERIES_COLORS[0], linewidth=2)
     arrow = dict(arrowstyle='<->', color=TEXT_COLOR, linewidth=0.8, shrinkA=0, shrinkB=0)
     small = dict(fontsize=7, color=TEXT_COLOR)
     # the two half-waves: arrows on the free side of the zero line
     ax.annotate('', xy=(0, 0.45 * y_lim), xytext=(d_neg, 0.45 * y_lim), arrowprops=arrow)
-    ax.text(d_neg / 2, 0.5 * y_lim, 'negative half', ha='center', va='bottom', **small)
+    ax.text(d_neg / 2, 0.5 * y_lim, 'negative half-wave', ha='center', va='bottom', **small)
     ax.annotate('', xy=(d_neg, -0.45 * y_lim), xytext=(end, -0.45 * y_lim), arrowprops=arrow)
-    ax.text(d_neg + d_pos / 2, -0.5 * y_lim, 'positive half', ha='center', va='top', **small)
+    ax.text(d_neg + d_pos / 2, -0.5 * y_lim, 'positive half-wave', ha='center', va='top', **small)
     # the trough, the PTP right of the wave
     t_trough = trough_pos * d_neg
     ax.plot([t_trough], [-depth], 'o', color=TEXT_COLOR, markersize=4)
@@ -851,12 +851,120 @@ def plot_wave_shape(params):
     ax.set_title('The mean slow wave', fontsize=9, color=TEXT_COLOR)
     _style(ax)
     panel.axis('off')
-    values = [('PTP', f'{ptp:g} µV'), ('positive / negative', f'{ratio:g}'), ('negative half', f'{d_neg:g} s'),
-              ('positive half', f'{d_pos:g} s'), ('trough position', f'{trough_pos:g}')]
+    values = [('PTP', f'{ptp:g} µV'), ('peak / trough', f'{ratio:g}'), ('negative half-wave', f'{d_neg:g} s'),
+              ('positive half-wave', f'{d_pos:g} s'), ('trough position', f'{trough_pos:g}')]
     for k, (name, value) in enumerate(values):
         panel.text(0, 0.9 - 0.17 * k, name, fontsize=8, color=TEXT_COLOR, va='center', transform=panel.transAxes)
         panel.text(1, 0.9 - 0.17 * k, value, fontsize=8, color=TEXT_COLOR, va='center', ha='right',
                    fontweight='bold', transform=panel.transAxes)
+    return fig
+
+
+def target_trough_shares(stage_waves, threshold_uV=40.0, target_uV=75.0, n=100_000, seed=0):
+    """Per stage of a slow-wave table: the share of its targets (PTP of target_uV and more) whose trough, PTP / (1 +
+    ratio), reaches threshold_uV, from its laws (the PTP and the ratio log-normal, drawn apart, as the generator does);
+    NaN for a stage with no target. The waves as drawn, before the noise and the neighbouring waves."""
+    rng = np.random.default_rng(seed)
+    shares = {}
+    for stage, law in stage_waves.items():
+        ptp = float(law['ptp_uV']) * np.exp(float(law['ptp_log_sd']) * rng.standard_normal(n))
+        ratio = float(law['ratio']) * np.exp(float(law['ratio_log_sd']) * rng.standard_normal(n))
+        target = ptp >= target_uV
+        trough = ptp / (1 + ratio)
+        shares[stage] = float(np.mean(trough[target] >= threshold_uV)) if target.any() else float('nan')
+    return shares
+
+
+def _annotated_wave(ax, stage, law, shape, y_lim):
+    """The median wave of one stage's law on `ax`, marked: the PTP, the trough and the peak from zero, the two
+    half-waves (from one zero crossing to the next) and where the trough lies in the negative half-wave."""
+    sfreq = 500.0
+    ptp, ratio = float(law['ptp_uV']), float(law['ratio'])
+    d_neg, d_pos, trough_pos = float(law['d_neg_s']), float(law['d_pos_s']), float(law['trough_pos'])
+    depth = ptp / (1 + ratio)
+    height = ratio * depth
+    end = d_neg + d_pos
+    wave = depth * S.wave_template(sfreq, d_neg, d_pos, ratio, trough_pos, *shape)
+    t = np.concatenate([[-0.25], np.arange(len(wave)) / sfreq, [end, end + 0.8]])
+    ax.axhline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8, linestyle='--')
+    ax.plot(t, np.concatenate([[0.0], wave, [0.0, 0.0]]), color=SERIES_COLORS[0], linewidth=2)
+    arrow = dict(arrowstyle='<->', color=TEXT_COLOR, linewidth=0.8, shrinkA=0, shrinkB=0)
+    small = dict(fontsize=7, color=TEXT_COLOR)
+    # the half-waves, on the free side of the zero line
+    ax.annotate('', xy=(0, 0.62 * y_lim), xytext=(d_neg, 0.62 * y_lim), arrowprops=arrow)
+    ax.text(d_neg / 2, 0.66 * y_lim, f'negative half-wave\n{d_neg:g} s', ha='center', va='bottom', **small)
+    ax.annotate('', xy=(d_neg, -0.62 * y_lim), xytext=(end, -0.62 * y_lim), arrowprops=arrow)
+    ax.text(d_neg + d_pos / 2, -0.66 * y_lim, f'positive half-wave\n{d_pos:g} s', ha='center', va='top', **small)
+    # where the trough lies in the negative half-wave
+    t_trough = trough_pos * d_neg
+    ax.annotate('', xy=(0, 0.2 * y_lim), xytext=(t_trough, 0.2 * y_lim), arrowprops=arrow)
+    ax.plot([t_trough, t_trough], [0.2 * y_lim, -depth], color=REFERENCE_LINE_COLOR, linewidth=0.6, linestyle=':')
+    ax.text(t_trough / 2, 0.24 * y_lim, f'trough position\n{trough_pos:g}', ha='center', va='bottom', **small)
+    # the trough and the peak from zero, the PTP right of the wave
+    t_peak = d_neg + shape[2] * d_pos
+    ax.plot([t_trough, t_peak], [-depth, height], 'o', color=TEXT_COLOR, markersize=4)
+    ax.text(t_trough, -depth - 0.05 * y_lim, f'trough −{depth:.0f} µV', ha='center', va='top', **small)
+    ax.text(t_peak, height + 0.05 * y_lim, f'peak +{height:.0f} µV', ha='center', va='bottom', **small)
+    x_ptp = end + 0.15
+    ax.plot([t_trough, x_ptp], [-depth, -depth], color=REFERENCE_LINE_COLOR, linewidth=0.6, linestyle=':')
+    ax.plot([t_peak, x_ptp], [height, height], color=REFERENCE_LINE_COLOR, linewidth=0.6, linestyle=':')
+    ax.annotate('', xy=(x_ptp, -depth), xytext=(x_ptp, height), arrowprops=arrow)
+    ax.text(x_ptp + 0.04, (height - depth) / 2, f'PTP\n{ptp:g} µV', ha='left', va='center', **small)
+    ax.set_xlim(-0.25, end + 0.8)
+    ax.set_ylim(-y_lim, y_lim)
+    ax.set_xlabel('Time (s)', fontsize=8)
+    ax.set_ylabel('µV (F3, linked mastoids)', fontsize=8)
+    ax.set_title(f'{S.STAGE_NAMES[stage]}: peak / trough = {height:.0f} / {depth:.0f} = {ratio:g}', fontsize=9,
+                 color=TEXT_COLOR)
+    _style(ax)
+
+
+def plot_wave_parameters(stage_waves=None, shape=None):
+    """The help of the slow-wave table (lab, section 2.3), a fixed illustration: the median waves of N2 and N3 marked
+    (`_annotated_wave`), then what the ratio does. The lab's YASA presets ask for a trough and a PTP (the lower bounds
+    of amp_neg and amp_ptp: 40 and 75 µV, Massimini 2004 80 and 140 µV): for a wave of each of these PTPs its trough,
+    PTP / (1 + ratio), against the ratio, the trough asked as a line, the median ratio of each stage as a dot; then,
+    from the laws of the table, the share of the waves of that PTP or more whose trough reaches it. Default: the
+    table and the shape of the real nights (STAGE_WAVES, ANPHY_PARAMS)."""
+    stage_waves = stage_waves or S.STAGE_WAVES
+    shape = shape or (S.ANPHY_PARAMS['sw_sharpness'], S.ANPHY_PARAMS['sw_pos_sharpness'], S.ANPHY_PARAMS['sw_pos_peak'])
+    fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), width_ratios=[1, 1, 1.5], constrained_layout=True)
+    depth = max(float(stage_waves[s]['ptp_uV']) / (1 + float(stage_waves[s]['ratio'])) for s in ('N2', 'N3'))
+    for ax, stage in zip(axes[:2], ('N2', 'N3')):
+        _annotated_wave(ax, stage, stage_waves[stage], shape, 1.6 * depth)
+    ax = axes[2]
+    # the trough and the PTP each YASA preset asks for, grouped by trough, in the menu's order
+    presets = {}
+    for name in L.YASA_METHODS:
+        settings = L.YASA_PRESETS[name]
+        key = (float(settings['amp_neg'][0]), float(settings['amp_ptp'][0]))
+        presets.setdefault(key, []).append(L.PRESET_NAMES[name])
+    ratios = np.linspace(0.05, 2.0, 200)
+    lines = []
+    for k, ((trough, ptp), names) in enumerate(sorted(presets.items())):
+        ax.plot(ratios, ptp / (1 + ratios), color=SERIES_COLORS[k], linewidth=2, label=f'a wave of PTP {ptp:g} µV')
+        ax.axhline(trough, color=SERIES_COLORS[k], linewidth=0.8, linestyle='--')
+        ax.text(0.03, trough + 2, f'trough {trough:g} µV', ha='left', va='bottom', fontsize=7, color=TEXT_COLOR)
+        shares = target_trough_shares(stage_waves, trough, ptp)
+        listed = ', '.join(f'{S.STAGE_NAMES[s]} {100 * v:.0f} %' for s, v in shares.items() if np.isfinite(v))
+        lines += [f'trough ≥ {trough:g} µV with PTP ≥ {ptp:g} µV: {" / ".join(names)}',
+                  f'    waves of PTP ≥ {ptp:g} µV reaching it: {listed}']
+    for k, stage in enumerate(sorted(stage_waves, key=lambda s: stage_waves[s]['ratio'])):
+        r = float(stage_waves[stage]['ratio'])
+        y = 75.0 / (1 + r)
+        ax.plot([r], [y], 'o', color=TEXT_COLOR, markersize=4)
+        ax.text(r, y + (4 if k % 2 == 0 else -4), S.STAGE_NAMES[stage], ha='center',
+                va='bottom' if k % 2 == 0 else 'top', fontsize=7, color=TEXT_COLOR)
+    # the top band (no curve goes there) holds what each preset asks and what the laws of the table give
+    ax.text(0.02, 0.97, 'The YASA presets of the lab, and the laws of the table:\n' + '\n'.join(lines),
+            transform=ax.transAxes, ha='left', va='top', fontsize=7, color=TEXT_COLOR, linespacing=1.4)
+    ax.set_xlim(0, 2.0)
+    ax.set_ylim(0, 200)
+    ax.set_xlabel('peak / trough amplitude (a dot: the median ratio of a stage, on the 75 µV curve)', fontsize=8)
+    ax.set_ylabel('trough depth from zero (µV)', fontsize=8)
+    ax.set_title('What the ratio does: trough = PTP / (1 + ratio)', fontsize=9, color=TEXT_COLOR)
+    ax.legend(fontsize=7, loc='center right', frameon=False)
+    _style(ax)
     return fig
 
 

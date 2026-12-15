@@ -4299,7 +4299,16 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
    stage*; by stage the table of the laws, stages in columns, with the origin's SDs and the spread; else the Mean / SD
    between waves table with a short description per row and the placement; beside the table a drawing redrawn when a
    value changes, `plot_wave_shape`: the mean wave, by stage the median wave of each stage of the night holding slow
-   waves, `plot_stage_wave_shapes`; the sharpness, the origin of the global waves, local waves, the **target**); 2.4
+   waves, `plot_stage_wave_shapes`; under the table by stage the closed panel *What the rows of the table mean*
+   (`acc_wave_rows`, asked on 2026-12-15): a fixed figure drawn at opening, `plot_wave_parameters` (the median waves
+   of N2 and N3 of the real nights marked: PTP, trough and peak from zero, their ratio, the two half-wave durations,
+   the trough position; then what the ratio does: trough = PTP / (1 + ratio) for the PTP and trough each YASA preset
+   asks, 75 and 40 µV, Massimini 140 and 80 µV, and per stage the share of those waves whose trough reaches it,
+   `target_trough_shares`) and one line per row; the sharpness, the origin of the global waves, local waves, the
+   **target**). The rows say what they hold: *peak / trough amplitude* (the ratio: median, SD of its log), *negative /
+   positive half-wave duration* (mean, SD), in both tables and in the drawing (the user's choice, 2026-12-15: "ratio, SD
+   of its log" under "positive / negative, median" read as two things, "negative half" said a duration only through
+   its unit); 2.4
    *Background* (*by stage*: the stage table and where the fast spindles are; *the same in every stage*: the single
    settings, shown for a dataset loaded from versions 1-2); 2.5 *Distractors and artefacts*; *Advanced* (mastoid
    fraction, origin jitter, propagation, sampling rate, seed); 2.6 *Preview*, on demand: **Preview** simulates the whole dataset *Add
@@ -4831,6 +4840,9 @@ starts from `_all-epo.fif` as tool 9 does (user request, 2026-11-05).
 - **An algorithm editor**: every parameter of a detector and of a rule (filter type and order, resampling, ...), beyond
   the thresholds and bands of the Values boxes (asked 2026-12-02).
 - **Sweeps over a cell of the stage background table** (the sweep menu takes the single settings only).
+- **A help panel for the background table** (2.4, asked on 2026-12-15, after the one of the slow-wave table): a
+  stage's spectrum marked (the 1/f slope, its bend at 12 Hz, the floor, the rhythms, the spindles) and one line per
+  row.
 - **Spindles**: the generator already writes discrete spindles; putting their times in the ground truth would let the
   same lab compare spindle detectors. With it, **spindle / slow-wave coupling** (decided 2026-12-01): a share of the slow
   waves carrying a spindle at a set delay after the trough. In real sleep the spindles gather on the up state that follows
