@@ -220,7 +220,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   reads**), the **Advanced** box (`advanced_box`), the **Recent studies** row under every study folder picker but 1bis's
   (`recent_studies_row` + `SF.remember_study` first in the picker's callback; the list is the user's, tests set it `off`).
   **No button that only reveals widgets**: a section builds itself after the step it
-  needs (`waiting_html` until then). A new page or widget follows it; `tests/test_ui_lib.py` guards the pages.
+  needs (`waiting_html` until then). A figure drawn while the page runs goes in an Image widget, never an Output
+  (Voila 0.5 hangs there). A new page or widget follows it; `tests/test_ui_lib.py` guards the pages.
   → SPEC *Cross-cutting → Voila page conventions*.
 
 **Per-tool** (→ SPEC §1bis / §5 / §7 / §8 / §8bis / §9)
@@ -297,7 +298,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   **Deselected channels are kept as `bads`** (→ SPEC §7): in the `.fif` and the sidecar (`bad_channels`),
   out of the average reference and of the flagging (dropped right after epoching, put back at save), but
   **re-referenced by hand** (MNE leaves bads in their original reference). Every tool-7 table stays
-  byte-identical.
+  byte-identical. **A reference declared in tool 2 that is unticked or missing = the participant fails**
+  (`preprocessing_lib.reference_problem`, tools 7 and 0; until 2026-12-15 no reference was applied, silently).
 - **Context-channels companion (`7_preprocessing` block `[H]`, → tool 8)**: when the participant's
   `sub_config` carries a tool-2 `context_channels` block, tool 7 reads **only** those declared EOG/EMG/ECG
   channels from the raw EDF, renames them to role labels (`EOG-L`/`EOG-R`/`hEOG`/`vEOG`/`EMG`/`ECG`), sets MNE channel
@@ -394,6 +396,15 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   With **multitaper**, pass `normalization='full'`: MNE's `'length'` default is not a density (off by
   `sfreq`, so recordings at different rates stop being comparable). → SPEC *Cross-cutting → PSD units and
   log guards*.
+- **Slow-wave lab (`lab_slowwave_detectors_voila`)**: outside the chain, compares slow-wave detectors on simulated
+  datasets with a ground truth, then on a study's participants (section 6). Computation in `slowwave_sim_lib`
+  (generator), `slowwave_lib` (detectors, rules, catalogue: meant for the chain tool), `slowwave_compare_lib` (scoring,
+  figures), `slowwave_real_lib` (real recordings: raw signal high-passed at 0.1 Hz, own reference when two mastoids, a
+  channel at a time, 8/8bis decisions flagged): edit the libraries, never the notebook. `slowwave_lib.detection_signal`
+  copies the detectors' filters (the trace's last row): change both, `tests/test_slowwave_real_lib.py` checks them.
+  **A dataset regenerates identically from its JSON**: a generator change is gated by a setting whose
+  absence means the former behaviour, the former version fingerprinted before (`tests/test_slowwave_sim_lib.py`).
+  → SPEC *Tool descriptions → Lab*.
 
 **Recording formats and launch** (→ SPEC *Recording formats*)
 - **No twin per format** (the Curry twins, their generators and `tools_curry/` were removed on 2026-11-18, phase 6 of

@@ -4,7 +4,9 @@ Status: **confirmed (2026-11-24), phases 1 and 2 done** (the library; the page, 
 its tests: quick + the page test pass) and the documentation of the page (SPEC §6bis, *Channel checks*, the libraries,
 the tests; README, TESTS.md, CLAUDE.md). Next: the user runs the page on the large dataset; phase 3 if kept (a TODO in
 SPEC *Planned modules*). P1 to P7 answered (section 9). Phase 3 (tools 6, 0 and 7) is
-decided after the page has run on the large dataset: the check may stay on the page only.
+decided after the page has run on the large dataset: the check may stay on the page only. **Section 10 (bridges and
+electrodes that are not neighbours): confirmed 2026-12-03, done 2026-12-04** (library, page texts, SPEC §6bis, TESTS.md,
+README; `-m tool6bis` and `test_ui_lib` pass).
 
 ## 1. The need
 
@@ -152,3 +154,61 @@ output changes.
 - **P5**. Column names of tool 6 (`near_identical_to`, `identical_alert`, `identical_cutoff_uV2`).
 - **P6**. Tool 7's amber line (section 6).
 - **P7**. Order: the page first, tools 6 / 0 / 7 after the run on the large dataset (and only if the user keeps them).
+
+## 10. Bridges and electrodes that are not neighbours (user request of 2026-12-03, done 2026-12-04)
+
+**The need.** The study summary should say how many bridges were found, and how many near-identical electrodes are not
+neighbours (probably not a gel bridge: a short, a wet pillow, an electrode picking up another site). Answered on
+2026-12-03: neighbours relative to the cap, pairs and electrodes counted, a chain of neighbours is one bridge, the counts in
+the study summary and in each recording's report.
+
+**The rule** (`identical_channels_lib`, no new field on the page):
+- The **spacing** of the cap: the median, over the compared electrodes with a position, of the distance from each to its
+  nearest one. It is taken in the file's own coordinates, so their scale does not matter. Known only with more than
+  `HD_CHANNEL_THRESHOLD` (12) placed electrodes, as for the host: a PSG has no cap to compare with. On standard positions:
+  3.1 cm (64-channel easycap), 4.4 cm (biosemi32), 5.9 cm (10-20, 19 channels).
+- Two electrodes are **neighbours** within `NEIGHBOUR_FACTOR` = 1.5 times the spacing: about 4 neighbours per electrode at
+  any density (4.6 cm on a 64-channel cap, 6.5 cm on a 32, 8.9 cm on a 10-20). F8-FC6 (4 cm on the 62-channel naps) are
+  neighbours. MNE's Delaunay adjacency was set aside: it links electrodes up to 7.4 cm apart on the edge of a 64-channel cap.
+- A near-identical pair is a **bridge** when its two electrodes are joined by near-identical neighbours, directly or
+  through a chain (a gel bridge spreading over A-B-C makes A-C a bridge too, two electrodes apart). It is **distant** when
+  both electrodes have a position and are not joined that way, **unknown** otherwise (a position missing, no spacing).
+- The electrodes of the groups: **bridged** = in at least one bridge; **distant** = near-identical to distant electrodes
+  only (PO8 carrying F8's signal); **unknown** = the others. An electrode in a bridge and also near-identical to a distant
+  one (F8 bridged to FC6, its signal carried by PO8) is counted once, bridged. A group F8-PO8 alone gives two distant
+  electrodes.
+
+**Outputs** (all additive; page 6bis is outside the chain and has no golden):
+- `{file_id}_identical_pairs.tsv`: a column `link` after `distance_cm` (`bridge` / `distant` / `unknown` for a
+  near-identical pair, empty for a partly one).
+- The recording's report: the *Summary* says the counts and the spacing (*2 bridge(s) between neighbouring electrodes (3
+  electrodes), 1 pair between electrodes that are not neighbours (1 electrode near-identical to distant ones only: probably
+  not a gel bridge); neighbours: within 1.5 times the spacing of the cap, 3.1 cm*). The groups table gains a column
+  *links* (e.g. `2 bridges, 1 distant`), the pair table the column *link* (title *bridge or distant*) explained in its
+  legend, the method a sentence on the rule.
+- The study summary: `identical_channels_summary.tsv` and its *Recordings* table gain `n_bridge_pairs`,
+  `n_bridged_electrodes`, `n_distant_pairs`, `n_distant_electrodes`, `n_unknown_pairs` (after `n_channels_in_groups`). Its
+  *Summary* block gains two lines of totals: *N bridge(s) between neighbouring electrodes in R recording(s), E electrodes
+  in all* and *N near-identical pair(s) between electrodes that are not neighbours in R recording(s), E electrodes
+  near-identical to distant ones only: probably not a gel bridge (a short, a wet pillow, an electrode in a wrong holder)*.
+- A recording whose tables were written before (no `link` column): its counts stay empty and a ⚠ line says *run the page
+  again on it with Skip ticked: nothing is read again, a few seconds per recording*.
+
+**Code.**
+- `identical_channels_lib`: `NEIGHBOUR_FACTOR`, `cap_spacing(xyz)`, `pair_links(...)` (the groups of electrodes joined by
+  near-identical neighbours, then each near-identical pair's link), `link_counts(pairs)` (the five counts from a pairs
+  table: one copy, used by the recording's summary and by `study_tables`). `apply_thresholds` fills `link` and returns the
+  spacing; `summary_html`, `groups_html`, `PAIR_TITLES`, `pairs_legend_html`, `method_html`, `study_tables`,
+  `summary_items` show them.
+- The page: only the *Outputs: where to look* table (the pairs TSV, the summary HTML and TSV rows) says the new columns.
+- Docs: SPEC §6bis (the rule, the outputs), TESTS.md section 13 if a test is added there. CLAUDE.md unchanged (no new
+  cross-cutting rule).
+
+**Tests** (`tests/test_identical_channels.py`, marker `tool6bis`):
+- quick: `pair_links` on the synthetic 33-electrode cap: F8-FC6 a bridge, F8-PO8 distant, a chain A-B-C making A-C a
+  bridge, unknown without positions or with 12 placed electrodes or fewer; `link_counts` on a table.
+- quick: the study summary on the three synthetic naps, one with a bridge (FC6 carrying F8) added: the five columns, the
+  totals; an old pairs table without `link` gives empty counts and the ⚠ line.
+- the page test (standard): the summary TSV carries the columns.
+- Level proposed: `-m tool6bis` (the quick tests and the page test, a few minutes). Nothing else imports
+  `identical_channels_lib`.

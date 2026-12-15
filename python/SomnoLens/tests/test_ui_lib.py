@@ -343,7 +343,8 @@ def test_page_follows_the_conventions(page):
             assert text.startswith(UI.SECTION_RULE + '\n\n## '), f'section cell without the thick rule: {text[:60]!r}'
 
 
-# Every page whose first picker is the study folder: all but tool 1bis (its folder holds the identifying originals)
+# Every page with a study folder picker: all but tool 1bis (its folder holds the identifying originals). The slow-wave
+# lab's first picker is its lab folder, its study folder picker comes in its section 6 (real recordings)
 STUDY_PAGES = [p for p in PAGES if not p.name.startswith('1bis_')]
 
 

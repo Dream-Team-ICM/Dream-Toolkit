@@ -125,6 +125,16 @@ reference, so tool 7 re-references them itself. Two tests check that this is exa
 
 The flagging tables of tool 7 are also unchanged by keeping these channels (check 1).
 
+**The reference itself deselected** (since 2026-12-15, `test_reference_electrode.py`): the reference declared in tool 2 is
+subtracted from every channel, so it cannot be deselected like the others. Until then tool 7 then applied no reference at
+all, without a word. In a copy of the chain, the clipping participant declares its clipped Fp1 (flagged by tool 6, so it
+starts unticked) as its reference: the Scan, the channel editor and the summary say it cannot be applied, the participant
+fails at Run with the reason `reference: Fp1 unticked`, and the button *Re-tick tool 6's flagged channels* ticks Fp1 and the
+dead C3 of the other participant again (with a warning for the reference) but leaves alone a channel unticked by hand.
+`test_preprocessing_lib.py` (quick) checks the rule itself: one of two mastoids unticked fails too, an average reference
+never does, the failure comes before the resampling, and an error of the re-reference stops the participant (it was a
+warning). No participant of the test chain has its reference deselected, so nothing else changes.
+
 ### 4. "Re-aggregate only" gives the same result as a full computation
 
 Tool 9 can rebuild its stage averages and reports after a decision change without recomputing any spectrum
@@ -383,7 +393,8 @@ In standard, `test_exclusion_tools.py` builds tool 8's report and checks it ends
 - **Tool 2** measures the ECG and the chin EMG of the first recordings only when **Check amplitude** is clicked (after the scan
   the lines say *not checked yet*: no section waits for the check), in one opening per recording (the same numbers as one
   reading per channel), proposes 100 without ever filling the field, and saves the factor in the channel configuration, only
-  when it is not 1 (a configuration without a correction stays the same);
+  when it is not 1 (a configuration without a correction stays the same); the field goes up to 1 000 000 and a channel a
+  million times too large (an EDF unit `?` read as volts) gets *Set Divide by to 1000000?* with its cause, never `1e+06`;
 - **Tools 3bis, 7 and 0** on two recordings of the same signal, the second 100 times too large on its ECG and EMG and corrected
   in tool 2: YASA gives the same hypnogram, tool 7's companion and tool 0's traces are the same, and the parameters files say
   what was divided;
@@ -400,6 +411,28 @@ hEOG / vEOG):
 - **Tool 3bis's menus**: with only a hEOG / vEOG declared, GSSC and YASA get the hEOG by default (never the vEOG), SleepFM the
   hEOG as EOG1; a left + right pair keeps the former defaults;
 - **Tool 2** (standard, a Curry recording) saves the two roles in the channel configuration.
+
+`test_channel_names.py` checks the **names taken for EEG electrodes** when a recording declares no transducer type (an EDF
+written by MNE, the open ANPHY database):
+
+- **Tool 2's scan rule** (`edf_io_lib.EEG_LABEL_RE`, quick): the 10-10 / 10-05 electrodes with one or two digits (TP10, F11,
+  Nz), with an `EEG ` prefix or a reference suffix (`Fp1-Ref`, `F4-`, `C3-M2`), never the other channels of the test
+  recordings (SpO2, PTT, RCC1, Pleth...), a derivation between two electrodes or the face's SO1 / ZY1; every name the former
+  rule of the notebook took still passes;
+- **The channel types of tools 0 and 1** (quick): the same extended rows are EEG, and tool 1's three copies of its list (the
+  page and the two batch scripts) are the same;
+- **Tool 2** (standard, an EDF named like ANPHY, EOG2 before EOG1 and ECG2 before ECG1 as in 28 of its 29 recordings): the
+  scan keeps `Fp1-Ref`, `FZ-Ref`, `F4-`, TP10, F11, leaves SO1, the ECG and the chin EMG out of the EEG selection, and the
+  channel configuration renames them Fp1, Fz, F4, TP10, F11. Section 3 guesses EOG Left = EOG1, EOG Right = EOG2, EMG =
+  ChEMG1, ECG = ECG1. Section 7 opens the recording without its signal, loads its first 30 s only, and the remapping works.
+  With a channel configuration already on disk and every participant in it, the Scan stops early and section 7 tests that
+  file without sections 2 to 6 (renamed channels, the mastoids gone with the reference); a file name with no JSON says to
+  save it in section 6 first.
+
+`test_edf_io_lib.py` (quick) checks the **guess of the context channels** of tool 2 (`detect_context_channels`): the same
+names in any order give the same guess (ANPHY gave EOG Left = EOG1 in one configuration, EOG2 in the others). The side is
+read in the name (E1, LOC, EOG1, EOG L, L-EOG for the left eye, the same with 2 / R), the rest in alphabetical order;
+`EOG-Ref` or `EOG12` say no side.
 
 Tool 6's comparison of each channel with the median channel of the same epoch (`test_quality_lib.py`): a channel 10 times larger
 than the others is said in its own columns, never as a flag, so tool 7 unticks nothing more. A night whose last minute is at
@@ -436,15 +469,80 @@ by the test (no real recording):
 - **The host**: on a 33-electrode cap, a far electrode that carries another's signal is named *carried* and the other *host*;
   two bridged neighbours are both hosts; two electrodes carrying the mean of their sites are *undecided*; without positions, or
   with 12 electrodes or fewer, no host is named;
+- **Bridge or distant**: on the same cap, F8-FC6 (4.4 cm) is a bridge and F8-PO8 (14 cm) distant; FC1-FC2 (6.9 cm, more than
+  1.5 times the spacing of 4.35 cm) is distant alone and a bridge when both are joined to Cz; a position missing, or 12 placed
+  electrodes or fewer, gives *unknown*; an electrode in a bridge and near-identical to a distant one is counted once, bridged;
 - **The page's library**: a nap read once, its distances kept and read back equal, a stricter cutoff applied without reading the
-  nap again, tool 2's names followed and its EOG left out, the report written; over three naps the summary counts the channels
-  and pairs that recur;
-- **The page** (standard level), on two naps: the tables, the reports and the study summary, PO8 named carried by F8; then a
+  nap again, tool 2's names followed and its EOG left out, the report written; over four naps the summary counts the channels
+  and pairs that recur, the bridges (FC1-Cz-FC2: three) and the distant pairs (F8-PO8, O1-Fp1); a pairs table written before
+  the count leaves that nap's counts empty, with a warning;
+- **The page** (standard level), on two naps: the tables, the reports and the study summary (PO8 named carried by F8, the pair
+  distant); then a
   stricter cutoff and Run with *Skip* ticked: the naps are not read again (their distances unchanged on disk) and the tables
   follow the new cutoff.
 
 The thresholds themselves were set on local recordings (three 62-channel naps, two 32-channel nights, twelve PSG nights), which
 never enter the repository.
+
+### 14. The slow-wave lab
+
+The lab page compares slow-wave detection methods on simulated recordings whose slow waves are known. Its four test files
+(marker `toolsw`, about 30 seconds, simulated signals only) check:
+
+- **The simulation says what it holds**: the same seed gives the same recording; each injected wave is in the signal
+  exactly where its ground truth says, with the asked amplitude on F3 in linked-mastoid reference; a mastoid sees a
+  quarter of a frontal wave; trains, local waves, the propagation delay and the recording reference behave as set;
+  changing the slow waves leaves the background untouched, so a sweep compares like with like.
+- **A dataset written earlier comes back identical**: the lab recomputes every dataset from its settings at each run, so
+  two datasets of each former version of the generator were fingerprinted before each change and must regenerate bit for
+  bit.
+- **The background by stage**: the aperiodic slope steeper in N3 than in N2 and in wake, more high frequencies awake,
+  the spindles in N2 on F3, theta in REM, alpha on O1 awake; no jump or dip of the noise at a stage change; a second
+  slope above 12 Hz where set (one exponent gives exactly the former noise); the fast spindles largest where they are set.
+- **The slow waves by stage** (calibrated on real nights): a wave of the median of its stage has its amplitude on F3, its
+  trough and positive peak where the truth says, starts on the scalp under its origin, and the truth rebuilds the signal
+  sample for sample; the waves of a block stay in it, in order and without overlapping, all in one train, none, or the
+  share asked, and the ones that do not fit are said; over many waves the amplitudes, durations, trains and origins
+  follow their laws; changing a value of the table moves no wave; the sphere of the scalp fits the electrodes; the
+  sharper trough keeps the depth and the zero crossings; the two scenarios of the real nights (the older one = the
+  younger one with the age differences of Muehlroth's papers), and the former scenarios with every wave a target. The
+  laws drawn beside the table are the generator's: each density sums to 1 and has the mean of the waves it draws.
+- **The detectors and rules**: each detector finds clean waves at their place; each selection rule keeps what it should on
+  small tables worked by hand (the top 20 % gives exactly Claudia's former p80); a value changed in the page reaches its
+  detector or rule, and the papers' values give what the methods gave before; a variant is scored like its method with
+  its own values; every method has its own short name for the figures, on one line (a variant's carries its number).
+- **The scoring**: the matching, the metrics and the true slopes on hand-made cases; a slow wave under the dataset's
+  target is neither found nor missed, a detection on it counted apart and out of the precision (on a hand-made case and
+  on a night of the real nights' scenario, which with every wave a target counts them all); and a published result
+  reproduced: on whole simulated nights, a fixed 75 µV threshold loses many of the older adults' waves while the 1.25 ×
+  mean rule does not (Muehlroth & Werkle-Bergner 2020).
+- **The page**, driven as a user would (standard level): the scenario of the real nights chosen at opening (its table by
+  stage, its target, the sweep menu without the settings it leaves unused, the closed help panel of the table with its
+  figure, hidden with the table for the one law, the two sub-titles of 2.3 following the menu), a cell of the table
+  drawn at once, the
+  exponent above 12 Hz following the exponent, the night in cycles, the background menu, the preview, datasets and a
+  sweep written, the datasets to compare (each with its target), a changed value said and refused when wrong, YASA
+  presets and variants compared side by side, the run's tables and settings, a dataset of the real nights' scenario
+  scored with its neutral waves.
+- **Against real nights**, by hand (`tests/slowwave_calibration.py`): the open ANPHY nights and simulated ones measured
+  the same way, half of the participants to adjust the scenario, the other half to check it.
+- **The real mode** (section 6), on small studies the tests write from simulated nights: a recording resampled by
+  chunks gives what a resampling of the whole night gives; running the methods one channel at a time (to keep the memory
+  low) gives exactly the detections of a run on every channel at once; without two mastoids, every method runs on the
+  study's own reference (tool 2); on a night that drifts (a DC-coupled recording), YASA finds nothing without the 0.1 Hz
+  high-pass and, with it, about what it finds on the same night without drift; the waves in an epoch rejected by tool 8
+  or 8bis, or on a dropped channel, are kept but flagged and left out of the counts; a method agrees fully with itself;
+  a participant named with digits only (117) keeps its figures once the run is read back; the signal shown under the
+  trace is the one each detector detects on (every detection's trough found on it, at the amplitude the detector
+  measured, in its own reference, a forced average one and tool 2's); the trace's low-pass gives on the window what it
+  gives on the whole night; the page runs two participants, draws nothing before *Show the results*, then the trace of
+  the first participant kept (the one excluded in the study's registry left out of the pooled figures) and the figures
+  in their rows (the average wave alone without a cap, the maps, agreement beside density, the measures); another view
+  takes the results away until the next click, without reading the same recording again; the trace is redrawn when a
+  method is ticked or unticked (a row under the trace each, the image taller with two) or the low-pass changes, and
+  another channel lets the former channel's detection signals go (before any run, the empty Run menu and *Show the
+  results* say what to do, without the turning sign); the agreement matrix has square cells; a run still working in
+  another tab (its settings alone) is marked *unfinished* in the Run menu, not chosen first, and said when chosen.
 
 ## Smaller checks
 
@@ -461,6 +559,7 @@ never enter the repository.
 | Tool 5 | One report per recording (the night with its scored events, the metrics, the checks), each linked from the database report; a recording whose report is missing counts as not processed: it is the only one run again |
 | Tool 6 | The quality tables flag the excluded participants; `dataset_overview.html` counts only the others and names the excluded one; the excluded participant's report shows the banner |
 | Tool 7 | Deselected channels are in the `.fif` (marked bad) and in the settings file, absent from the flagging tables; the per-stage summary is pooled over the non-excluded participants only; a manual exclusion needs a reason; a re-run with nobody to process still refreshes the tables |
+| The reference electrode | Tool 6 names the reference declared in tool 2 when it is flagged, in the participant report, the log and `dataset_overview.html` (`test_reference_electrode.py`, and `test_quality_lib.py` for the texts); tool 7 fails a participant whose reference is unticked (section 3 of the main checks); tool 8bis says its epoch threshold in channels after the Scan (`1 of 2, 1 of 3` at 20 %, `1 of 2, 2 of 3` at 40 %; `test_autoreject_settings.py` for the rule: 1 of 5 is not over 20 %) |
 | Tool 8bis | Every epoch is decided, by one rule (rejected when more than 20 % of the good channels flag it), and the reference-stage counts are those of the reference stages; tool-7 deselected channels are recorded as dropped; an event-count threshold excludes a participant, a re-run without it lifts the exclusion; with *Skip* ticked, a participant decided with the same settings is skipped and one decided with another threshold is decided again |
 | Tool 8 | The decision tables cover every epoch and every channel of the epochs; the *Exclude* / *Remove my exclusion* button writes and deletes the decision |
 | Tool 9 | Every epoch × channel is in the tables with the right decision flags; dropped channels are still computed; the per-epoch spectrum file exists; night-third counts (rejected, out of scope, % rejected) are those of each stage × third cell |
@@ -471,6 +570,7 @@ never enter the repository.
 | Hypnogram choice | When the study folder is picked, tools 3, 3bis, 5, 6 and 7 pre-choose the right hypnogram even with the toolkit's own hypnograms beside the recordings (tool 3bis's automatic ones, tool 0's rescored one): tool 3 the raw export, the others the remapped one; participants 1 and 10 are not mixed up; a name a tool recorded in `config_param/file_names.json` is followed; a study keeps its output names (shorter names for new studies only); only automatic hypnograms present = nothing pre-chosen; the names file keeps the other tools' entries and is never overwritten when unreadable |
 | Curry recordings | Curry 9 recordings written by the tests (a `.cdt` and its `.cdt.dpo`, invented values): the header, the impedances in kOhm, the start to the millisecond and the signal read back as written (quick level); tools 1, 4, 5, 6, 7 and 0 on a small Curry nap study (standard level) |
 | Environment files | The light, full and developer environment files agree (each holds the one below it, with the same versions), every version is pinned, and every package a tool imports is declared: in the light file, except the packages of automatic scoring (GSSC, SleepFM), which only the full file holds (`test_environment_files.py`, quick level) |
+| Voila's settings file | An answer of a kernel whose zmq signal is lost (made on purpose on a real connection) is never read without `tools/voila.py` and is read with it, and Voila launched from `tools/` or from `SomnoLens/` does read that file (`test_voila_server.py`, quick level) |
 | Shared EDF reading | Tools 2, 4, 6 and 7 and the quality library import the shared reading functions instead of keeping copies (the Curry twins that rewrote those copies are gone): a copy that comes back fails this check, and the two kept on purpose stay the same code as the shared library's (quick level) |
 | Scored-event files not read | A text export, CSV or XML found but unreadable, without any event, or a text export without a recording start, is named in one line with the reason and the file read instead (tools 0, 5, 7, and tool 4's own reader, which now passes an export without events to the CSV like the others); nothing is said when every file is read; a broken manual-annotation file leaves the scored events; tool 5's header reader finds the same channel fields as tool 1's (`test_event_sources.py`, quick level) |
 | Agreement with the expert (tool 3bis) | One function gives every metric from the confusion matrix, for a night and for every night pooled: a nap worked by hand (macro-F1 0.875 over the two stages the expert scored, not 0.583 over the stages of both sides), a night where the expert scored a single stage flagged (its kappa undefined or 0, its MCC 0 whatever the model), the same values as sklearn when every stage is present, the pooled values equal to the summed matrix, the labels tool 3 does not write listed for the warning (`test_autoscoring_metrics.py`, quick level). Step 1's database report with such a night and a night compared before these metrics, both ways of the Section 1 option; Section 4 on two synthetic nights: its files in the toolkit's layout, the same metrics as step 1, the last epoch GSSC leaves out on a night of a whole number of 30-s epochs said and counted, a second comparison replacing the first, an expert label tool 3 does not write warned in step 1 and in Section 4 (`test_autoscoring_compare.py`, standard level). Against Score_EDF: `score_edf_equivalence.py`, run by hand |

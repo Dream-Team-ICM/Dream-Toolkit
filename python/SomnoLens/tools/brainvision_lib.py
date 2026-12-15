@@ -241,8 +241,8 @@ def _transducer_type(name, mne_type, unit, has_positions):
     """The type of a channel, in the EDF header's field, so that the toolkit's 'transducer type OR name' rule works: the
     name first (an EOG electrode sits on an EEG input), then EEG for what MNE types EEG. In a file with electrode positions
     MNE gives that type to the channels that have one, which settles it. Without positions it gives it to every channel
-    in volts, so only µV counts as EEG (the sensors of the auxiliary inputs are in mV). This keeps TP9, TP10, FT9, FT10,
-    absent from the toolkit's list of EEG names."""
+    in volts, so only µV counts as EEG (the sensors of the auxiliary inputs are in mV). This keeps an EEG electrode whose
+    name is not in the toolkit's list of EEG names (TP9, TP10, FT9, FT10 were not, until 2026-12-10)."""
     if re.search(EOG_NAME_RE, name, re.IGNORECASE):
         return 'EOG'
     if re.search(EMG_NAME_RE, name, re.IGNORECASE):

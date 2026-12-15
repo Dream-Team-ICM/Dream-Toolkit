@@ -139,6 +139,35 @@ def auto_reject_decision(piv, stage_by_epoch, ref_stages, ch_pct, ep_pct):
         'n_rejected_epochs': int(reject_epoch.sum()), 'stage_by_epoch': stage_by_epoch,
     }
 
+def channels_to_reject_epoch(n_good, ep_pct):
+    """The fewest flagged channels, of `n_good` good channels, that reject an epoch: the rule of auto_reject_decision
+    (flagged fraction > ep_pct, a fraction in [0, 1]), computed the same way. None when no number does (ep_pct >= 1)."""
+    for k in range(1, n_good + 1):
+        if k / n_good > ep_pct:
+            return k
+    return None
+
+
+def epoch_threshold_text(ep_pct_percent, channel_counts):
+    """The help line under tool 8bis's epoch threshold (`ep_pct_percent`, the field's value in %): the threshold said in
+    channels, for the numbers of channels of the participants scanned (`channel_counts`: tool 7's good channels, before
+    the channel rule). On a small montage a low threshold means one flagged channel (2026-12-15: 20 % = 1 of 3, the
+    'any' rule of tool 7's reject_flag). '' without counts. More than four different numbers: the smallest and the
+    largest."""
+    counts = sorted({int(n) for n in channel_counts if int(n) > 0})
+    if not counts:
+        return ''
+    if len(counts) > 4:
+        counts = [counts[0], counts[-1]]
+    ep_pct = float(ep_pct_percent) / 100.0
+    parts = []
+    for n in counts:
+        k = channels_to_reject_epoch(n, ep_pct)
+        parts.append(f'{k} of {n}' if k is not None else f'never with {n}')
+    return ('Said in channels: an epoch is rejected as soon as this many of its good channels are flagged: '
+            + ', '.join(parts) + '. A dropped channel (by the channel rule, or unticked in tool 7) is not counted.')
+
+
 def stages_in_order(dec, soi):
     """The reference stages first, then every other stage present (AASM order, then custom sorted)."""
     present = set(dec['stage_by_epoch'].dropna().astype(str))

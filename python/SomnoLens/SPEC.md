@@ -2,7 +2,7 @@
 
 ## Project overview
 
-**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, near-identical channels, preprocessing with epoch flagging and rejection, spectral features. The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
+**SomnoLens** is a research toolkit for sleep scientists to **inspect, harmonize, preprocess and extract measures from EEG/PSG databases**, recorded in EDF, BrainVision or Curry 9 (see *Recording formats*), without requiring programming expertise: header inspection and anonymization, channel / hypnogram / event harmonization, automatic sleep scoring, sleep macrostructure, signal-quality overview, near-identical channels, preprocessing with epoch flagging and rejection, spectral features. A lab page, outside the chain, compares slow-wave detection methods on simulated recordings (*Tool descriptions → Lab*). The target users are sleep researchers who work with polysomnography (PSG) data and need to perform quality control, preprocessing and feature extraction across multi-subject, multi-session datasets. The user-facing presentation (installation, quick start) is `README.md`.
 
 **Name**: SomnoLens since 2026-10-29, formerly `Inspect_EDF` (the name of its first tool; the tool-1 files `1_inspect_edf_*` keep it). The conda environment was renamed `inspect_edf` → `somnolens` at the same time. Always write "SomnoLens" next to "EEG" or "sleep": "somnolens" is a common word (sleepiness in Danish, Swedish, Norwegian). Reports written before the rename keep the former absolute paths.
 
@@ -43,6 +43,10 @@ SomnoLens/
 │   ├── preprocessing_lib.py                     # Tool 7's preprocessing, flagging, tables + figures, shared with 0 (+ 8 via qc lib)
 │   ├── autoreject_lib.py                        # Tool 8bis's decision rule, tables + figures, shared with 0
 │   ├── spectral_lib.py                          # Tool 9's spectral features, tables, figures + report pieces, shared with 0
+│   ├── slowwave_sim_lib.py                      # Slow-wave lab: simulated datasets with a known ground truth (generator, scenarios)
+│   ├── slowwave_lib.py                          # Slow-wave lab: re-referencing, detectors, selection rules, catalogue of methods
+│   ├── slowwave_compare_lib.py                  # Slow-wave lab: scoring against the truth, metrics, figures, report
+│   ├── slowwave_real_lib.py                     # Slow-wave lab: the methods on real recordings, agreement, figures
 │   ├── 1_inspect_edf_voila.ipynb                # EDF parameter inspector (Voila GUI)
 │   ├── 1_inspect_edf_perdataset.py              # Batch EDF inspection per dataset
 │   ├── 1_inspect_edf_perparticipant.py          # Batch EDF inspection per participant
@@ -62,8 +66,10 @@ SomnoLens/
 │   ├── qc_rejected_epochs_lib.py                # Shared analysis/plotting for tool 8 (notebook + batch)
 │   ├── participant_selection_lib.py             # Shared exclusion registry + participant selector (tools 5-9)
 │   ├── ui_lib.py                                # The look of every Voila page: headers, colours, buttons, widths, progress bars
+│   ├── voila.py                                 # Settings file of the Voila server, read when `voila` is launched from tools/; SomnoLens/voila.py refers to it (see "How to run")
 │   ├── 8bis_reject_automatically_voila.ipynb   # Automatic epoch rejection (channel-first then epoch, Voila GUI)
 │   ├── 9_spectral_features_voila.ipynb        # Spectral features: band power + aperiodic fit (Voila GUI)
+│   ├── lab_slowwave_detectors_voila.ipynb     # Lab, outside the chain: slow-wave detectors compared on simulated signals
 │   ├── generate_test_data.py                  # Inject controlled defects into a clean EDF (test fixtures; its
 │   │                                          # injectors are reused by tests/synthetic.py)
 │   ├── test_data/                             # Real EDF fixtures + generated defective files + manifest (local
@@ -83,6 +89,7 @@ tests/                                         # pytest suite: the Voila noteboo
 ├── outside_chain.py / refactor_check.py       # scripts: what the chain does not run + before / after
 │                                              # comparison of a code move into a library
 ├── score_edf_equivalence.py                   # script: tool 3bis against python/Score_EDF (run by hand)
+├── slowwave_calibration.py                    # script: the lab's generator against real nights (run by hand)
 ├── test_*.py                                  # golden, known answers, tools 1/3/4, variants, invariants, notebooks execute,
 │                                              # the environment files
 └── golden/synthetic/ (versioned), golden/real/ (git-ignored: real participant data)
@@ -230,6 +237,19 @@ folder the user picks (*Study folder layout*), and the working directory only se
 tests start their kernels from the repo root (`tests/nbdriver.py`), so each page finds the shared modules of `tools/`
 from either folder (it probes `cwd`, `cwd/tools` and `dirname(cwd)/tools`).
 
+**A page that stays on its loading screen (`tools/voila.py`, 2026-12-10).** On Windows a page sometimes never opened, its
+kernel idle: 6 loads of tool 2's page of 40, with no data and no browser. The kernel has run the cell and its reply sits
+in the server's shell socket (zmq says a message is there), but the wake-up of zmq never came, and nbclient waits for it
+with `get_msg(timeout=None)`. The signal is lost below Python (libzmq 4.3.5), so any page can be hit. It is also what made
+the test kernels hang in October (`nbdriver._repoll_channel`). `tools/voila.py` makes the server look at the socket again
+every 2 s (`REPOLL_MS`), without a time limit on the cell: 150 loads of 150 opened. Voila (0.5.13) reads a `voila.py` from
+the folder it is launched from, so `SomnoLens/voila.py` (2026-12-11) refers to the one of `tools/` (`load_subconfig`): the
+settings are the same from either folder, and are edited in `tools/voila.py` only. Launched from **any other folder**,
+Voila keeps the former behaviour: reload the page when it does not open within about 20 s. These files are not modules:
+no page imports them, and `python -m voila` launched from either folder would run them instead of the package. A page that
+hangs leaves its kernel behind (about 1.8 GB reserved) until Voila is stopped. Not covered: the messages of the widgets
+once a page is open, which take another path (no loss seen there). `tests/test_voila_server.py`.
+
 ### Study folder layout
 
 Every tool's first folder picker asks for the **study folder**: the root that holds (or receives)
@@ -363,7 +383,7 @@ a test is added or changed).
 change that only adds tests or touches no tool: quick; a change to a tool: standard on that tool and its
 downstream ones; before a merge or after a change to a shared module: full). **Tool markers** `tool0`, `tool1`,
 `tool3`, `tool3bis`, `tool4`, `tool5`, `tool5bis`, `tool6`, `tool6bis`, `tool7`, `tool8`, `tool8bis`, `tool9` select the tests
-of the tools concerned. Selection rule: the modified tool + every tool downstream in the chain
+of the tools concerned (`toolsw`: the slow-wave lab, outside the chain, ~30 s). Selection rule: the modified tool + every tool downstream in the chain
 (5 → 5bis → 6 → 7 → 8bis → 8 → 9) + every tool importing a modified shared module
 (`participant_selection_lib` → 5 to 9, `qc_rejected_epochs_lib` → 0, 8, 8bis, 9, `edf_io_lib` → 0, 1, 1bis, 3, 3bis,
 5 to 9 (every library imports it: custom stages, the hypnogram), `recording_lib` / `brainvision_lib` / `curry_lib` → every tool
@@ -502,6 +522,12 @@ test must point it at a copied `preproc_epo`.
   and Score_EDF's epochs scored the way tool 3bis does (an epoch a model did not predict left out) must give tool 3bis's
   metrics; tool 3bis's tables are mapped back to Score_EDF's names (its comparison is in the SomnoLens layout since
   2026-11-23).
+- `slowwave_calibration.py` (a script, run by hand with the `somnolens` python): the slow-wave lab's generator against
+  real nights (*Tool descriptions → Lab*, *The calibration on real nights*). `extract` (each night of a study with its
+  cleaning matrices at 125 Hz, high-passed at 0.1 Hz, int16, in a work folder out of OneDrive: about 16 GB for ANPHY's
+  29 nights), `measure` (the measures of each real night, about 2 min each, 3 at a time), `simulate` (a scenario or a
+  JSON of settings, 4 nights of 104.5 min on the 32-electrode cap, its stages in the shares of the real nights), `compare` (the real nights of one half, `adjust` or
+  `check`, or `all`, against groups of simulated nights: three tables and a figure in the work folder).
 - `test_autoscoring_metrics.py` (quick, markers `tool3bis`, `tool0`): `autoscoring_lib.agreement_metrics`, a nap worked
   by hand (macro-F1 0.875 over the expert's two stages, 0.583 with the union), a single-stage night (κ undefined or 0,
   MCC 0, flagged, the note of the metrics table), MT / `?` left out, equality with sklearn when every stage is present,
@@ -523,6 +549,10 @@ test must point it at a copied `preproc_epo`.
 - the exclusion-refactor invariants: `test_participant_selection_lib.py`, `test_exclusion_5bis.py`,
   `test_exclusion_tools.py`, `test_exclusion_tools_5_6.py`,
   `test_subset_selection.py`, `test_tool9.py`; `test_chaincache.py` for the chain reuse.
+- the reference electrode of tool 2 (§6 and §7 *The reference electrode of tool 2*, §8bis *The epoch threshold said in
+  channels*): `test_reference_electrode.py` (standard, tools 6, 7, 8bis on a copy of the chain whose clipping participant
+  declares its clipped Fp1 as reference), the rules in `test_preprocessing_lib.py`, `test_quality_lib.py`,
+  `test_autoreject_settings.py` (quick).
 - the formats: `test_brainvision_lib.py`, `test_brainvision_tools.py`, `test_brainvision_chain.py` (BrainVision, recordings
   written by `brainvision_files.py`), `test_curry_lib.py` (quick) and `test_curry_chain.py` (tools 1, 4, 5, 6, 7, 0 on
   Curry recordings written by `curry_files.py`), `test_edf_io_sync.py` (no copy of `edf_io_lib` comes back).
@@ -536,6 +566,21 @@ test must point it at a copied `preproc_epo`.
   band-pass ran twice before 2026-11-19), `test_quality_lib.py`, `test_preprocessing_lib.py` (+ tool 7's band-pass equal to
   MNE's zero-phase filter), `test_autoreject_settings.py`, `test_spectral_settings.py` and `test_study_files_lib.py` (quick:
   the comparisons, the records, the fingerprint).
+- the slow-wave lab (marker `toolsw`, synthetic signals only, *Tool descriptions → Lab*): `test_slowwave_sim_lib.py`
+  (quick: the seed, the truth against the signal, the F3 amplitude in linked mastoids, the mastoid fraction, trains, local
+  waves, propagation, the recording reference, the files read back, the cycles and blocks there and back, the versions-1
+  and -2 fingerprints taken before each change, the background by stage: each stage's spectrum, no step at a change, the
+  noise kept when a reference electrode is added), `test_slowwave_lib.py` (quick: each detector finds clean waves, the
+  re-references, YASA's slope, the rules on hand-made tables, Claudia's inventory loop, the papers' values equal to the
+  rules' defaults, a changed value reaching its detector or rule, the presets, the philosophies, the variants),
+  `test_slowwave_compare_lib.py` (quick: the truth in each reference, the matching, the metrics, the true slopes,
+  Muehlroth's finding on whole nights: a fixed 75 µV threshold loses the older adults' waves, the 1.25 × mean rule does
+  not; the trough-locked map, the figures, the runs already made), `test_slowwave_real_lib.py` (quick, on studies the
+  test writes from simulated nights: the chunked resampling equal to the whole signal's, the mastoids by name, the
+  methods a channel at a time equal to a run on every channel, tool 2's reference without two mastoids, the rejected
+  epochs and dropped channels flagged and left out, the agreement of a method with itself 1, a run written, read back and
+  drawn, a cap's topographies), `test_slowwave_lab_page.py` (standard: the page driven from the cycles to two runs,
+  presets and variants side by side; section 6 on a two-participant study with a decision and an exclusion).
 - `refactor_check.py` (a script, not a test) + `test_refactor_check.py` (quick): the **before / after check**
   of the tool-0 redesign, which moves code into shared libraries. `save <label>` copies every output of the
   chain folders (`%TEMP%/dtk_tests/<dataset>/data`, recordings excluded) to `%TEMP%/dtk_refactor/<label>/`;
@@ -632,6 +677,10 @@ instead of restating them. Only tool-specific deltas are kept inline.
     `UI.help_html(text)`. **Any other long text of a widget HTML** (one that can wrap): `UI.text_block(html)`.
     The three, and the boxes, set their own line height (1.4): a widget HTML otherwise spaces wrapped lines like
     one-line fields (28 px, kept on purpose for a short label beside a field).
+  - **A figure drawn while the page runs goes in an Image widget** (PNG bytes), never in an Output widget capturing
+    during the run: Voila 0.5 stopped there for good, the next cell never sent (the slow-wave lab, commit 1a6def8;
+    nbclient, which the tests use, does not have the problem, so only a Voila render shows it). After a click, an Output
+    is fine.
   - **Suffix menus** (2026-11-03): `menu, fill = UI.suffix_menu(field, info)` puts a menu of the companion
     suffixes found in front of a suffix text field (tools 3, 3bis, 4, 5, 6, 7;
     tool 0 keeps its per-recording hypnogram menu with *Other file…*). Each option is `suffix  (n/N)`, n = the
@@ -1473,6 +1522,9 @@ instead of restating them. Only tool-specific deltas are kept inline.
   - **One hypnospectrogram palette, `viridis`** (`quality_lib.SPECTROGRAM_CMAP`, tool 0's former choice; tool
     6 had `RdBu_r`), dead columns grey (`DEAD_EPOCH_COLOR`), the colour rule above, and **a colour scale on
     each** labelled `dB (µV²/Hz)` (tool 6's per-channel / median figures, tool 0's navigator).
+  - **A change against a reference: a diverging map** (2026-12-01, the slow-wave lab's trough-locked time-frequency
+    map): power in dB against a reference, `RdBu_r` with 0 dB white and symmetric limits, a colour scale `dB vs
+    <reference>`. `viridis` stays for absolute power.
   - **Scored events**: one colour per family (`macrostructure_lib.EVENT_COLORS` / `event_family`: apnea red,
     hypopnea orange, arousal yellow, desaturation blue, limb / movement green, other violet), an event type
     not mapped by tool 4 grey on tool 5's night figure.
@@ -1507,16 +1559,25 @@ instead of restating them. Only tool-specific deltas are kept inline.
   auricular references M1/M2 and A1/A2, as tool 1's `COMMON_EEG_label` and tool 2's pattern (A1/A2 added on
   2026-10-14: the A2 reference showed as "other" in tool 0) + literal `EEG`) or transducer `EEG`/`AGAGCL ELECTRODE`, excluding anything already matched as
   EOG/ECG/EMG. Defined in `tools/edf_io_lib.py` (moved from the former tool 0). Import it when a tool needs the scoring montage,
-  pre-filled as an editable selection so the user can correct misses.
+  pre-filled as an editable selection so the user can correct misses. **The extended rows of high-density caps** (AF9/AF10,
+  F9-F12, FT9-FT12, T9/T10, TP9-TP12, P9-P12, PO9/PO10, O9/O10, I1/I2, Iz, Nz) were added on 2026-12-10, to this list and to
+  tool 1's `COMMON_EEG_label` (its three copies: the page and the two batch scripts, kept the same by
+  `tests/test_channel_names.py`): the open ANPHY database writes TP10 or F11 with no transducer type, and they were "other".
+  An electrode outside the 10-10 / 10-05 system (the face's SO1 / ZY1) stays "other".
 - **Context-channel detection (`detect_context_channels`, tool 2)**: a **header-scan** variant of the same
   *transducer-type OR name* convention, used by `2_select&remap_channels_edf*` Section 3 to declare
   per-configuration EOG-Left/EOG-Right/hEOG/vEOG/EMG/ECG "context" channels. Unlike `detect_channel_types` (which
   reads an MNE `Raw`), this one operates on the scanned header dataframe (`df_full`) because tool 2 never
   loads signal, and it **tolerates a missing `transducer_type` column** so a header without that field
   still works by channel name alone. One copy, in `edf_io_lib` (tools 2 and 0 import it). The bipolar EOG first, by name
-  (`HEOG_NAME_RE`, `VEOG_NAME_RE`: hEOG / HEO / H-EOG / EOG-H, the same with V); then, among the other EOG, the sides:
-  `E1|LOC|left|gauche` → left, `E2|ROC|right|droit` → right (any unsided EOG fills the first empty L/R slot, user can swap;
-  a bipolar EOG never does). `detect_channel_types` types `HEO` / `VEO` EOG by name too.
+  (`HEOG_NAME_RE`, `VEOG_NAME_RE`: hEOG / HEO / H-EOG / EOG-H, the same with V); then, among the other EOG, the sides read
+  in the name (`EOG_LEFT_NAME_RE`, `EOG_RIGHT_NAME_RE`, AASM: E1 left, E2 right): `E1|LOC|left|gauche`, `EOG1`, `EOG L`,
+  `L-EOG` → left, the same with 2 / R → right, the 1 / L / R standing alone (`EOG-Ref`, `EOG12` say no side). Any unsided
+  EOG fills the first empty L/R slot, user can swap; a bipolar EOG never does. The names are taken in **alphabetical
+  order** (that of the menus), **never in the order of the file** (2026-12-10): two configurations holding the same names
+  get the same guess. ANPHY has EOG1 before EOG2 in one recording and after it in the 28 others, and the first recording of
+  each configuration decided: EOG Left was EOG1 in one configuration, EOG2 in the others, the ECG ECG1 or ECG2.
+  `detect_channel_types` types `HEO` / `VEO` EOG by name too.
 - **ipywidgets `Box` stray per-row scrollbars**: jupyter-widgets ships
   `.widget-box { box-sizing: border-box; overflow: auto; }`, so any bordered + padded `HBox`/`VBox` row
   whose children overflow the content box by even 1–2 px renders a per-row ▲▼ vertical scrollbar the user
@@ -1633,7 +1694,7 @@ the whole database / what to look at), a status badge, a **Run** button, the res
 | 3 Scoring & events | 3, 3bis, 4 | Hypnogram + events overview figure (tool 5's night figure, `macrostructure_lib.plot_night_overview`, with the manual annotations); hypnogram checks (length status, tool 3's mid-night `?` rule `edf_io_lib.mid_recording_unscored`, labels outside AASM / custom / MT, rescored count) and the epoch-by-epoch crosstab of every other hypnogram file of the recording against the one in use (e.g. raw export → tool 3's remapping); events: raw label → tool-4 label (unmapped flagged "tool 7 ignores it"), per type × stage at onset, onsets outside the recording. **Automatic scoring (GSSC, `autoscoring_lib`, imported on first use)**: *Read tool 3bis's scoring* (its `_hypnodensity.tsv` + params, when present) or *Score now with GSSC* (tool 3bis's one-electrode / consensus modes and EOG modes, `score_night_gssc` with its channel checks shown in the notes, model loaded once per session); tool 3bis's hypnograms, hypnodensity, agreement (κ, accuracy, F1) with the hypnogram in use (rescorings included), confusion matrix, non-AASM profile |
 | 4 Macrostructure | 5, 5bis | `macrostructure_lib.compute_recording` with tool 5's default parameters (sleep-onset rule, ODI / T90 options exposed), on the hypnogram in use (`stages=None` = tool 5 reads the file when nothing is rescored, else the file with the rescored epochs replaced), the study's participant table (`participants.tsv/.csv/.xlsx` at the study root, join column guessed like tool 5) and summary-txt suffix (tool 5's rule). Shows tool 5's per-recording report (the same `macrostructure_lib` pieces): the night figure (hypnogram, time in bed shaded with its lights source, sleep onset, end of the sleep period, one row per scored-event type), the AHI severity band, the `METRICS` table with the indicative ranges (out-of-range rows light grey, `recording_metrics_html`) and a **"tool 5 on disk" column** (✓ same / ≠ value, read from `{file_id}_sleep_metrics.tsv` when tool 5 has run), tool 5's checks, the provenance, and tool 5bis's last decision for the participant (`participant_selection.tsv`). A recording tool 5 cannot compute shows tool 5's error ("listed in sleep_metrics_failed.tsv") |
 | 5 Quality | 6 | Tool 6's run for this participant, `quality_lib`'s functions in tool 6's order: optional resampling then high-pass (`prepare_signal`, on a copy: the explorer's signal is never filtered), tool 6's hypnogram rules (`hypno_vector`, `check_hypno_length`) on the hypnogram file **whole** with the rescored epochs replaced (the scoring done here when there is no file), the EDF physical range of each channel (`edf_io_lib.phys_bounds_for_remap`: tool 6's bounds lines, header only), `compute_channel_metrics` (tool 6's thresholds and defaults exposed), `display_limits`, `compute_channel_spectrograms`. Shows tool 6's overview box (suspicious channels and why, hypnogram warning, what was analysed), the per-channel table (tool 6's columns, flagged rows shaded) with a **"tool 6 on disk" column** (✓ same / ≠ the columns that differ, against `{file_id}_quality_metrics.tsv` when tool 6 has run), the per-stage std / p99.9 / flat tables, and tool 6's Overview figures (butterfly, median spectrogram, PSD, amplitude distributions, averaged metrics). Tool 6's two **metric figures per electrode** (pooled box plots, metric by electrode) are large: they are drawn for the **inspection report only**, in a closed `<details>` ("Metrics per electrode"), and only when *Keep an inspection report* is ticked (the tab says where they are). **Per-channel inspection**: a closed `Accordion` (`acc_ch5`, shown once step 5 has run); a dropdown (the first flagged channel pre-selected) shows tool 6's channel section (metrics with the interpretation column, histogram, PSD, time series, spectrogram), **drawn ahead**: right after the overview figures are shown (they are not delayed), before the report's metric figures, so opening it is immediate; **Show in the explorer** puts the navigator spectrogram on that channel. The inspection report keeps the tables, the first two overview figures and the folded metric figures |
-| 6 Preprocessing | 7 | Tool 7's run for this participant, `preprocessing_lib`'s functions in tool 7's order on a copy of the recording: `select_montage_channels` (one keep checkbox per EEG channel, pre-filled like tool 7 from tool 6's `quality_summary.tsv` on disk, unticked = deselected: kept marked bad, never flagged; *Untick step 5's flagged channels* applies the live step-5 flags), `preprocess_raw` (re-reference declared in tool 2, resampling, notch, band-pass), `hypnogram_epochs` on the hypnogram in use (the file whole with the rescorings, as tool 7 reads it), `make_epochs`, `set_bads_aside`, `epoch_psd_for_1f`, the event chain (`edf_io_lib.load_events` + `augment_remap_for_manual`, then `event_flags`), `compute_rejection_masks`, `epoch_metadata`. Every parameter exposed with **tool 7's widget defaults** (notch 50 Hz on, band-pass 0.1–50 Hz on, resampling off, epoch length 30 s, amplitude W 250 / N1 250 / N2 300 / N3 300 / R 250 / custom 250 µV, gradient 100 µV/sample, flat 1 µV, 1/f R² 0.95 / error 0.15 on 2–45 Hz, PSD smoothing median 3 + LOWESS 2 Hz on, events off with every event_remap.json type ticked, manual annotations off). Shows the headline rates (pairs and epochs flagged), the deselected channels, a **"tool 7 on disk" line** (✓ identical / ≠ against `{file_id}_epoch_channel_rejection.tsv`), tool 7's heatmap, per-stage × method and channel × stage tables, the event-type table and the settings. A fatal step shows "Tool 7 would skip this recording" with its `preprocessing_failed.tsv` reason. Nothing is written but the inspection report |
+| 6 Preprocessing | 7 | Tool 7's run for this participant, `preprocessing_lib`'s functions in tool 7's order on a copy of the recording: `select_montage_channels` (one keep checkbox per EEG channel, pre-filled like tool 7 from tool 6's `quality_summary.tsv` on disk, unticked = deselected: kept marked bad, never flagged; *Untick step 5's flagged channels* applies the live step-5 flags), `preprocess_raw` (re-reference declared in tool 2, resampling, notch, band-pass; a reference unticked in step 6 fails, as in tool 7 since 2026-12-15), `hypnogram_epochs` on the hypnogram in use (the file whole with the rescorings, as tool 7 reads it), `make_epochs`, `set_bads_aside`, `epoch_psd_for_1f`, the event chain (`edf_io_lib.load_events` + `augment_remap_for_manual`, then `event_flags`), `compute_rejection_masks`, `epoch_metadata`. Every parameter exposed with **tool 7's widget defaults** (notch 50 Hz on, band-pass 0.1–50 Hz on, resampling off, epoch length 30 s, amplitude W 250 / N1 250 / N2 300 / N3 300 / R 250 / custom 250 µV, gradient 100 µV/sample, flat 1 µV, 1/f R² 0.95 / error 0.15 on 2–45 Hz, PSD smoothing median 3 + LOWESS 2 Hz on, events off with every event_remap.json type ticked, manual annotations off). Shows the headline rates (pairs and epochs flagged), the deselected channels, a **"tool 7 on disk" line** (✓ identical / ≠ against `{file_id}_epoch_channel_rejection.tsv`), tool 7's heatmap, per-stage × method and channel × stage tables, the event-type table and the settings. A fatal step shows "Tool 7 would skip this recording" with its `preprocessing_failed.tsv` reason. Nothing is written but the inspection report |
 | 7 Decision | 8bis (8) | **Decision source** (`dd_src7`): **live** = tool 8bis's run for this participant, `autoreject_lib`'s functions in 8bis's order on step 6's flag table and event sidecars (`pair_matrix_from_tables`, `auto_reject_decision`, `event_exclusion_reason`, `registry_reason`, `build_epoch_decision` / `build_channel_decision` with step 6's deselected channels as tool 7's bads, `decision_summary_row`), with tool 8bis's widgets and defaults (channel / epoch reject > 20 %, the methods present all ticked, reference stages N2 / N3 / R, one row per event type with an exclusion threshold, 0 = off, and this recording's count); or **the tables of tool 8 / 8bis on disk** (`{file_id}_epoch_decision.tsv` + `_channel_decision.tsv` anywhere under `derivatives/`), offered only when their epoch count equals step 6's (else named with the reason). Shows the source, rejected epochs and dropped channels, tool 8bis's would-be exclusion (registry reason, nothing written), a **"tool 8bis on disk" line** (✓ same decision / ≠), tool 8bis's overview (per-stage table) and decision heatmap (on-disk source: step 6's flags with that decision). Requires step 6; re-running step 6 drops the decision (the tab is marked out of date) and re-fills the choices. The decision in force (`STATE['decision']`) feeds the explorer and step 8 |
 | 8 Spectral | 9 | Tool 9's run for this participant, `spectral_lib`'s functions in tool 9's order on **step 6's epochs as tool 7 saves them** (`PL.put_bads_back`: the deselected channels back in, marked bad; then a round trip through a temporary `.fif`, single precision, deleted at once) and **step 7's decision** (`decision_from_tables` on its tables: source `auto` for tool 8bis's rule or tables, `manual` for tool 8's; without a decision `raw`, or `raw_tool7flags` with *leave out the epochs step 6 flagged*): `prepare_epochs`, `compute_psd_array`, `fit_aperiodic`, `usable_bands`, `compute_band_measures`, `participant_tables`, `participant_report_items`. Tool 9's settings with its defaults (PSD method / range / Welch window / multitaper bandwidth, 1/f fit on with its range, mode, R² / MAE bounds, poor fits in or out, smoothing median 3 + LOWESS 2 Hz, the measures, the stages present, log / linear averaging, min 20 epochs per cell, night thirds off); the bands and the peak model stay at tool 9's defaults; parallel fit as tool 9. Shows the kept epochs and dropped channels, tool 9's run-log lines, a **"tool 9 on disk" line** (✓ same `_spectral_stage.tsv` / ≠), the aperiodic exponent per stage × channel, and tool 9's per-participant report (figures, parameters, coverage). Nothing is written but the inspection report |
 
@@ -1876,9 +1937,18 @@ when it is kept with the method *None*, since it then stays flat. The local copi
 **Channel detection robustness**: The EDF scan section uses a 3-condition mask to identify EEG/EOG channels:
 1. `transducer_type` contains `EEG`, `AGAGCL ELECTRODE`, or `EOG` (standard acquisition systems)
 2. Channel name contains `EOG` (fallback for EOG channels)
-3. Channel name matches `KNOWN_EEG_CHANNEL_RE`: an anchored regex covering the full 10-10 system, mastoids (M1/M2, A1/A2), and common EOG labels (LOC, ROC, E1/E2)
+3. Channel name matches `edf_io_lib.EEG_LABEL_RE`: a regex anchored on the whole name, covering the 10-10 / 10-05 system
+   with one or two digits (the extended rows of high-density caps: F9-F12, FT9-FT12, T9/T10, TP9-TP12, P9-P12, PO9/PO10,
+   O9/O10, I1/I2, Iz, Nz), mastoids (M1/M2, A1/A2) and common EOG labels (LOC, ROC, E1/E2), with an optional `EEG ` prefix
+   and an optional reference suffix (`-Ref`, `-M2`, `-A1`, or a bare `-`), the ones *Section 4*'s renaming strips
+   (`normalize_label`: `Fp1-Ref` → `Fp1`, `FZ-Ref` → `Fz`, `F4-` → `F4`)
 
-Condition 3 is required for EDFs exported by `mne.export.export_raw()`, which writes an empty `transducer_type` field.
+Condition 3 is required for EDFs exported by `mne.export.export_raw()`, which writes an empty `transducer_type` field. Until
+2026-12-10 the notebook carried its own copy of the rule, one digit and nothing around the name: on the open ANPHY database
+(no transducer type) it left out 17 of the 83 EEG electrodes of every participant (F10, T10, P10, FT10, TP10, the 11/12 row,
+the face's SO / ZY) and, for the two recordings written `Fp1-Ref`, all but three. Every name the former rule accepted still
+passes (`tests/test_channel_names.py`), so a study whose names it took keeps its configurations. An electrode outside the
+system (SO1, ZY1) is not EEG: *Planned modules → Facial electrodes as response signals*.
 
 **Section 5: Define the re-reference method**: Section 5 groups configurations by their post-remap canonical channel set (the channels resulting from the Section 4 harmonization), so a re-reference method is defined **once per unique harmonised montage** rather than once per raw configuration. Original configurations that become identical after remapping share a single panel (its title lists the original configs it covers, e.g. `config. 1 (n=26) + config. 3 (n=4)`). On save, the chosen method is fanned out to every original configuration in the group, so `reref_plan_by_config` stays keyed by the original config label and Sections 6/7 are unaffected.
 
@@ -1923,7 +1993,10 @@ companion shown under each epoch in tool 8) read it; the other tools ignore it (
 channel recorded through an input with its own gain reads that many times too large, and nothing in the file says so: on the
 BrainVision study of the plan, the ECG and the chin EMG go through a BIP2AUX adapter (gain 100, confirmed on the hardware)
 that the Recorder workspace does not compensate. Beside each context menu, a **Divide by** field (`BoundedFloatText`, 1 by
-default = as recorded, 0.001-10 000), per configuration and fanned out like the menus. Under the menus, a line per ECG / chin
+default = as recorded, 0.001-1 000 000), per configuration and fanned out like the menus. The ceiling was 10 000 until
+2026-12-09: an EDF channel whose physical dimension is not a unit (`?`, the EOG1, ECG1, chin and leg EMG of the open ANPHY
+database) is read by MNE as volts, a million times too large in µV, and the field corrects it like a gain (the line below
+then says *its unit may be missing from the file*, and every factor is written as it is typed, `1000000`, never `1e+06`). Under the menus, a line per ECG / chin
 EMG (`channel_check_lib.context_gain_advice`) gives their amplitude on the **first 3 recordings** of the configuration
 (`AMPLITUDE_CHECK_RECORDINGS`), divided by the field. **Read on demand** (2026-11-30): the scan reads no signal and the lines
 say *amplitude not checked yet*; the **Check amplitude** button (role `read`, beside *Save context selection*, a progress bar
@@ -1963,7 +2036,7 @@ and the save records the path in `config_param/file_names.json`, where the later
 
 **Robust JSON loading** (see *Cross-cutting procedures*): every read of the channel configuration (info line, scan filter, save-merge, section 7 test) goes through the shared lenient loader.
 
-**Section 7: Test the JSON**: applies each participant's remap + re-reference and reports the resulting channel configurations (harmonization succeeds when a single configuration remains). A **scope** toggle selects what to test: **Whole database** (default, every participant in the JSON that has an EDF in the folder, normcase-matched) or **New files (this session)**. The toggle and run button persist in their own area with results rendered below, so the test can be re-run with a changed scope (e.g. verify the just-modified participants, then the whole database) without redoing the workflow.
+**Section 7: Test the JSON**: applies each participant's remap + re-reference and reports the resulting channel configurations (harmonization succeeds when a single configuration remains). It tests **the JSON on disk** (`config_json_path`: `config_param/` + the *File* of the Advanced box), saved in section 6 or in an earlier session, and is built by `show_test_section()` **after every Scan**, also when the scan stops because every participant is already configured (Skip ticked): a configuration saved earlier is tested without redoing sections 2 to 6 (2026-12-10; before, the section waited for section 6, which set `STATE.json_path`). No JSON under that name → *No channel configuration saved yet … save it in section 6 first*; no recording to test → said, nothing run. Each recording is opened without its signal (`preload=False`), then only its first 30 s (`TEST_EXCERPT_S`) are loaded, enough for `set_eeg_reference` (2026-12-10: the whole night of an ANPHY recording, 94 channels at 1000 Hz, took about 18 GB of memory and saturated the PC; a BrainVision online reference recreated still loads the night, `recreate_online_reference`). A **scope** toggle selects what to test: **Whole database** (default, every participant in the JSON that has an EDF in the folder, normcase-matched) or **New files (this session)**. The toggle and run button persist in their own area with results rendered below, so the test can be re-run with a changed scope (e.g. verify the just-modified participants, then the whole database) without redoing the workflow.
 
 The archived Jupyter version (`tools/jupyter_notebook/2_select&remap_channels_edf.ipynb`, frozen) had the same skip + cumulative-merge workflow when it was archived.
 
@@ -2856,6 +2929,19 @@ follows (same function). **A box above Run** (`hd_info`) says, as soon as the ch
 that each report details only the flagged channels and that *Per-channel detail for every channel* (Advanced box) details them
 all, and that a channel far from the median channel is flagged (it follows the box's tick).
 
+**The reference electrode of tool 2 (2026-12-15, `tools/plan_reference_electrode.md`)**: tool 6 analyses the reference
+(`ref_channels` a list, e.g. `M2`) like any channel, as recorded (it is in tool 2's remap), and now says it is the
+reference: once tool 7 re-references, its noise is in every EEG channel, and a flagged reference starts unticked in tool 7,
+where the participant then fails (§7 *The reference electrode of tool 2*). In the participant report's Overview the
+reference gets `(the reference of every EEG channel, tool 2)` after its name, in the red *Suspicious channels* box and in the
+amber *Compared with the other channels* box, and a red box under them gives `quality_lib.reference_note` (`M2 is the
+reference declared in tool 2 and is flagged: …`, or `… and differs from the other channels: … Inspect it.`); the log
+repeats it (`⚠️`). `dataset_overview.html` gains a red box, *Reference electrode of tool 2 flagged (n)*, one line per
+participant (`quality_lib.flagged_references`: flagged, or pointed at by the comparison; `generate_dataset_overview`'s
+`references`). Helpers in `quality_lib`: `REFERENCE_ROLE`, `reference_channels(cfg_entry)` (empty for an average
+reference: no electrode to point at), `reference_note`, `flagged_references`. **No table changes**: tool 7 reads the
+reference from tool 2's JSON itself.
+
 **Epochs without signal (2026-11-24, `tools/plan_flat_epochs_median.md`)**: an epoch whose median channel is under 1 µV
 (`channel_check_lib.FLAT_UV`) is left out of the comparison (*Cross-cutting → Channel checks*): at the flat end of a night every
 channel sits at numerical zero, and the ratio of two rounding noises counted epochs at random (above 12 channels, a long flat
@@ -3074,6 +3160,21 @@ baseline, with a far PO8 carried) is read *they record their region but repeat o
 hosts are not both kept (they would count twice in the average reference). On the two affected naps: 6 of 10 groups with a
 host and carried members, as a manual analysis found them, 4 undecided.
 
+**Bridge or distant** (2026-12-04, user request: how many bridges, how many near-identical electrodes are not neighbours).
+The **spacing** of the cap (`cap_spacing`) is the median, over the compared electrodes with a position, of the distance from
+each to its nearest one, in the file's own coordinates (their scale does not matter). It is known only with more than
+`HD_CHANNEL_THRESHOLD` placed electrodes, as for the host. Two electrodes are **neighbours** within `NEIGHBOUR_FACTOR` = 1.5
+times the spacing: about four neighbours each at any density (on standard positions, 4.6 cm on a 64-channel cap, 6.5 cm on
+biosemi32, 8.9 cm on a 19-channel 10-20). F8-FC6 (4 cm on the 62-channel naps) are neighbours. MNE's Delaunay adjacency
+(`find_ch_adjacency`) was set aside: it links electrodes up to 7.4 cm apart on the edge of a 64-channel cap. A near-identical
+pair is a **bridge** when its two electrodes are joined by near-identical neighbours, directly or through a chain
+(`pair_links`; a gel bridge spreading over A-B-C makes A-C a bridge too, two electrodes apart). It is **distant** when both
+electrodes are placed and not joined that way (not a gel bridge: a short, a wet pillow, an electrode picking up another
+site), and **unknown** otherwise (a position missing, no spacing). Counted per recording (`link_counts`, `LINK_COLUMNS`): the
+bridge pairs and the electrodes in at least one, the distant pairs and the electrodes near-identical to distant ones only (an
+electrode in a bridge and near-identical to a distant one, F8 bridged to FC6 and carried by PO8, is counted once, bridged; a
+group F8-PO8 alone gives two distant electrodes), the unknown pairs. Nothing the page sets: no new field, no new Skip setting.
+
 **The page.** 1. **Study folder**: the picker and *Recent studies*; *Inputs found*: tool 2's channel configuration (optional:
 the entry of a participant, by `file_id`, gives tool 2's names and leaves its context channels out; without it, each file's EEG
 under its own names) and the hypnogram suffix menu (optional, `pick_hypno_suffix` intent `expert`: drawn above the distances);
@@ -3096,10 +3197,12 @@ summary warns when the recordings were not all read with the same.
   `left_out`, and what it was computed with (`format_version`, `band_hz`, `segment_s`, `epoch_s`). About 8 MB for 64 channels
   over a night.
 - `…/{file_id}_identical_pairs.tsv`: the pairs near-identical or partly (`channel_a`, `channel_b`, `status`, `group`,
-  `distance_cm`, `median_ed_uV2`, `share_pct`, `share_third1_pct` … `share_third3_pct`).
+  `distance_cm`, `link`, `median_ed_uV2`, `share_pct`, `share_third1_pct` … `share_third3_pct`). `link` (2026-12-04,
+  additive): `bridge` / `distant` / `unknown` for a near-identical pair, empty for a partly one.
 - `…/{file_id}_identical_channels.tsv`: every EEG channel compared (`group`, `role`, `near_identical_to`, `partly_to`,
   `own_neighbours_uV2`, `baseline_uV2`, `noisy_or_flat_vs_median`, `reading`, `epochs_compared`, the five thresholds).
-- `reports_identical_channels/<subtree>/{file_id}_identical_channels_report.html`: the summary, the groups and what to do in
+- `reports_identical_channels/<subtree>/{file_id}_identical_channels_report.html`: the summary (with a group, the bridges
+  and the distant pairs and the spacing, `links_html`), the groups (a column *pairs: bridge or distant*) and what to do in
   tool 7, the electrodes seen from above (MNE's `make_eeg_layout`: a line per pair, coloured by role), each group's distance
   over the recording under the hypnogram (log scale, the cutoff dashed, `TIMELINE_GROUPS_SHOWN` = 12 groups; in grey behind
   each panel, for comparison, the closest healthy neighbours: each healthy electrode with its nearest healthy one,
@@ -3111,9 +3214,14 @@ summary warns when the recordings were not all read with the same.
   tables are spaced and centred (`TABLE_STYLE`), their titles in words (`PAIR_TITLES`, `HOST_TITLES`); the TSV files keep
   their column names.
 - `reports_identical_channels/identical_channels_summary.tsv` / `_recurrence.tsv` / `identical_pairs_recurrence.tsv` and
-  `identical_channels_summary.html` (rebuilt by globbing the per-recording tables): per recording the groups and roles; per
-  channel and per pair, in how many recordings (a channel or a pair that recurs points to the cap or the hardware); the
-  recordings with a link to their report. `identical_channels_failed.tsv`: the recordings that failed and why.
+  `identical_channels_summary.html` (rebuilt by globbing the per-recording tables): per recording the groups, the counts
+  of *Bridge or distant* (`n_bridge_pairs`, `n_bridged_electrodes`, `n_distant_pairs`, `n_distant_electrodes`,
+  `n_unknown_pairs`, after `n_channels_in_groups`) and the roles; per channel and per pair, in how many recordings (a
+  channel or a pair that recurs points to the cap or the hardware); the recordings with a link to their report. Its summary
+  gives the totals: the bridges and in how many recordings, the distant pairs (probably not a gel bridge) and the electrodes
+  near-identical to distant ones only. A recording whose pairs table predates the count (no `link`, with near-identical
+  pairs) gets empty counts and a ⚠ (the page run again with Skip ticked rewrites its tables without reading it).
+  `identical_channels_failed.tsv`: the recordings that failed and why.
 
 **Time**: about 25 s for a 62-channel nap and 2 min for a 32-channel night at 1024 Hz (reading included).
 
@@ -3164,7 +3272,8 @@ custom-stage helpers, `compute_event_epoch_mask`, `smooth_psd_median` / `smooth_
 helper; (b) the computation lines of `run_preprocessing`, lifted into small functions whose progress-bar updates
 became callbacks (`status`, `step_done`), whose run-log prints a `warn` callback, and whose fatal paths raise
 **`StepFailed(reason, message)`** (the notebook prints `message` and writes `reason` to `preprocessing_failed.tsv`,
-exactly the former strings): `preprocess_raw` ([C] resampling, [D] re-reference, [D2] notch, [E] band-pass),
+exactly the former strings): `preprocess_raw` ([B2] the reference can be applied (`reference_problem`, since
+2026-12-15), [C] resampling, [D] re-reference, [D2] notch, [E] band-pass),
 `prepare_hypnogram` (read) → `hypnogram_epochs` (length rule, sub-epochs, stage codes), `make_epochs` ([F]),
 `set_bads_aside` ([F2]; with `on_missing='ignore'` since 2026-11-17: the stage codes list W to R even when a stage has
 no epoch, and a deselected channel on a nap without N3 failed with MNE's `No matching events found for N3`),
@@ -3200,7 +3309,8 @@ instead of one block of checkboxes per participant: a `dd_edit` dropdown shows t
 for a participant already processed in the run chosen, from its params sidecar: see *Skip and the settings* below and *The
 editor follows tool 2's montage* just after; state kept in
 `participant_channels`, *Tick all* / *Untick all* for the participant shown, `Reset channels to defaults`
-restores the loaded state of every participant) and an **`Exclude this
+restores the loaded state of every participant, *Re-tick tool 6's flagged channels* ticks tool 6's flags again for every
+participant, see *The reference electrode of tool 2* below) and an **`Exclude this
 participant`** checkbox + reason + *Save exclusion decision* (writes / removes the registry's `7_manual` row
 immediately, a reason is required; the participant is still processed). **This editor is where tool 6's flags
 are decided** (tool 6 flags, decides nothing): under the checkboxes, `lbl_flag_reason` gives tool 6's
@@ -3260,7 +3370,8 @@ The two tools then differ only in what follows:
   ```
   A `present`-empty guard (e.g. if the rename failed) marks the participant as failed and skips it, so a single bad file never crashes the run.
   **The bad channels never change a good channel's numbers**: MNE's average reference averages the good channels
-  only, and a deselected reference channel is not used (as when it was dropped). Resampling, notch and band-pass
+  only, and a deselected reference channel fails the participant (*The reference electrode of tool 2* below; until
+  2026-12-15 it was not used, and no reference was applied at all). Resampling, notch and band-pass
   apply to the bad channels too. **MNE does not re-reference the bad channels** (neither the average nor a list
   reference touches them, verified), so tool 7 subtracts the same reference signal from them
   (`raw.apply_function(lambda x: x - ref_signal, picks=bads)`): their features are comparable with the good
@@ -3276,7 +3387,42 @@ The two tools then differ only in what follows:
 
 **Preprocessing steps** (applied in this order, each optional via widget):
 1. **Resampling**: `raw.resample(target_freq, npad='auto')`. Target frequency chosen by user. Applied **before** filtering. `raw.resample` already anti-aliases (FFT method), so resampling first introduces no aliasing. The order is chosen because filtering the already-downsampled signal runs on far fewer samples (faster), not to prevent aliasing (both steps are linear, so the order does not change the result). Step is skipped if checkbox is unchecked.
-2. **Re-referencing**, applied as specified in JSON config per participant: `'average'` → common average reference (over the good channels). `[list]` → subtract listed channel(s) then drop them (a deselected one is not used). Empty → no re-referencing. The bad (deselected) channels get the same reference signal subtracted (see above).
+2. **Re-referencing**, applied as specified in JSON config per participant: `'average'` → common average reference (over the good channels). `[list]` → subtract listed channel(s) then drop them (every one ticked and in the recording, else the participant fails before the resampling: *The reference electrode of tool 2* below). Empty → no re-referencing. The bad (deselected) channels get the same reference signal subtracted (see above). **Fatal** on error since 2026-12-15 (it was a warning, and the participant went on without its reference).
+
+**The reference electrode of tool 2 (2026-12-15, `tools/plan_reference_electrode.md`)**: a reference declared as a list
+(`ref_channels`, tool 2's *Custom*: one mastoid, or two averaged) is subtracted from every EEG channel, so its noise is in
+all of them. Found on 2026-12-15: tool 6 flags it like any channel, so it started unticked in the editor, and a reference
+unticked was left out of the reference: **no re-reference at all**, without a word, the sidecar still recording
+`reference: ["M2"]`. The EEG of that participant stayed in the recording reference, not comparable with the others. Now:
+- `preprocessing_lib.reference_problem(sub_config, ch_names, bads)`: `'M2 unticked'`, `'M2 not in the recording'` (both
+  when two channels are), or None (an average reference, no reference). With **two mastoids declared and one unticked**,
+  the participant fails too (the other one used alone would be one mastoid instead of both).
+- `preprocess_raw` checks it first ([B2], before the resampling) and raises `reference_failure`: reason `reference: M2
+  unticked` in `preprocessing_failed.tsv`, log line `[id] ❌ The reference declared in tool 2 (M2) cannot be applied: M2
+  unticked. The EEG would stay in the recording reference, unlike the other participants. Tick it again if you judge it
+  good, or choose another reference in tool 2 (the other mastoid, both, the average).` Tool 0's step 6 shows the same
+  (*Tool 7 would skip this recording*). The sidecar's `reference` is now always the reference applied.
+- **Scan** (`reference_issue(fid)`: the same rule on the editor's ticks): `⚠️ Reference declared in tool 2 cannot be
+  applied: id (M2 unticked). Unticked from tool 6's flags: tick it again if you judge it good, or choose another reference
+  in tool 2. Otherwise these participants fail at Run.` A participant **already processed that way** (its sidecar has a
+  reference channel in `bad_channels`, `participant_ref_not_applied`) has its own line: `⚠️ Processed without its reference
+  (unticked, no re-reference applied): id (M2). Tick it again (or choose another reference in tool 2) and reprocess them
+  (untick Skip).` (a warning: nothing deleted, Skip unchanged).
+- **Editor** (`editor_note`): tool 6's reason of the reference reads `M2 (the reference of every EEG channel, tool 2;
+  …)`, and while it is unticked a red line says `M2 unticked: the reference declared in tool 2 cannot be applied, this
+  participant fails when it is processed. …` (refreshed at each tick). The summary table marks it `M2 (the reference:
+  fails)`.
+- **Re-tick tool 6's flagged channels** (`btn_retick_tool6`, role `caution`, beside *Reset channels to defaults*, asked on
+  2026-12-15): for every participant listed, ticks the channels tool 6 flagged (`participant_flag_reason`) that are
+  unticked now; a channel unticked by hand and not flagged stays unticked. `lbl_retick` says which (`✅ 3 channel(s)
+  flagged by tool 6 ticked again, 2 participant(s): …`), warns when a reference is among them (`⚠️ References ticked again
+  (the reference of every EEG channel, tool 2): id (M2). Check them in tool 6's reports: a bad reference spreads its noise
+  to every channel.`) and names the participants already processed in the run chosen (`ℹ️ … With Skip ticked, Run asks
+  whether to reprocess them.`: the settings check, their channels differ). Page only: the outputs follow from the ticks.
+- An average reference has no electrode: nothing changes for it. Tool 2's *Custom* with one channel references every EEG
+  channel to it (C4-M2 is ipsilateral): tool 2 has no per-channel contralateral option (tool 3bis has one, for the models).
+- No participant of the test chain has its reference unticked (synthetic and real, M2 never flagged): every output is
+  unchanged. `tests/test_reference_electrode.py`.
 3. **Notch filter** *(optional, **ON by default**)*: removes power-line noise via `raw.notch_filter(freqs=notch_freq_val)` using **MNE's default method** (FIR, `method=` is left unset). Single editable frequency (`cb_notch` / `txt_notch_freq`, default **50 Hz**). Applied **after re-referencing, before the bandpass** ("notch then band-pass" convention). **Fatal** on failure (like the bandpass step). Defaults ON because a power-line notch is the norm for most databases. Untick `cb_notch` to reproduce the former byte-identical no-notch output. The frequency box's initial visibility follows `cb_notch.value` (checkbox-revealed-widgets rule), so the pre-ticked box shows correctly.
 4. **Bandpass filter**: FIR Hamming window applied once, zero phase (MNE's default), defaults `l_freq=0.1 Hz, h_freq=50 Hz`. Applied via `raw.filter(..., method='fir', phase=BANDPASS_PHASE, fir_window='hamming', fir_design='firwin')`, `preprocessing_lib.BANDPASS_PHASE = 'zero'`.
 
@@ -3453,10 +3599,10 @@ named, it would look added). A kept channel that leaves the montage gives both *
 montage*. `montage` absent from `current` = not compared.
 **The editor starts from the sidecar** of a participant already processed in the run chosen (`start_channels`,
 `recorded_channels`), the others from tool 6's flags, and *Reset channels to defaults* goes back to that state. A channel the
-sidecar does not name keeps its value (`M2`, the reference, must stay ticked: unticked, it would no longer be the
-reference, `preprocess_raw`). A channel it names outside the montage is left out (since 2026-12-01: it used to be added, see
+sidecar does not name keeps its value (`M2`, the reference, must stay ticked: unticked, the participant fails, *The
+reference electrode of tool 2* below). A channel it names outside the montage is left out (since 2026-12-01: it used to be added, see
 *The editor follows tool 2's montage*). Accepted limits: a new flag of tool 6 no longer unticks anything for a participant already
-processed; unticking by hand a reference channel of a participant already processed is not detected; with a sidecar without
+processed; with a sidecar without
 `bad_channels`, a channel unticked by hand comes back ticked if tool 6 does not flag it. *Use the recorded settings*
 (`recorded_settings`, `put_back_recorded_settings`) puts back all of Section 2 and the hypnogram suffix, and names what it cannot:
 the reference (tool 2's configuration, a file, the question comes back if it differs), the channels changed in the editor,
@@ -3645,6 +3791,15 @@ Layout: the two threshold fields (`Channel reject > (%)` / `Epoch reject > (%)`)
 flagging-methods and event-types explanations live in the widget labels *below* them, not in the markdown
 cell above) and the three group headers (*Flagging methods*, *Event types*, *Reference stages*) share
 one type size (`Event types` used to be wrapped in `<small>`).
+**The epoch threshold said in channels (2026-12-15, `tools/plan_reference_electrode.md`)**: under the two fields,
+`html_ep_channels` (refreshed at Scan and when `ft_ep_pct` changes, empty before the Scan) gives
+`autoreject_lib.epoch_threshold_text` for the numbers of tool 7's good channels of the participants scanned
+(`S['channel_counts']`, the `channel` column of each TSV; more than four different numbers: the smallest and the largest):
+`Said in channels: an epoch is rejected as soon as this many of its good channels are flagged: 1 of 2, 1 of 3. A dropped
+channel (by the channel rule, or unticked in tool 7) is not counted.` (`channels_to_reject_epoch`: the smallest k with k / n
+over the threshold, the rule of `auto_reject_decision`). On a PSG of 3 channels, 20 % = one flagged channel, the *any* rule of
+tool 7's `reject_flag`. Defaults unchanged: a more tolerant threshold on small montages needs the pairs left out channel by
+channel first (*Planned modules → Tool 9: an (epoch, channel) pair left out of that channel only*).
 - **Output root** = `raw_root.parent / rejection_auto/`, i.e. the decision tables are written **beside the
   chosen preprocessed-epochs folder** (so it lands next to `preproc_epo/` under `derivatives/`, and versioned raw folders
   keep their outputs separate). No `resolve_tool6_roots` / `preproc_epo`-stripping is needed anymore: the subtree
@@ -3983,6 +4138,350 @@ only* after a decision change equal to a full run. Its central check of the excl
 the kept channels, every per-file and database table equal to what the former clean-epo route produced, thirds excepted)
 retired with the former golden on 2026-11-19, once proven (git history).
 
+### Lab: comparing slow-wave detectors on simulated signals (`lab_slowwave_detectors_voila.ipynb`, `slowwave_sim_lib.py`, `slowwave_lib.py`, `slowwave_compare_lib.py`)
+
+Built on 2026-12-01 to 12-03 (`tools/plan_slowwave_lab.md`, phases 1 to 6). A **lab page, not a step of the chain**:
+it compares slow-wave detection methods on simulated recordings whose slow waves are known (a ground truth), then on the
+participants of a SomnoLens study (section 6, no ground truth), to decide which methods the future chain tool offers
+(*Planned modules → Slow-wave and spindle extraction*). Its first picker is a **Lab folder** (an exception, like tool
+1bis), where its datasets and results are kept; its section 6 has a study folder picker. No Skip: each run writes its
+own folder.
+
+**Four libraries** (edit them, never the notebook):
+- `slowwave_sim_lib.py`: the generator, the scenarios, the ground truth, the dataset files.
+- `slowwave_lib.py`: re-referencing, the four detectors, the selection rules, the catalogue of methods, the values a
+  user can change, the variants. Meant to be reused by the chain tool.
+- `slowwave_compare_lib.py`: the truth in a method's reference, matching, metrics, the figures of the page and of the
+  report, the runs already made in a lab folder.
+- `slowwave_real_lib.py`: a participant of a study read as the methods need it, the methods run a channel at a time,
+  the decisions of tools 8 / 8bis, the summaries, the agreement between methods and the figures of section 6 (the
+  trace with the signal a method detects on).
+
+**The generator** (`slowwave_sim_lib`, `LIB_VERSION` 4):
+- **Montages**: *PSG* (F3, C3, O1 + M1, M2) or the Brain Products 32-channel cap (TP9 / TP10 as the mastoids), positions
+  from MNE's `colin27_1005`. Default 256 Hz.
+- **Spatial model**: every source (a slow wave, a rhythm, a spindle, a blink) has an origin and a Gaussian spread, its
+  amplitude falls with the distance. The mastoids are electrodes like the others. A *global* wave starts around
+  `sw_origin` (a midline electrode, `MIDLINE`; FCz by default and in the datasets written before version 4,
+  `origin_jitter_cm`, 1 cm), its spread set so that a mastoid sees `mastoid_fraction` (0.25) of what F3 sees; a *local*
+  wave (`local_share`, 0 by default) around a random electrode of the cap but the mastoids (3 cm). Optional propagation
+  (`speed_m_s`, 0). Potentials against a point at infinity (the *ideal* reference: each method re-references anyway) or
+  against a `recording_reference` electrode, subtracted from every channel and not written.
+- **Amplitude convention**: `sw_ptp_uV` is the PTP on F3 in linked-mastoid reference of a global wave from the nominal
+  origin (Muehlroth et al. 2019's convention). A wave from elsewhere keeps its strength at its origin.
+- **Template**: a negative half-wave (`sw_d_neg_s`, its trough at `sw_trough_pos` of it: 0.5 = the half-sine of version 1,
+  elsewhere two quarter-sines) then a positive half-sine (`sw_d_pos_s`, height `sw_ratio` × the depth). Each wave draws
+  each measure from a normal law (the mean and the SD between waves), kept within limits (PTP ≥ 1 µV, ratio ≥ 0,
+  half-waves ≥ 0.05 s, trough position 0.15-0.85). The SD is not a bound: a third of the waves lie beyond the mean ± SD,
+  and the origin jitter moves what F3 shows by about ±10 %. Version 4, both modes: the negative half-wave raised to
+  `sw_sharpness` (a narrower trough, the same depth and zero crossings), the positive one to `sw_pos_sharpness`, its peak
+  at `sw_pos_peak` of it (a time warp); 1, 1, 0.5 = the former waves, as written (`wave_template`). The truth carries them
+  per wave (`sharpness`, `pos_sharpness`, `pos_peak`), so `render_events` rebuilds every wave.
+- **Slow waves by stage** (version 4, `slow_waves` = `'by stage'`, `'uniform'` = the one law above): the table
+  `stage_waves` (`STAGE_WAVES`, rows `STAGE_WAVE_ROWS`, stages in columns, completed value by value); the waves per
+  minute stay in the night structure (the blocks). Each wave draws its PTP and ratio from a **log-normal** law (median,
+  SD of the log: many small waves, a few large, no gap between them), its half-waves (kept within `HALF_WAVE_RANGE_S`,
+  0.1-2 s) and trough position from a normal law drawn through its inverse (`_truncated_normal`: exactly one uniform draw
+  per value, so the next draws do not move when a value changes). **Placement in order**: a wave follows the previous one
+  at once (a train, jitter `train_gap_sd_s`) with the chance `train_share` of its stage, after a pause otherwise; the
+  pauses are exponential and share the block's free time, one pause's worth left at its end; the waves that do not fit
+  in the block are left out, said in the warnings. A global wave starts **on the scalp** (`on_scalp`: the sphere
+  `HEAD_CENTRE_M` / `HEAD_RADIUS_M` that fits the electrodes, within 3 mm of the 10-20 ones) around the point under
+  `sw_origin`, offset by `origin_sd_lr_cm` left-right and `origin_sd_ap_cm` front-back in the plane tangent to the
+  scalp there, then brought back onto the sphere (`scalp_offset`: a large offset lands closer than its length, 13 cm
+  about 9 cm away along the scalp), with a spread of its own (log-normal around `sw_spread_cm`, SD of the log
+  `sw_spread_log_sd`, kept within `SPREAD_RANGE_CM`, 5-25 cm); `sw_ptp_uV` of the table = what F3 shows in linked
+  mastoids for a wave from that point with the median spread. A local wave: around an electrode of the cap
+  (`origin_jitter_cm`, the same way). The
+  distractors draw from their stage's law, scaled. Every draw of a block comes from the slow-wave stream, in a fixed
+  order.
+- **Placement**: *isolated* (a minimal gap), *trains* (3 to 6 waves in a row, a jitter between them) or *mixed* (a
+  share in trains). **Distractors**: smaller, faster delta waves (0.3 × the amplitude, 0.5 × the durations), in the truth
+  as `distractor`. **Artefacts**: blinks in W, sweat drifts, movement bursts, in the truth as `artefact`.
+- **The night**: a list of stage blocks (stage, minutes in steps of 0.5, slow waves per minute, amplitude factor). The
+  page shows it as **sleep cycles**, each an ordered list of columns: `cycles_to_blocks` writes each block's `cycle`
+  number (the generator does not read it, the signal does not depend on it) and `blocks_to_cycles` groups by it, so a
+  night comes back as typed; blocks without it (the scenarios, the datasets written before) are cut into cycles by the
+  stage order W, N1, N2, N3, REM. `CYCLE_DEFAULTS`: a typical night on a **45 min base** (half a classical cycle, so the
+  preview stays fast), less N3 and more REM from cycle to cycle; `next_cycle` (*Add a cycle*), `new_column` (*Add a
+  stage*: N2, 5 min).
+- **The background**: `background` = `'uniform'` (versions 1 and 2: one 1/f noise `bg_uV` / `bg_exponent` floored at 0.3
+  Hz, alpha in W at Oz, spindles in N2 / N3 at Cz, distractors per minute of the whole night) or `'by stage'` (the
+  scenarios and the page): the table `stage_background` (`STAGE_BACKGROUND`, rows `STAGE_BACKGROUND_ROWS`, stages in
+  columns). The 1/f noise of each block has the RMS and the exponent of its stage, flat below 1 Hz
+  (`STAGE_NOISE_FLOOR_HZ`), drawn block by block and blended over `CROSSFADE_S` (1 s) with equal-power weights (neither a
+  dip nor a step); alpha (Oz, 8 cm), theta and beta (Cz, 8 and 10 cm), as RMS at their origin, on for the whole stage,
+  ramped over 1 s at a change; spindles per minute, half slow and frontal (Fz, 11-13 Hz), half fast and central (Cz,
+  13-15 Hz), their value the peak at the origin; distractors per minute of each stage. The values are first guesses
+  (alpha in W, theta in N1 and REM, spindles in N2, a steeper aperiodic slope in deep sleep: AASM, Lendner et al. 2020),
+  the noise's RMS set so that its power at 2 Hz stays the uniform background's: louder, it made waves of its own (Carrier's
+  precision fell to 0.65) and hid the effect of a fixed threshold in older adults. To check against real recordings.
+  `bg_spatial_corr`, `white_uV` and the distractors' amplitude and duration factors are one value for every stage.
+  Version 4 adds two rows: `bg_exponent_high`, the exponent above `KNEE_HZ` (12 Hz, a smooth bend, `_two_slopes`: the
+  real spectra bend there, which one exponent cannot give; a table without it keeps the stage's `bg_exponent`, one slope
+  and exactly the former law) and `bg_floor_hz` (the noise flat below it, 1 Hz = `STAGE_NOISE_FLOOR_HZ` absent); and
+  `fast_spindle_origin` (Cz absent, Pz on the real nights). The page's exponent above 12 Hz follows the exponent while
+  both are the same.
+- **Random streams**: one seed split into nine streams (background, alpha, spindles, slow waves, distractors, artefacts,
+  trough positions, theta, beta), so changing the slow waves keeps the background (a sweep compares like with like). By
+  stage, each noise source and each electrode draws from its own spawned stream: a recording-reference electrode added
+  last leaves the montage's noise as it is.
+- **Versions: a dataset regenerates identically from its JSON** (the Run regenerates every dataset instead of reading its
+  EDF). 1: the first. 2: the trough position (drawn from the 7th stream only when its SD is above 0). 3: the background by
+  stage (a JSON without `background` means `'uniform'`). 4: the slow waves by stage, the shape, the origin, the two
+  slopes and floor of the noise, the fast spindles, the targets (each absent = the former behaviour). A change of the
+  generator is gated by a setting whose absence means the former behaviour, and the tests hold fingerprints of two
+  datasets of each former version (1, 2, 3) taken before each change (the truth columns added since left out).
+- **Scenarios** (`SCENARIOS`, each with its source, the background by stage), in the menu's order: *Younger adult
+  (ANPHY)* (version 4, calibrated on 22 real nights, below; chosen when the page opens), *Older adult (ANPHY)* (the same
+  with Muehlroth's age differences: amplitudes × 75 / 123, densities × 3.6 / 3.8, half-waves × 0.79 / 0.78, the night of
+  Older adult; `_older_waves`), *Younger adult* (Muehlroth 2019: PTP ~123 µV, ~3.8 /min of NREM: N2 2.1 and N3 5.8 /min
+  on one 45 min cycle), *Older adult* (PTP ~75 µV, ~3.6 /min, 1.5 min of N3), *No slow waves* (negative control), *Trains
+  in N3*, *Isolated waves in N2*, *Wake local sleep* (Andrillon 2021, 32 electrodes, local waves, targets of 20 µV). The
+  ANPHY scenarios and the two adult ones come from measured values; the four others are first guesses.
+- **The targets** (`target_ptp_uV`, 0 = every wave, the default and the datasets written before; 75 µV in the ANPHY
+  scenarios, the AASM criterion; 20 µV in *Wake local sleep*): used by the scoring only (below), the signal does not
+  depend on it. Decided with the user on 2026-12-14 (D1, D2 of the calibration plan): with every size of wave in the
+  truth, every wave a target would blame the methods for waves of 20 µV.
+- **The calibration on real nights** (2026-12-11 to 12-14, `tests/slowwave_calibration.py`, run by hand): the open
+  ANPHY-Sleep database (Wei et al. 2024, CC0, 29 healthy adults aged 23 to 44, 83 EEG at 1000 Hz), the authors'
+  cleaning matrices applied per (epoch, channel) (their rows follow the EDF file's channel order, checked on the signal),
+  22 participants kept (left out: EPCTL05, its matrix a copy of EPCTL04's; 06 and 08, the user's choice; 14, 16 and 23,
+  frontal electrodes popping without marks; 18, massive drifts in N2: signs of bad signal only, never the size of the
+  waves). The same measures on real and simulated nights (F3 against linked mastoids): the waves per minute by PTP (the
+  lab's inventory), what YASA Carrier, inventory + top 10 %, Arthur's ex-Gaussian, Andrillon 2021 and Muehlroth 2019
+  keep, the shape of the waves of 75 µV and more, the time to the next wave, how the large waves follow each other
+  (`train_table`), Muehlroth's average waves, the depth of the waves along the scalp, the propagation speed, the spectra
+  by stage, the spindles. Arthur's ex-Gaussian and Andrillon 2021 were made for the slow waves of wake: shown, never a
+  criterion (the user, 2026-12-14); the criteria are the counts by PTP, YASA Carrier and Muehlroth. Half of the
+  participants adjusted the values (`halves`: one in two by id), the other half checked them. What the real nights said:
+  the generator of
+  version 3 copied what Muehlroth's method detects (2.1 and 5.8 /min), not the signal: real N3 holds 26.5 waves of 75 µV
+  and more per minute on F3 (5.3 in version 3), with no gap between small and large waves, in trains (the next one 1 to
+  1.25 s later most often), with a narrower trough, durations twice as variable, a louder background with a bend near
+  12 Hz, origins spread widely around Fz and a propagation of about 2.5 m/s. In N3 their density alone puts the large
+  waves in trains (the next large one within 1.5 s: 49 %, as many as with their troughs placed at random in their
+  epoch); in N2 they follow each other more than their count per epoch explains (a large wave followed at once by
+  another large one: 27 % against 10 % for the share of large waves in its epoch; 58 % alone, 23 % in pairs, 17 % in
+  threes or more): trains, hence `train_share` 0.45 in N2 (2026-12-14, after the first check: 0.15 gave 10 % of next
+  large waves within 1.5 s against 26 % on the real nights). A caution: the real epochs with their
+  phases shuffled (same spectrum, no wave) hold as many waves of 75 µV, only those of 200 µV and more go clearly beyond
+  chance: below about 100 µV a slow wave and a fluctuation of the delta activity cannot be told apart on one channel.
+  How the values were set: the waves of each stage by hand, then the noise of each stage fitted on the real spectra once
+  the waves were set (`fit-noise`: the noise's RMS is that of its whole spectrum, a slope changed by hand moves its
+  power everywhere), the night simulated with the stages in the shares of the real nights (Andrillon's top 10 % is
+  taken over the whole night), then the share of trains in N2. **Result on the checking half** (11 nights that set
+  nothing; F3, the simulated median against the real median [quartiles], per min): N3 waves of 75 µV and more 25.6
+  against 27.4 [18.1-33.7], YASA Carrier 17.5 against 15.7, Arthur 21.1 against 24.0, Andrillon 48.5 against 46.1,
+  Muehlroth 9.7 against 8.7, the shapes (negative half-wave, period, ratio, trough position) within the quartiles; N2
+  waves of 75 µV and more 4.1 against 5.7 [4.3-6.4], Carrier 2.8 against 2.3 [1.8-3.3] (2.5 without the trains),
+  Andrillon 13.9 against 14.0, Muehlroth 1.7 against 1.9, the next large wave within 1.5 s 22 % against 26 % [17-31], a
+  large wave followed at once by another large one 23 % against 27 % [18-35]; W, N1 and REM 20 to 30 %
+  short of the waves of 40 µV and more and of Arthur's count, Andrillon's within the quartiles; the depth of the waves
+  along the scalp within 0.05 of the real one from Pz to O1; the propagation 2.0 to 2.3 m/s against 1.7 to 2.4. **Not
+  reproduced**:
+  Arthur in N2 (5.2 against 11.5, not a criterion: the real medium waves of 40 to 75 µV are often short, under 0.25 s,
+  while the simulated ones last as long as the large ones, so the mode of Arthur's ex-Gaussian fit and its threshold
+  are higher); the depth at Fp1 (0.84 against 0.97 of F3) and from C3 to CP1 (0.07 to 0.16 too deep): the real map is
+  flatter at the front than a Gaussian around Fz; the spindles (too many slow ones at Fz, too few fast ones at Pz: they are half
+  slow and half fast); the large waves of wake (eye and body movements, left to the artefacts); the N2 waves more
+  frequent near N3 (10.4 large waves per min within 1 min of an N3 epoch against 3.8 beyond 15 min, 3.7 in the last
+  third of the night against 5.6 before): no score of the lab depends on where a wave is in the night (the relative
+  thresholds take the amplitudes of the whole night); two N2 blocks of different densities in the night structure give
+  it by hand.
+- **Files** (`write_dataset`, the JSON written last = the dataset is complete): `<name>.edf` (edfio, a range of at
+  least ±500 µV), `<name>_Hypnogram_remapped.txt`, `<name>_truth.tsv` (one row per event: kind `sw` / `distractor` /
+  `artefact`, subtype, extent, train, stage, origin, spread, the times at the origin, durations, amplitude, ratio, trough
+  position, PTP on F3 in linked mastoids, the shape of version 4), `<name>_truth_channels.tsv` (event × electrode: gain,
+  delay, start, trough time), `<name>.json` (the settings, the library version, the counts, the warnings). `signal_gb`
+  gives a dataset's size before generating it: the page says it under the cycles and warns from `MEMORY_NOTE_GB` (0.5
+  GB; simulating takes about `MEMORY_PEAK_FACTOR` = 3 times the signal, measured).
+
+**The methods** (`slowwave_lib`). A method = a re-reference + a **detector** (finds candidate waves) + a **selection
+rule** (keeps some). Detectors: `yasa` (`yasa.sw_detect`, presets `YASA_PRESETS`), `inventory` (Claudia's
+`2_allw_detect.py`, continuous or per 30 s epoch), `andrillon` (Andrillon 2021: Chebyshev 1-10 Hz, exclusions),
+`muehlroth` (Muehlroth 2019: 0.5-1 Hz cycles in NREM). Rules: `none`, `morphology`, `ptp75`, `top` (morphology + the top
+X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's, no morphology), `mean125`, `exgauss`
+(Arthur's), `muehlroth`. Every detector returns the same columns (`COLUMNS`), with three slopes in µV/s: `slope_down`,
+`slope_up_zc` (YASA's `Slope`) and `slope_up`.
+- **Philosophies** (how a method selects): `1` absolute threshold, `2` relative threshold (set by the recording's own
+  waves), `none` no selection: the inventory alone, the most an inventory-based method can find (its recall ceiling).
+  The former "exhaustive inventory" was only the first step of an algorithm, never a philosophy (2026-12-02). Runs made
+  before hold the former codes `3` / `3 + 2` in their `metrics.tsv`.
+- **The catalogue** (`METHODS`, 14). The page shows and ticks `DEFAULT_METHODS`: YASA (on Carrier 2011), inventory + top X
+  %, Arthur's ex-Gaussian, Andrillon 2021, Muehlroth 2019. The others wait unticked in *Other methods*: inventory + PTP ≥
+  75 µV, inventory + 1.25 × mean PTP, and the inventory without selection (all waves, + morphology, per epoch +
+  morphology).
+- **YASA is one algorithm with presets** (`YASA_METHODS`, named after their paper in `PRESET_NAMES`: Carrier 2011,
+  Massimini 2004, YASA defaults, and the team's scripts Thomas, Carl and Thomas, Noemie). A preset sets the values and
+  the stages searched (Thomas, Noemie: N1, N2, N3, REM). The presets are catalogue entries: their ids do not change and
+  their labels read `YASA (Carrier 2011)`.
+- **Two names per method** (asked on 2026-12-04): `label`, the full name (the method choice of the page, the `label`
+  column of the tables), and `short`, its name in every figure of both modes and on the trace's checkboxes (18
+  characters at most, one line of a legend): YASA Carrier, Inv. top X %, Arthur ex-Gaussian, Andrillon 2021, Muehlroth
+  2019; YASA Massimini, YASA defaults, YASA Carl, YASA Noemie, Inventory, Inv. morphology, Inv. epoch morph., Inv. PTP ≥
+  75, Inv. 1.25 × mean. `short_label(method)` gives it (the id for a method no longer in the catalogue); a variant's is
+  its base's with its number (`variant_short`: YASA Carrier #2).
+- **The values a user can change**: the thresholds and bands of `DETECTOR_VALUES` and `RULE_VALUES`, listed with their
+  paper's value by `paper_values(method)`. A method's spec holds `settings` (the detector's) and `rule_settings` (the
+  rule's, passed as arguments whose defaults are the papers'); `method_spec` merges the overrides. With the papers'
+  values every output is what it was before the values could be changed (tested).
+- **Variants**: `set_variants({id: (base, label)})` puts the page's variants in the catalogue before a run (the former
+  ones removed). Ids: in the order of the page, the first line of a method keeps its id, the next ones get `_v2`, `_v3`
+  (`variant_id`), labels `#2`, `#3`.
+
+**Scoring** (`slowwave_compare_lib`):
+- The truth a method is compared with is measured in **its own reference** on the noise-free signal of the injected
+  waves (`true_waves`: amplitudes, the three true slopes, `inverted` when the reference sees the wave more than the
+  channel). A method is judged on the waves of the stages it searches; its densities are per minute of those stages.
+- **Matching**, per channel, one to one, the closest first: a detection hits an injected slow wave when its negative peak
+  lies within ±tolerance of the wave's (150 ms by default); otherwise it is counted on a distractor, an artefact (inside
+  its window ± tolerance) or the background.
+- **Targets and neutral waves** (version 4, decision D1 of the calibration): a target = a slow wave whose true PTP on the
+  channel, in the method's reference, reaches the dataset's `target_ptp_uV`. A detection is paired with the closest slow
+  wave, a target or not: on a smaller one its match is `small_wave`, neither a hit nor a false alarm, out of the
+  precision; a missed small wave is not a miss. 0 = every wave a target (a dataset written before version 4 scores as
+  it did).
+- **Metrics** per method × dataset × channel, and `all` (`METRIC_COLUMNS`): recall, precision, F1, true (targets) and
+  detected densities, timing (median |Δt| and bias), measured / true PTP, negative half-wave and slopes (medians over the
+  hits), detections on distractors, on artefacts, on the background (and per minute), the target (`target_ptp_uV`), the
+  neutral waves (`n_small`) and the detections on them (`on_small`). No specificity: a continuous signal has no
+  countable negatives. Reading them: the precision depends on what the truth calls a slow wave (the distractors and the
+  small waves are not), the recall on the scenario's amplitudes, and detected / true density = recall / precision when
+  no detection falls on a small wave.
+- **Figures**: recall by true PTP (one panel per philosophy, the 75 and 140 µV lines), the average detected waves vs the
+  injected ones, method × dataset tables, recall per channel (a topography on 32 electrodes, bars on PSG), each metric
+  against a swept setting. Colours: a method's place in its philosophy group (`method_colors`).
+- **The runs already made** (`previous_comparisons`, `already_compared`): a dataset × method counts as compared when its
+  detections file is on disk, with the same tolerance and the same changed values; an unreadable `settings.json` is said.
+
+**The page** (`tools/ui_lib.py` conventions):
+1. **Lab folder**.
+2. **Generator**: 2.1 montage, recording reference, scenario (its source under it); 2.2 *Night structure* (one grid per
+   cycle, a stage menu and a × per column, *Add a stage*, *Remove cycle*, *Add a cycle*; under them the night's length,
+   the size of its signal, a wrong value as it is typed); 2.3 *Slow waves* (the menu *by stage* / *the same in every
+   stage*; two sub-titles, set by `show_slow_waves` with the menu (`WAVES_TITLES`, the user's names, 2026-12-15): *The
+   waves of each stage* (one law: *The waves (one law for every stage)*) over the table, *Shape, space and target (for
+   every stage)* (one law: *Shape, placement, space and target*) over the settings that follow it; by stage the table
+   of the laws, stages in columns, with the origin's SDs and the spread; else the Mean / SD between waves table with a
+   short description per row and the placement; beside the table a drawing redrawn when a value changes,
+   `plot_wave_shape`: the mean wave, by stage `plot_stage_wave_shapes`: the median wave of each stage of the night
+   holding slow waves and on its right the law each row gives the waves, drawn from the table (the densities of the
+   PTP with the target, of the ratio, of the trough position and of the two half-wave durations, log-normal or normal
+   kept within the generator's limits; the share in trains as bars), one colour per stage; under the table by stage
+   the closed panel *What the rows of the table mean* (`acc_wave_rows`): a fixed figure drawn at opening,
+   `plot_wave_parameters` (the median N3 wave of the real nights marked: PTP, trough and peak from zero, their ratio,
+   the two half-wave durations, the trough position; on its left the values that give it), and one line per row; the
+   sharpness, the origin of the global waves, local waves, the **target**). The rows say what they hold: *peak / trough
+   amplitude* (the ratio: median, SD of its log), *negative / positive half-wave duration* (mean, SD), in both tables
+   and in the drawing (the user's choice, 2026-12-15: "ratio, SD of its log" under "positive / negative, median" read
+   as two things, "negative half" said a duration only through its unit); 2.4
+   *Background* (*by stage*: the stage table and where the fast spindles are; *the same in every stage*: the single
+   settings, shown for a dataset loaded from versions 1-2); 2.5 *Distractors and artefacts*; *Advanced* (mastoid
+   fraction, origin jitter, propagation, sampling rate, seed); 2.6 *Preview*, on demand: **Preview** simulates the whole dataset *Add
+   dataset* would write. A first image: the hypnogram, the channel's multitaper hypnospectrogram (computed once per preview
+   and channel), the injected events, the trace of a window (fixed ±150 µV scale), a window slider (5-120 s) and a start
+   slider redrawing it alone. The window's place on the night is a **cursor** through the hypnogram, the
+   hypnospectrogram and the marks (asked on 2026-12-04: a 30 s window is less than a pixel wide on a night, the former
+   shaded span was not seen): a black line with a white halo (seen on the hypnogram, on the dark and bright colours of the
+   hypnospectrogram, among the coloured marks, under which it is drawn), a triangle above the hypnogram, the start of the
+   window in the title (`slowwave_compare_lib.draw_night_cursor`, the real mode's trace too). A second image of summaries: the injected waves aligned on their trough, the trough-locked
+   time-frequency map (Morlet 2-30 Hz, dB against the stages holding slow waves, `RdBu_r`), the topography (or bars), the
+   PSD with tool 6's frequency bands and Hz ticks, histograms of the true PTP (the 75 and 140 µV lines, the dataset's
+   target in black), the negative half-wave and the true slopes.
+   A setting changed since the preview is said in orange above the button.
+3. **Datasets**: *Add dataset*, *Add sweep datasets* (one dataset per value of one setting, `<name>_<setting>_<value>`;
+   the cells of the stage tables are not swept, and the menu leaves out the settings the page's choices leave unused:
+   the uniform background's by stage, the one law of slow waves by stage, the spatial settings of the slow waves by
+   stage with one law; the setting chosen is kept while it stays offered, else *PTP on F3*, else the target), the list
+   of the lab folder (*Load its settings*, *Remove datasets* after a confirmation; each dataset named with its montage,
+   length, scenario, sweep and target).
+4. **Methods**: the groups by philosophy; under each ticked method a closed **Values** box (its thresholds and bands at
+   its paper's values, min and max side by side, a changed value said in its title, **Paper values**); YASA's Preset menu
+   in its box, its line named *YASA* with the preset beside it; **Add a variant** under each shown method, **Remove** on a
+   variant; *Other methods*; *Tick all* / *Untick all* on the shown methods; the tolerance; the catalogue table;
+   *Advanced*: one reference or one scope of the relative rules for every method.
+5. **Run**: 5.1 the datasets to compare (all ticked when the lab folder is picked, a dataset added later ticked, each
+   row naming the runs that already compared it the same way, and its target: informative only); 5.2 the run regenerates each ticked
+   dataset from its JSON (a dataset written by another version is said in the log), runs every ticked method (a failure
+   is recorded, the others go on) and writes `results/<run>/`: `settings.json` (datasets, methods, tolerance, `overrides` =
+   the changed values only, `variants`, library version), `metrics.tsv` (the data before the report),
+   `detections/<dataset>__<method>.tsv`, `figures/`, `report.html` (its introduction gives each dataset's target). A min
+   above its max is refused at Run, the method and
+   the value named.
+
+6. **Real recordings** (phase 6, 2026-12-03; `slowwave_real_lib`), the methods of section 4 (values, presets, variants):
+   - 6.1 the **study folder** (the *Recent studies* row under it) and its *Inputs found*: tool 2's channel configuration,
+     the hypnogram suffix (`pick_hypno_suffix`, intent `expert`), the decision folder of the most recent run of tool 7
+     (`decision_folders`, a menu with *none*); the participants = the recordings tool 2's configuration holds, chosen
+     with the `ParticipantSelector` (its Skip hidden), the registry's exclusions shown.
+   - **How a recording is read**, as the methods' papers detect (a reference, sometimes a resampling, the rejection of
+     the artefacted segments, the detection's own band-pass; no broad band-pass nor notch before, so not tool 7's
+     signal): the raw recording (`recording_lib`), tool 2's names and montage channels (context channels and a flat
+     BrainVision online reference left out), read by 10 min chunks and **resampled to `RESAMPLE_HZ` (256 Hz) when it
+     is faster** (scipy polyphase, each chunk padded 10 s: the chunks join as the whole signal's resampling, tested),
+     **kept in float32** (a 32-electrode night of 11.8 h at 1024 Hz: 1.4 GB instead of 11 GB at its own rate), samples
+     that are not numbers refused, then **a high-pass at `HIGHPASS_HZ` (0.1 Hz, zero-phase FIR, a channel at a time)**:
+     the AC coupling of the amplifiers the methods were published with (decided 2026-12-03). Below every method's band
+     (0.2 Hz and above), it only keeps a slow drift from fooling the checks the methods make on the unfiltered signal:
+     on a DC-coupled Curry night (MemoAge y_S005, ~1600 µV of trimmed SD on F3), YASA refused every channel (*Wrong data
+     amplitude*) and Andrillon's 150 µV exclusion left 2 980 waves on 30 channels; on an EDF already high-passed at
+     acquisition (ICEBERG 117) it changes the counts by less than 0.5 %. 0.3 Hz or none in the Advanced box of 6.2,
+     recorded as `highpass_hz`. **The reference**: each method's own when both mastoids are found by name
+     (`MASTOID_PAIRS`: M1 / M2, A1 / A2, TP9 / TP10); otherwise tool 2's `ref_channels` are subtracted at load (its
+     reference channels then dropped) and every method runs *as recorded*, said in the log.
+   - **The methods run a channel at a time** (the channel in float64 with the two mastoids beside it): what a run on
+     the whole montage gives, tested on every method (every detector and rule works per channel; Muehlroth's artefact
+     segments, an artefact on any channel, are computed first over every channel and passed as `artefact_mask`; the
+     average reference is subtracted first).
+   - **Rejected data** (*Cross-cutting → Rejected-data policy*): with a decision of tool 8 / 8bis, every detection is
+     kept and flagged `rejected` (its tool-7 epoch, of the length the sidecar records) or `channel_dropped`; the
+     summaries leave them out and count the kept minutes only; the participants excluded in the registry are run, their
+     rows flagged (`participant_excluded`), left out of the pooled figures.
+   - 6.2 the run, written to the lab folder: `real_results/<run>/` (`settings.json` with the study, participants,
+     methods, changed values, variants, decision folder, resampling and the channel of the maps; `summary.tsv` per
+     participant × method × channel × stage searched and `all`: kept minutes, count, density, median measures;
+     `agreement.tsv`; `detections/<participant>__<method>.tsv`; `curves/<participant>.npz`; `figures/`; `report.html`).
+     Derived data of real participants: the lab folder stays on this computer, like the study. A participant or a method
+     that fails is said, the others go on; each participant's recording leaves memory before the next.
+   - 6.3 the results of a run (a menu of the lab folder's runs, empty with a line saying why; a run without its
+     `summary.tsv`, still working or stopped, marked `(unfinished)`, never chosen first, said when chosen: a run is
+     looked at while another works in a second tab of the page, its own kernel), the participants pooled
+     or one of them (`Show`), drawn by one button, **Show the results** (the user's choice on 2026-12-04: nothing drawn
+     before it, a new run or view takes the results away until the next click). First the **trace** of a participant
+     (the one shown, or the first one kept for the participants pooled, said above it; its recording read again, kept
+     while the run and participant stay), then the figures in rows (`slowwave_real_lib.FIGURE_ROWS`, the user's order;
+     two side by side at half the width, `HALF_FIGSIZE`, or one on the full width): the **average detected wave** of each
+     method (display reference: linked mastoids when found, else tool 2's) beside the **density per channel** (a
+     topography per method, three a row, on a cap of more than 12 positioned channels); the **trough-locked
+     time-frequency map** of each method; the **agreement** (for each ordered pair, the share of A's kept detections in
+     the stages both search that B finds too, one to one within the tolerance; per channel and all; a square matrix, the
+     column names written vertically) beside the **density** per stage; the **measures** (PTP, negative half-wave,
+     slopes, trough position; a full-width row 3.8 in high). The wave and the maps are on the channel of the maps (F3,
+     else the first frontal channel: the same for every participant); the methods named by their short name. The report
+     keeps that order, one figure a row. The trace: the hypnogram, hypnospectrogram, one row of marks per method (the
+     window's place on them: the preview's cursor, `draw_night_cursor`) and the window's trace with each method's detections (rejected ones greyed, no legend: the rows of marks name the colours),
+     a window and a start slider. The trace is low-passed for reading only (`Display low-pass`: 30 Hz by default, 15, 8
+     or none; the window filtered with 5 s on each side). Under it, the **signal each method ticked detects on**
+     (`Detection signal of`: a checkbox per method of the run, the first one ticked; one row each, in the run's order,
+     asked on 2026-12-04): the channel in that method's reference, after the high-pass at load and the detector's own
+     filter and resampling, the trough of each of its detections marked at the amplitude it measured.
+     `slowwave_lib.detection_signal` copies the detectors' filtering lines (YASA's band-pass from `yasa.sw_detect`), kept
+     identical by `tests/test_slowwave_real_lib.py`; about 1 s per channel and method on a night, the signals of the
+     channel shown kept in memory (another channel lets them go).
+   - A run's tables are read back with the participant, channel and stage names as text (a participant named 117 or
+     007 keeps its figures).
+   - Checked by hand on the user's two examples (counts and timings only): `ICEBERG_snippet/117.edf` (3 channels, tool
+     2's mastoid M, 137 epochs rejected by 8bis, five methods in 92 s with the high-pass) and
+     `MemoAge_pierre/.../y_S005.cdt` (32 EEG channels, 1024 Hz read down to 256 Hz, 11.8 h, no decision of 8 / 8bis):
+     loaded in 60 to 90 s (1.4 GB in memory, a 7.6 GB peak while MNE opens the Curry file, see *Curry: opening a
+     recording loads it whole*), the five methods in 26 to 80 min depending on the PC's free memory, the two inventories
+     (inventory + top X %, Arthur) the longest. With the high-pass, YASA (Carrier 2011) finds 75 731 waves (none
+     without) and Andrillon 328 402 (2 980 without); the three others change by less than 0.1 %.
+
+**Voila**: the figures go in Image widgets (*Cross-cutting → Voila page conventions*); nothing heavy is drawn while the
+page opens (the small drawing of the mean wave only). Tests: marker `toolsw` (*How to run → Tests*).
+
 ## Recording formats
 
 Adapted from 2026-11-06 to 2026-11-19 by `tools/plan_brainvision.md` (deleted at the end, in the git history: what was
@@ -4034,7 +4533,7 @@ as OFF; only tool 6 stopped, with numpy's *autodetected range of [nan, nan] is n
   | 0 | `edf_io_lib.read_eeg_raw` (tool 2's montage), or after `raw.load_data()` (the channels ticked by hand) | the load stops with the message |
   | 3bis, 0 | `autoscoring_lib`: `_load_channels` (GSSC's EEG), `load_eog`, `read_signals` (YASA, SleepFM) | that model fails for the participant (`failed_autoscoring.tsv`), the others go on |
   | 5, 0 | `macrostructure_lib.detect_lights_from_channel`, `load_spo2_signal` | Light: the next lights source is tried; SpO2: T90 not computed, warning (§5) |
-  | 2 | the re-reference test (data preloaded) | ⚠ line naming the participant (tool 2 configures, it fails nobody) |
+  | 2 | the re-reference test (its first 30 s loaded, since 2026-12-10) | ⚠ line naming the participant (tool 2 configures, it fails nobody; the whole night is checked by the tools that analyse it) |
 
   The channel checks and page 6bis read epoch by epoch: each epoch read is checked instead (*Cross-cutting → Channel
   checks*), page 6bis failing the recording. Not checked: tools 1, 1bis, 3, 4 (headers, hypnograms, events), tools 8, 8bis
@@ -4079,13 +4578,16 @@ Modules still in development. The quality-overview (6), preprocessing (7) and QC
 What can silently give a wrong result comes first, then what forces a full reprocess, then the features. Each item is
 a section below. Update this list when an item is done.
 
-1. *Slow-wave and spindle extraction*. The licence waits for it.
+1. *Slow-wave and spindle extraction*: the slow-wave lab is built (simulated and real recordings): the chain tool next,
+   from the methods it keeps. The licence waits for it.
 2. *Skip: see what changed upstream* first (a skipped participant made from former inputs is silently wrong), then *Code
    review of 2026-10-24: silent cases left* (same reason), then features: *Database organisation inferred by tool 1*, *Tool 6: keep a raw run and a prepared run side by side*,
    *Tool 2: richer context channels*, *Tool 3bis: follow-ups of the Score_EDF port*, *Standalone comparison of
-   hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*. *Recordings exported with derived channels*
+   hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*, *Facial electrodes
+   as response signals*. *Recordings exported with derived channels*
    before the first study that has some (one case is silently wrong in tool 3bis). *Near-identical channels in tools 6, 0
-   and 7* once page 6bis has run on the user's large dataset (the user decides whether to keep it).
+   and 7* once page 6bis has run on the user's large dataset (the user decides whether to keep it). *Tool 9: an (epoch,
+   channel) pair left out of that channel only* (asked on 2026-12-15).
 3. Between larger jobs: *English everywhere*, *Tools 1 to 4: one code cell per section*, *Voila pages: a Stop button and
    numbered report folders*.
 4. After the extraction: *Clean-up before distribution*, *Distribution and licensing*, the installation tutorial.
@@ -4112,6 +4614,18 @@ Page 6bis (§6bis) exists; whether its check also enters the chain is decided af
 the host), tool 0's step 5 through the same function, and an amber line above tool 7's channel editor (nothing unticked on its
 own). The host stays on the page: it needs its head map and neighbourhood table to be checked, and a PSG has none. The plan
 holds the details.
+
+### Tool 9: an (epoch, channel) pair left out of that channel only (TODO, asked on 2026-12-15)
+
+Today an epoch is rejected for every channel at once: tool 8bis's epoch rule decides per epoch, and tool 9 averages each
+channel over the same kept epochs (`kept`, one mask per epoch). With up to 4 good channels and 8bis's 20 %, one flagged
+channel rejects the epoch for all of them (§8bis *The epoch threshold said in channels*); with a more tolerant threshold
+the artefact of that channel would enter its own averages. With the flagged pairs left out channel by channel (an epoch
+kept, but flagged on C3, leaves C3's averages only), a more tolerant 8bis threshold on small montages becomes sound: the
+user's idea of 2026-12-15, 40 % up to 12 channels and 20 % above. To settle in its own plan: where the pairs come from (the
+methods ticked in 8bis, an additive pair table beside `_epoch_decision.tsv`; tool 8, whose per-(epoch, channel) override
+is a long-term item), a minimum of epochs per channel, the per-channel epoch counts of tool 9's tables (they would differ
+between channels), and the 8bis defaults by montage size once it exists.
 
 ### Interpolation of the dropped channels (TODO, asked on 2026-11-17)
 
@@ -4218,6 +4732,28 @@ left, none covered by a test:
   The other `except Exception: pass` of the libraries are deliberate and commented (a BrainVision impedance comment, the
   montage clock, the file dialog, duplicated manual annotations).
 
+### Curry: opening a recording loads it whole (TODO, asked on 2026-12-03)
+
+Opening a Curry recording with MNE 1.13 (`mne.io.read_raw_curry`, even with `preload=False`) allocates the whole data
+file for about 20 s: 7.7 GB for a 44-channel night of 11.8 h at 1024 Hz (MemoAge y_S005), freed after; reading a chunk
+afterwards costs what the chunk weighs (0.2 GB for 10 min of 32 channels). Every tool that reads a Curry recording
+through `recording_lib` pays it, a heavy load on a PC with little free memory. Lead: a reader in `curry_lib` that reads
+the `.cdt` (float32, the channels interleaved) by blocks through a memory map, its header from the `.dpo` it already
+parses, tested against MNE (same channels, same signal, same start) on the Curry recordings the tests write.
+
+### Voila pages: the turning sign only while a step works (TODO, audit asked on 2026-12-04)
+
+A step text (`UI.working_text`) puts the turning sign before any text written in it, unless the text ends with ✅. A
+warning or an error written there turns as if something were still loading: found in the lab's 6.3 (the trace's
+button before any run) and fixed there on 2026-12-04 (its text = `UI.working(...)` while a step works, a plain message
+otherwise, cleared when a run is chosen).
+- First scan (the pages' code searched for messages written in a step text, partial): tool 2's `check_text` receives an
+  error; the lab's `lbl_add` receives errors and an ok message (`UI.msg('ok')` starts with ✅, it does not end with it:
+  it turns too). Not covered: the texts beside the bars (`progress_bar`, `phase_bar`), a message passed through a
+  variable, a step text left turning after a failure that writes nowhere else.
+- Lead: in `working_text`, a text made by `UI.msg` (a message, not a step) gets no sign; then every page checked by hand,
+  and a test in `test_ui_lib.py` (a message written in a step text does not turn).
+
 ### Voila pages: a Stop button and numbered report folders (TODO, asked on 2026-11-17)
 
 Two changes to every page, taken out of the BrainVision plan (phases 6 bis and 6 ter) on 2026-11-19. Both touch `ui_lib` or
@@ -4245,6 +4781,20 @@ Research protocols run a cognitive task during the recording, and the task's tri
 
 It is a large piece of work, to start once at least the slow waves and spindles are implemented. Until then the triggers are
 ignored: the tools adapted to BrainVision read the `.vmrk` only for the recording start and the recording pauses.
+
+### Facial electrodes as response signals (TODO, asked on 2026-12-10)
+
+Some protocols of the user's lab put electrodes on the face so that a lucid dreamer can answer from within the dream:
+frowning (corrugator) or smiling (zygomaticus) gives a burst of muscle activity that the experimenter reads as a code (the
+eye movements of the classic left-right signal are on the EOG). The open ANPHY database has such sites, `SO1` / `SO2` above
+the eyes and `ZY1` / `ZY2` on the cheek bones. They are not EEG: their names are outside the 10-10 / 10-05 system, so tool 2's
+scan and the channel types leave them out (§2 *Channel detection robustness*, 2026-12-10). Wanted (user request):
+- **find them**: names outside the system (a list to set from the lab's montages), a context role of their own in tool 2,
+  like the EOG;
+- **detect the responses** in their signal (an EMG envelope over a threshold, or the eye movements on the EOG), with a review
+  to confirm them, written as events (the toolkit's event files, a `Source` of their own);
+- **use them as triggers**: analyses of the X seconds before a response (spectra, slow waves, spindles), which joins *Task
+  triggers* above.
 
 ### Simulated recording generator in tool 0 + rework of the `test_data` defect set (TODO)
 
@@ -4335,13 +4885,69 @@ navigation as fast as now (keep the static PNG as a fallback toggle), the backen
 
 ### Slow-wave and spindle extraction (TODO)
 
-A new feature tool for the sleep microstructure: detection of slow waves and spindles. Everything is still to
-design (inputs, detection method, outputs). It comes before the distribution: the licence step waits for it
-(user decision, 2026-11-02).
+A new feature tool for the sleep microstructure: detection of slow waves and spindles. It comes before the distribution:
+the licence step waits for it (user decision, 2026-11-02).
 
-Before designing it, discuss feature by feature how it uses tool 7's preprocessing (filters, re-reference, resampling,
-epoching, flagging) or does without it: a detection may have its own signal needs, so do not assume it starts from
-`_all-epo.fif` as tool 9 does (user request, 2026-11-05).
+**The slow-wave lab comes first** (*Tool descriptions → Lab: comparing slow-wave detectors*, built 2026-12-01 → 12-03):
+it compares the detection methods on simulated recordings whose waves are known, then on a study's real recordings,
+and decides which methods and which values the chain tool offers. Its library `slowwave_lib.py` (detectors, rules,
+catalogue) is meant to be the chain tool's.
+
+Before designing the chain tool, discuss feature by feature how it uses tool 7's preprocessing (filters, re-reference,
+resampling, epoching, flagging) or does without it: a detection may have its own signal needs, so do not assume it
+starts from `_all-epo.fif` as tool 9 does (user request, 2026-11-05).
+
+### Slow-wave lab: follow-ups (TODO)
+
+- **Calibrate the generator on real nights**: done on 2026-12-14 on ANPHY (version 4, *The generator* above,
+  `tests/slowwave_calibration.py`). Left: other nights (older adults, a PSG montage) through the same script; whether the
+  measures of the real mode (section 6) should give the calibration's figures for a study.
+- **Where the slow waves start** (asked 2026-12-02): the origin of the global waves is a setting since version 4
+  (`sw_origin`, a midline electrode) and by stage their spread around it (`origin_sd_lr_cm`, `origin_sd_ap_cm`). Left: a
+  region for the local ones (frontal, central, parietal, occipital).
+- **A slow-wave shape closer to physiology** (asked 2026-12-02, reference: Andrillon et al. 2021, Fig. 2a-b, the average
+  wake and sleep slow waves and their topographies): version 4 narrows the trough (`sw_sharpness`) and moves the positive
+  peak (`sw_pos_peak`); on the real nights the positive deflection before the trough comes from the waves before it (in
+  N3 the waves come in trains: the generator gives it so, its average waves match the real ones); in N2 it is small (+5
+  µV before a trough of −160). Left: the wake slow waves (small and sharp, a brief positive peak right before a fast
+  descent, a central topography), and whether an isolated wave needs a positive phase of its own before its trough.
+- **A sweep of the amplitude of every stage** (version 4): the laws by stage are cells of a table, not swept; a factor on
+  every median PTP (as the blocks' amplitude factor, for the whole night) would sweep the age effect.
+- **What the calibration did not reproduce** (*The calibration on real nights* above): a duration that follows the
+  amplitude (the medium waves shorter than the large ones: a correlation between the log PTP and the half-waves, per
+  stage, would bring Arthur's threshold in N2 down), a share of slow spindles per stage, a map flatter at the front, a
+  density of the N2 waves that rises near N3 (by hand today: two N2 blocks).
+- **An algorithm editor**: every parameter of a detector and of a rule (filter type and order, resampling, ...), beyond
+  the thresholds and bands of the Values boxes (asked 2026-12-02).
+- **Sweeps over a cell of the stage background table** (the sweep menu takes the single settings only).
+- **A help panel for the background table** (2.4, asked on 2026-12-15, after the one of the slow-wave table): a
+  stage's spectrum marked (the 1/f slope, its bend at 12 Hz, the floor, the rhythms, the spindles) and one line per
+  row.
+- **Spindles**: the generator already writes discrete spindles; putting their times in the ground truth would let the
+  same lab compare spindle detectors. With it, **spindle / slow-wave coupling** (decided 2026-12-01): a share of the slow
+  waves carrying a spindle at a set delay after the trough. In real sleep the spindles gather on the up state that follows
+  the trough (Mölle 2002, Staresina 2015) and the coupling changes with age (Helfrich 2018); the trough-locked
+  time-frequency map would show it (flat in the spindle band today: the spindles are placed at random).
+
+### Slow waves on bipolar derivations (TODO, decided 2026-12-01)
+
+The absolute thresholds (Carrier, Massimini, AASM's 75 µV) were set on referential derivations (mastoid). A slow wave is
+spatially broad: a bipolar derivation between two neighbouring electrodes keeps only their difference, so the wave is
+much smaller, and its polarity depends on which electrode sees it more. The team's Thomas4Carl script applies YASA's
+40 / 75 µV to `F3-C3`, `C3-O1`, `C3-T7/T3`, ...: most waves are missed, differently on each derivation. To do once the
+user has looked at such data (with *Recordings exported with derived channels* above):
+1. If the file allows a referential derivation (a mastoid sharing the reference part, the rule of
+   `tools/plan_bipolar_montages.md`), use it with the usual thresholds.
+2. Otherwise: detect on the longest antero-posterior chain, rebuilt exactly by summing the chain (`F3-C3` + `C3-O1` =
+   `F3-O1`); no transverse derivation (polarity uncertain); a relative rule instead of absolute thresholds; a note that
+   densities and amplitudes compare only within a study using the same montage.
+3. A bipolar option in the lab's generator to choose that relative rule, then a copy of Thomas4Carl's script with it,
+   beside the original in `tools/example_slowwave_scripts/`.
+
+### Bernardi 2018 on high-density montages (TODO)
+
+Bernardi et al. 2018 classify the slow waves by their spatial extent (type I / II waves), which needs high-density EEG.
+Not in the lab's first version; its 32-electrode montage (local and global waves) will be the test bench.
 
 ### Distribution and licensing (TODO)
 

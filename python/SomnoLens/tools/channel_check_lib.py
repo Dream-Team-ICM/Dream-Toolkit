@@ -154,9 +154,14 @@ def decade(value):
     return 10.0 ** round(math.log10(value))
 
 
+def factor_text(value):
+    """A factor as the user types it: 100, 1000000 (an undeclared unit read as volts), 0.5; never 1e+06."""
+    return f'{value:.10g}'
+
+
 def divided_text(divide_by):
     """' after the correction set in tool 2 (divided by 100)', or '' without a correction."""
-    return f' after the correction set in tool 2 (divided by {divide_by:g})' if divide_by != 1 else ''
+    return f' after the correction set in tool 2 (divided by {factor_text(divide_by)})' if divide_by != 1 else ''
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -331,15 +336,17 @@ def context_amplitude_warnings(path, cfg_entry, roles=('ecg', 'emg')):
                 found_rate = 'no regular beat found' if np.isnan(rate) else f'heart rate {rate:.0f} per minute'
                 warnings.append(f'{name} ({orig}): does not look like an ECG ({found_rate})')
             elif not ECG_RANGE_MV[0] <= amplitude_mV <= ECG_RANGE_MV[1]:
+                times = factor_text(decade(amplitude_mV / ECG_TYPICAL_MV))
                 warnings.append(f'{name} ({orig}): R waves of {amplitude_mV:.3g} mV peak to peak{after}, about '
-                                f'{decade(amplitude_mV / ECG_TYPICAL_MV):g} times the usual {ECG_TYPICAL_MV:g} mV '
+                                f'{times} times the usual {ECG_TYPICAL_MV:g} mV '
                                 f'(expected {ECG_RANGE_MV[0]:g}-{ECG_RANGE_MV[1]:g} mV): the gain of its input may '
                                 'differ from the one the file declares (order of magnitude, to confirm on the hardware)')
         else:
             rms = measures['emg_uV']
             if rms > EMG_MAX_UV:
+                times = factor_text(decade(rms / EMG_TYPICAL_UV))
                 warnings.append(f'{name} ({orig}): RMS of {rms:.0f} uV on 10-100 Hz{after}, about '
-                                f'{decade(rms / EMG_TYPICAL_UV):g} times the usual {EMG_TYPICAL_UV:g} uV (expected up to '
+                                f'{times} times the usual {EMG_TYPICAL_UV:g} uV (expected up to '
                                 f'{EMG_MAX_UV:g} uV): the gain of its input may differ from the one the file declares '
                                 '(order of magnitude, to confirm on the hardware)')
         if measures['mains_share'] > MAINS_SHARE:
@@ -368,7 +375,7 @@ def context_gain_advice(role, label, orig, measures, divide_by=1.0):
         return 'info', f'{label} ({orig}): amplitude not checked ({reason}).'
     lo, hi = min(values), max(values)
     span = f'{lo:.3g}' if np.isclose(lo, hi, rtol=0.05) else f'{lo:.3g}-{hi:.3g}'
-    divided = f' divided by {divide_by:g}' if divide_by != 1 else ''
+    divided = f' divided by {factor_text(divide_by)}' if divide_by != 1 else ''
     out = [v for v in values if not expected[0] <= v <= expected[1]]
     if not out:
         return 'ok', f'{label} ({orig}){divided}: {what} {span} {unit} in {len(values)} recording(s) (usual: {usual}).'
@@ -376,9 +383,13 @@ def context_gain_advice(role, label, orig, measures, divide_by=1.0):
     if factor == 1:            # out of range, yet not a power of ten away from the usual value: no factor to propose
         return 'warn', (f'{label} ({orig}){divided}: {what} {span} {unit} in {len(out)}/{len(values)} recording(s) '
                         f'(usual: {usual}).')
+    if factor == 1e6:          # a unit the file does not declare (EDF dimension '?'): MNE reads the values as volts
+        cause = 'its unit may be missing from the file (the values read as volts)'
+    else:
+        cause = 'its input may have a gain the file does not declare (an adapter such as BIP2AUX amplifies by 100)'
     return 'warn', (f'{label} ({orig}){divided}: {what} {span} {unit} in {len(out)}/{len(values)} recording(s), about '
-                    f'{factor:g} times the usual {typical:g} {unit}: its input may have a gain the file does not declare '
-                    f'(an adapter such as BIP2AUX amplifies by 100). Set Divide by to {divide_by * factor:g}?')
+                    f'{factor_text(factor)} times the usual {typical:g} {unit}: {cause}. '
+                    f'Set Divide by to {factor_text(divide_by * factor)}?')
 
 
 # ---------------------------------------------------------------------------------------------------------

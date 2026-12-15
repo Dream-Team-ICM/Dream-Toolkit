@@ -15,7 +15,7 @@ import pandas as pd
 
 import channel_check_lib as CC
 import recording_lib as RL
-from edf_io_lib import adapt_remap_dict_to_suffixes, draw_hypnogram, drop_suffix_duplicates
+from edf_io_lib import HD_CHANNEL_THRESHOLD, adapt_remap_dict_to_suffixes, draw_hypnogram, drop_suffix_duplicates
 
 DATA_DIRNAME = 'identical_channels'          # derivatives/identical_channels/<subtree>/
 REPORTS_DIRNAME = 'reports_identical_channels'
@@ -39,6 +39,11 @@ ROLE_COLORS = {'host': '#1b9e77', 'carried': '#d95f02', 'undecided': '#7570b3', 
 ROLE_ORDER = ['carried', 'undecided', 'unknown', 'host']
 TIMELINE_GROUPS_SHOWN = 12        # the groups drawn over the recording, the others named
 PAIRS_PER_PANEL = 6               # the pairs of a group drawn in its panel
+# Two electrodes are neighbours within 1.5 times the spacing of the cap (the median distance from an electrode to its
+# nearest): about four neighbours each at any density (4.6 cm on a 64-channel cap, 6.5 cm on a 32, 8.9 cm on a 10-20)
+NEIGHBOUR_FACTOR = 1.5
+# The counts of a recording (link_counts), in the study summary
+LINK_COLUMNS = ['n_bridge_pairs', 'n_bridged_electrodes', 'n_distant_pairs', 'n_distant_electrodes', 'n_unknown_pairs']
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -151,10 +156,86 @@ def group_reading(group, roles, baseline, baseline_factor=CC.HOST_BASELINE):
     return '; '.join(parts)
 
 
+def cap_spacing(xyz):
+    """The spacing of the cap, in the unit of the positions: the median distance from each placed electrode to its nearest
+    one. NaN with HD_CHANNEL_THRESHOLD placed electrodes or fewer (a PSG: no cap to compare with, as for the host)."""
+    placed = xyz[np.all(np.isfinite(xyz), axis=1)]
+    if len(placed) <= HD_CHANNEL_THRESHOLD:
+        return np.nan
+    apart = np.linalg.norm(placed[:, None, :] - placed[None, :, :], axis=2)
+    np.fill_diagonal(apart, np.inf)
+    return float(np.median(apart.min(axis=1)))
+
+
+def pair_links(names, xyz, near_pairs, spacing):
+    """{(a, b): 'bridge' | 'distant' | 'unknown'} for each near-identical pair (a, b) of `near_pairs`. A bridge: the two
+    electrodes are joined by near-identical neighbours (within NEIGHBOUR_FACTOR times the spacing of the cap,
+    cap_spacing), directly or through a chain: a gel bridge spreading over A-B-C makes A-C a bridge too. Distant: both
+    placed and not joined that way, not a gel bridge (a short, a wet pillow, an electrode picking up another site).
+    Unknown: a position missing, or no spacing (a PSG)."""
+    placed = {name: xyz[k] for k, name in enumerate(names) if np.all(np.isfinite(xyz[k]))}
+    order = {name: k for k, name in enumerate(names)}
+    neighbours = set()
+    if np.isfinite(spacing):
+        for a, b in near_pairs:
+            if a in placed and b in placed and np.linalg.norm(placed[a] - placed[b]) <= NEIGHBOUR_FACTOR * spacing:
+                neighbours.add(tuple(sorted((a, b), key=order.get)))
+    # the electrodes joined by near-identical neighbours, a chain being one (identical_groups' rule)
+    joined = [(names[i], names[j]) in neighbours for i, j in zip(*np.triu_indices(len(names), 1))]
+    bridge_of = {ch: k for k, group in enumerate(CC.identical_groups(names, joined)) for ch in group}
+    links = {}
+    for a, b in near_pairs:
+        if not (np.isfinite(spacing) and a in placed and b in placed):
+            links[(a, b)] = 'unknown'
+        elif a in bridge_of and bridge_of[a] == bridge_of.get(b):
+            links[(a, b)] = 'bridge'
+        else:
+            links[(a, b)] = 'distant'
+    return links
+
+
+def link_counts(pairs):
+    """{LINK_COLUMNS: count} of a recording, from its pairs table (apply_thresholds, or the TSV read back). The
+    electrodes: bridged = in at least one bridge; distant = near-identical to distant electrodes only (an electrode in a
+    bridge too is counted once, bridged). None when the table holds near-identical pairs but no `link` column (written
+    before the count, 2026-12-04: the page run again with Skip ticked rewrites it without reading the recording)."""
+    near = pairs[pairs['status'] == 'near-identical'] if len(pairs) else pairs
+    if not len(near):
+        return dict.fromkeys(LINK_COLUMNS, 0)
+    if 'link' not in near.columns:
+        return None
+    link = near['link'].astype(str)
+
+    def electrodes(rows):
+        return set(rows['channel_a'].astype(str)) | set(rows['channel_b'].astype(str))
+
+    bridged = electrodes(near[link == 'bridge'])
+    distant = electrodes(near[link == 'distant']) - bridged
+    return {'n_bridge_pairs': int((link == 'bridge').sum()), 'n_bridged_electrodes': len(bridged),
+            'n_distant_pairs': int((link == 'distant').sum()), 'n_distant_electrodes': len(distant),
+            'n_unknown_pairs': int((link == 'unknown').sum())}
+
+
+def links_html(counts, spacing):
+    """The bridges and the distant pairs of a recording, in one sentence (link_counts, cap_spacing)."""
+    text = (f'<b>{counts["n_bridge_pairs"]}</b> bridge(s) between neighbouring electrodes '
+            f'({counts["n_bridged_electrodes"]} electrode(s)), <b>{counts["n_distant_pairs"]}</b> near-identical pair(s) '
+            f'between electrodes that are not neighbours ({counts["n_distant_electrodes"]} electrode(s) near-identical to '
+            'distant ones only: probably not a gel bridge)')
+    if counts['n_unknown_pairs']:
+        text += f', {counts["n_unknown_pairs"]} pair(s) unknown'
+    if np.isfinite(spacing):
+        return text + (f'. Neighbours: within {NEIGHBOUR_FACTOR:g} times the spacing of the cap ({100 * spacing:.1f} cm, '
+                       'the median distance from an electrode to its nearest), or joined through such neighbours.')
+    return text + (f'. Neighbours unknown: no electrode positions, or {HD_CHANNEL_THRESHOLD} placed electrodes or fewer '
+                   '(a PSG).')
+
+
 def apply_thresholds(result, settings):
     """The thresholds of the page applied to a distance matrix (load_result / analyse_recording). Returns {'pairs':
     DataFrame of the pairs near-identical or partly (over channel_check_lib.SHARE of the epochs), 'channels': DataFrame of
-    every compared channel, 'groups', 'roles', 'baseline', 'n_compared', 'shares', 'median', 'bad'}."""
+    every compared channel, 'groups', 'roles', 'baseline', 'n_compared', 'shares', 'median', 'bad', 'healthy',
+    'readings', 'spacing' (cap_spacing)}."""
     names, xyz = result['names'], result['positions']
     distances, stds = result['distances'], result['stds']
     n = len(names)
@@ -177,6 +258,9 @@ def apply_thresholds(result, settings):
                 for k, group in enumerate(groups)}
 
     upper = np.triu_indices(n, 1)
+    spacing = cap_spacing(xyz)
+    links = pair_links(names, xyz, [(names[i], names[j]) for p, (i, j) in enumerate(zip(*upper)) if shares[p] > share],
+                       spacing)
     pair_rows = []
     near = {name: [] for name in names}
     partly = {name: [] for name in names}
@@ -190,11 +274,12 @@ def apply_thresholds(result, settings):
         pair_rows.append({'channel_a': a, 'channel_b': b, 'status': 'near-identical' if is_near else 'partly',
                           'group': group_of[a] if is_near else '',
                           'distance_cm': round(float(np.linalg.norm(xyz[i] - xyz[j]) * 100), 1),
+                          'link': links[(a, b)] if is_near else '',
                           'median_ed_uV2': round(float(median[p]), 2), 'share_pct': round(100 * float(shares[p]), 1),
                           'share_third1_pct': round(100 * float(thirds[0, p]), 1),
                           'share_third2_pct': round(100 * float(thirds[1, p]), 1),
                           'share_third3_pct': round(100 * float(thirds[2, p]), 1)})
-    pair_columns = ['channel_a', 'channel_b', 'status', 'group', 'distance_cm', 'median_ed_uV2', 'share_pct',
+    pair_columns = ['channel_a', 'channel_b', 'status', 'group', 'distance_cm', 'link', 'median_ed_uV2', 'share_pct',
                     'share_third1_pct', 'share_third2_pct', 'share_third3_pct']
     pairs = pd.DataFrame(pair_rows, columns=pair_columns)
     if len(pairs):
@@ -216,7 +301,7 @@ def apply_thresholds(result, settings):
         channel_rows.append(row)
     return {'pairs': pairs, 'channels': pd.DataFrame(channel_rows), 'groups': groups, 'roles': roles,
             'baseline': baseline, 'n_compared': n_compared, 'shares': shares, 'median': median, 'bad': bad,
-            'healthy': healthy, 'readings': readings}
+            'healthy': healthy, 'readings': readings, 'spacing': spacing}
 
 
 def summary_line(applied):
@@ -371,7 +456,7 @@ TABLE_STYLE = ('<style>table.dtk {border-collapse: collapse; font-size: 90%; mar
                'table.dtk th {border-bottom: 1px solid #888; background: #f4f4f4;} '
                'table.dtk tr:nth-child(even) td {background: #fafafa;}</style>')
 PAIR_TITLES = {'channel_a': 'channel', 'channel_b': 'channel', 'distance_cm': 'apart on the head (cm)',
-               'median_ed_uV2': 'median distance (µV²)', 'share_pct': 'near-identical (% of the epochs)',
+               'link': 'bridge or distant', 'median_ed_uV2': 'median distance (µV²)', 'share_pct': 'near-identical (% of the epochs)',
                'share_third1_pct': '1st third (%)', 'share_third2_pct': '2nd third (%)',
                'share_third3_pct': 'last third (%)'}
 HOST_TITLES = {'own_neighbours_uV2': 'distance to its own neighbours (µV²)',
@@ -397,8 +482,12 @@ def pairs_legend_html():
             '<b>1st, 2nd and last third</b>: the same share in each third of the recording, in time order: a share '
             'rising from the first third is a link that appears during the recording (sweat, a pillow). <b>Apart on '
             'the head</b>: the distance between the two electrodes, from their positions: a few cm are neighbours, more '
-            'than 10 cm cannot be a gel bridge on the scalp. <b>Partly</b>: near-identical on more than 20 % of the '
-            'epochs only, never a group.</p>')
+            'than 10 cm cannot be a gel bridge on the scalp. <b>Bridge or distant</b>: a <i>bridge</i> joins neighbouring '
+            f'electrodes (within {NEIGHBOUR_FACTOR:g} times the spacing of the cap, the median distance from an electrode '
+            'to its nearest: about four neighbours each), directly or through a chain of near-identical neighbours (a gel '
+            'bridge spreading over three electrodes); <i>distant</i>: electrodes that are not neighbours, probably not a '
+            'gel bridge (a short, a wet pillow, an electrode picking up another site); <i>unknown</i>: no positions, or a '
+            'PSG. <b>Partly</b>: near-identical on more than 20 % of the epochs only, never a group.</p>')
 
 
 def settings_html(settings):
@@ -450,6 +539,12 @@ def method_html():
             'of their distances. A pair is <b>near-identical</b> when that value is under the cutoff on more than the '
             'share of the epochs; a chain of pairs is one <b>group</b>. Only the EEG channels are compared: an EMG '
             'holds almost nothing on this band, two of them would look close without being identical.</p>'
+            '<p>A near-identical pair is a <b>bridge</b> when its two electrodes are neighbours (within '
+            f'{NEIGHBOUR_FACTOR:g} times the spacing of the cap, the median distance from an electrode to its nearest: '
+            'about four neighbours each, at any density) or joined through a chain of near-identical neighbours (a gel '
+            'bridge spreading over three electrodes). It is <b>distant</b> otherwise: not a gel bridge on the scalp (a '
+            'short in the cap or its cables, a wet pillow, an electrode picking up another site). Without positions, or '
+            f'with {HD_CHANNEL_THRESHOLD} placed electrodes or fewer (a PSG), the link is unknown.</p>'
             '<p>The <b>host</b> of a group (with electrode positions, more than 12 healthy electrodes): for each member, '
             'the distance of the group to that member\'s nearest healthy electrodes. The member whose own neighbours '
             'match the group records its own site; the others, whose neighbours match it worse than a healthy '
@@ -487,10 +582,14 @@ def groups_html(applied):
         mine = pairs[(pairs['status'] == 'near-identical') & (pairs['group'] == k)]
         share = f'{mine["share_pct"].min():.0f}-{mine["share_pct"].max():.0f} %' if len(mine) else ''
         distance = f'{mine["distance_cm"].min():.0f}-{mine["distance_cm"].max():.0f} cm' if len(mine) else ''
-        rows.append(f'<tr><td>{k}</td><td>{members}</td><td>{share}</td><td>{distance}</td>'
+        found = mine['link'].value_counts()
+        links = ', '.join(f'{found[kind]} {kind}{"s" if kind == "bridge" and found[kind] > 1 else ""}'
+                          for kind in ('bridge', 'distant', 'unknown') if kind in found)
+        rows.append(f'<tr><td>{k}</td><td>{members}</td><td>{share}</td><td>{distance}</td><td>{links}</td>'
                     f'<td style="text-align:left">{html.escape(applied["readings"][k])}</td></tr>')
     return (TABLE_STYLE + '<table class="dtk"><tr><th>group</th><th>channels (role)</th><th>near-identical (% of the '
-            'epochs)</th><th>apart on the head</th><th>reading</th></tr>' + ''.join(rows) + '</table>')
+            'epochs)</th><th>apart on the head</th><th>pairs: bridge or distant</th><th>reading</th></tr>'
+            + ''.join(rows) + '</table>')
 
 
 def neighbourhood_html(applied, n_neighbours):
@@ -519,6 +618,8 @@ def summary_html(file_id, result, applied, settings):
              f'{result["n_epochs"]} epochs ({result["n_epochs"] - applied["n_compared"]} without signal left out).',
              f'<b>{len(applied["groups"])}</b> group(s) of near-identical channels, <b>{n_carried}</b> channel(s) carried, '
              f'{n_partly} pair(s) partly near-identical.']
+    if applied['groups']:
+        lines.append(links_html(link_counts(applied['pairs']), applied['spacing']))
     if result['left_out']:
         lines.append('Not compared (not EEG, or not in the channel configuration): '
                      + html.escape(', '.join(result['left_out'])) + '.')
@@ -594,9 +695,11 @@ def read_table(path, end):
 
 def study_tables(channel_tables, pair_tables):
     """(per_recording, recurrence, pair_recurrence) from the per-recording tables read from disk (read_table).
-    recurrence: per channel, in how many recordings it is in a group and with which role, partly near-identical, or
-    noisy / flat; pair_recurrence: per pair, in how many recordings it is near-identical or partly. A channel or a pair
-    that recurs from one recording to the next points to the cap or the hardware."""
+    per_recording: its groups, its bridges and distant pairs (link_counts: empty for a table written before the count),
+    the channels of each role; recurrence: per channel, in how many recordings it is in a group and with which role,
+    partly near-identical, or noisy / flat; pair_recurrence: per pair, in how many recordings it is near-identical or
+    partly. A channel or a pair that recurs from one recording to the next points to the cap or the hardware."""
+    counts_of = {str(df['file_id'].iloc[0]): link_counts(df) for df in pair_tables if len(df)}
     per_recording, roles_rows = [], []
     for df in channel_tables:
         if not len(df):
@@ -607,6 +710,9 @@ def study_tables(channel_tables, pair_tables):
                    for role in ('carried', 'host', 'undecided', 'unknown')}
         row = {'file_id': fid, 'n_eeg': len(df), 'epochs_compared': df['epochs_compared'].iloc[0],
                'n_groups': grouped['group'].nunique(), 'n_channels_in_groups': len(grouped)}
+        # no pair table read for a recording without groups: nothing to count
+        counts = counts_of.get(fid, None if len(grouped) else dict.fromkeys(LINK_COLUMNS, 0))
+        row.update(counts if counts is not None else dict.fromkeys(LINK_COLUMNS, ''))
         row.update(by_role)
         row['partly'] = ', '.join(df.loc[(df['group'].astype(str) == '') & (df['partly_to'].astype(str) != ''),
                                          'channel'].astype(str))
@@ -675,6 +781,24 @@ def summary_items(per_recording, recurrence, pair_recurrence, report_links):
     n = len(per_recording)
     n_with = int((per_recording['n_groups'] > 0).sum()) if n else 0
     lines = [f'<b>{n}</b> recording(s) analysed, <b>{n_with}</b> with near-identical channels.']
+    if n and all(c in per_recording.columns for c in LINK_COLUMNS):
+        counts = {c: pd.to_numeric(per_recording[c], errors='coerce') for c in LINK_COLUMNS}
+        bridges, distant = counts['n_bridge_pairs'], counts['n_distant_pairs']
+        lines.append(f'<b>{int(bridges.sum())}</b> bridge(s) between neighbouring electrodes in '
+                     f'<b>{int((bridges > 0).sum())}</b> recording(s), {int(counts["n_bridged_electrodes"].sum())} '
+                     'electrode(s) in all.')
+        lines.append(f'<b>{int(distant.sum())}</b> near-identical pair(s) between electrodes that are not neighbours in '
+                     f'<b>{int((distant > 0).sum())}</b> recording(s), {int(counts["n_distant_electrodes"].sum())} '
+                     'electrode(s) near-identical to distant ones only: probably not a gel bridge (a short, a wet pillow, '
+                     'an electrode in a wrong holder).')
+        if counts['n_unknown_pairs'].sum():
+            lines.append(f'{int(counts["n_unknown_pairs"].sum())} near-identical pair(s) whose link is unknown (no '
+                         'electrode positions, or a PSG).')
+        before = per_recording.loc[bridges.isna(), 'file_id'].astype(str).tolist()
+        if before:
+            lines.append(f'<span style="color:#e65100">⚠️ Bridges not counted for {len(before)} recording(s) whose tables '
+                         f'were written before the count ({html.escape(", ".join(before))}): run the page again on them '
+                         'with <i>Skip</i> ticked (nothing is read again, a few seconds per recording).</span>')
     settings = [c for c in SETTING_COLUMNS.values() if c in per_recording.columns]
     if n and any(per_recording[c].nunique() > 1 for c in settings):
         lines.append('<span style="color:#e65100">⚠️ The recordings were not all read with the same thresholds: run the '

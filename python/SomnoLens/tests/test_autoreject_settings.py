@@ -69,3 +69,20 @@ def test_the_recorded_settings_of_an_older_record_have_no_event_threshold(tmp_pa
         path, sep='\t', index=False)
     settings = AR.recorded_settings(path)
     assert settings['event_thresholds'] == {} and settings['methods'] == []
+
+
+# ---- The epoch threshold said in channels (2026-12-15, tools/plan_reference_electrode.md) ----
+def test_the_flagged_channels_that_reject_an_epoch():
+    # the rule of auto_reject_decision: flagged fraction > threshold (1/5 is not over 20 %)
+    assert [AR.channels_to_reject_epoch(n, 0.2) for n in (1, 2, 3, 4, 5, 6, 10)] == [1, 1, 1, 1, 2, 2, 3]
+    assert [AR.channels_to_reject_epoch(n, 0.4) for n in (2, 3, 4, 5, 6)] == [1, 2, 2, 3, 3]
+    assert AR.channels_to_reject_epoch(3, 1.0) is None
+
+
+def test_the_epoch_threshold_text():
+    assert AR.epoch_threshold_text(20, []) == ''
+    text = AR.epoch_threshold_text(20, [3, 2, 3])
+    assert 'flagged: 1 of 2, 1 of 3.' in text and 'is not counted' in text
+    assert 'flagged: 1 of 2, 2 of 3.' in AR.epoch_threshold_text(40, [3, 2])
+    assert 'flagged: never with 3.' in AR.epoch_threshold_text(100, [3])
+    assert 'flagged: 12 of 58, 13 of 64.' in AR.epoch_threshold_text(20, [58, 60, 61, 62, 64])   # more than four

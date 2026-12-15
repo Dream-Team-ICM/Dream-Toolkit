@@ -180,7 +180,9 @@ def header_channel_table(header):
 # 2_select&remap_channels_edf, Section 3)
 # ---------------------------------------------------------------------------------------------------------
 # Anchored full 10-10 system + mastoid / auricular references (M1/M2, A1/A2, as in tools 1 and 2) + older
-# 10-20 temporal labels (T3/T4/T5/T6) + literal 'EEG'.
+# 10-20 temporal labels (T3/T4/T5/T6) + literal 'EEG'. Since 2026-12-10 also the extended rows of high-density caps
+# (F9-F12, FT9-FT12, T9/T10, TP9-TP12, P9-P12, AF9/AF10, PO9/PO10, O9/O10, I1/I2, Iz, Nz: the open ANPHY database writes
+# TP10 or F11 with no transducer type); tool 1's COMMON_EEG_label (three copies) gained the same names.
 KNOWN_EEG_CHANNEL_RE = (
     r'\bFp1\b|\bFpz\b|\bFp2\b|\bAF7\b|\bAF3\b|\bAFz\b|\bAF4\b|\bAF8\b|\bF7\b|\bF5\b|\bF3\b|\bF1\b'
     r'|\bFz\b|\bF2\b|\bF4\b|\bF6\b|\bF8\b|\bFT7\b|\bFC5\b|\bFC3\b|\bFC1\b|\bFCz\b|\bFC2\b|\bFC4\b'
@@ -188,11 +190,30 @@ KNOWN_EEG_CHANNEL_RE = (
     r'|\bCP3\b|\bCP1\b|\bCPz\b|\bCP2\b|\bCP4\b|\bCP6\b|\bTP8\b|\bP7\b|\bP5\b|\bP3\b|\bP1\b|\bPz\b'
     r'|\bP2\b|\bP4\b|\bP6\b|\bP8\b|\bPO7\b|\bPO5\b|\bPO3\b|\bPOz\b|\bPO4\b|\bPO6\b|\bPO8\b|\bO1\b'
     r'|\bOz\b|\bO2\b|\bM1\b|\bM2\b|\bA1\b|\bA2\b|\bT3\b|\bT4\b|\bT5\b|\bT6\b|EEG'
+    r'|\bAF9\b|\bAF10\b|\bF9\b|\bF10\b|\bF11\b|\bF12\b|\bFT9\b|\bFT10\b|\bFT11\b|\bFT12\b|\bT9\b|\bT10\b'
+    r'|\bTP9\b|\bTP10\b|\bTP11\b|\bTP12\b|\bP9\b|\bP10\b|\bP11\b|\bP12\b|\bPO9\b|\bPO10\b|\bO9\b|\bO10\b'
+    r'|\bI1\b|\bI2\b|\bIz\b|\bNz\b'
+)
+# Tool 2's scan (2026-12-10): a channel name that IS an electrode of the 10-10 / 10-05 system, one or two digits (the
+# extended rows above), or a mastoid / auricular reference, or a common EOG label, with an optional 'EEG ' prefix and an
+# optional reference suffix ('-Ref', '-M2', '-A1', or a bare '-'): what tool 2's renaming strips. Anchored on the whole
+# name, so 'SpO2', 'PTT', 'Pulse' or 'RCC1' never pass. An electrode outside the system (the face's SO1 or ZY1 in ANPHY)
+# is not EEG. Every name the former rule of the notebook (one digit, nothing around it) accepted still passes.
+EEG_LABEL_RE = (
+    r'(?i)^\s*(?:EEG[\s_-]+)?'
+    r'(?:Fp[12z]|Nz|Iz|I[12]|(?:AF|FT|FC|CP|TP|PO|F|T|C|P|O)(?:[0-9]{1,2}|z)|M[12]|A[12]'
+    r'|LOC|ROC|E[12]|EOG[_\s]?[LRlr]?)'
+    r'(?:[\s_-]*(?:REF|M[12]|A[12]))?[\s_-]*$'
 )
 # A bipolar EOG recorded on one channel, one pair of electrodes: horizontal (the two outer canthi) or vertical (above
 # and below one eye). hEOG, HEOG, H-EOG, EOG-H, and HEO / VEO, the names of a Neuroscan amplifier's bipolar inputs.
 HEOG_NAME_RE = r'^(H[-_ ]?EOG?|EOG[-_ ]?H)$'
 VEOG_NAME_RE = r'^(V[-_ ]?EOG?|EOG[-_ ]?V)$'
+# The eye of a one-electrode EOG read in its name (AASM: E1 below the left outer canthus, E2 above the right one): E1, LOC,
+# left, EOG1, EOG L, L-EOG for the left eye, the same with 2 / R for the right. The 1 / L / R stands alone ('EOG-Ref' and
+# 'EOG12' say no side). Since 2026-12-10: the ANPHY database names them EOG1 / EOG2.
+EOG_LEFT_NAME_RE = r'E1|LOC|left|gauche|EOG[\s_-]*(?:1|L)(?![0-9a-z])|(?<![a-z])L[\s_-]*EOG'
+EOG_RIGHT_NAME_RE = r'E2|ROC|right|droit|EOG[\s_-]*(?:2|R)(?![0-9a-z])|(?<![a-z])R[\s_-]*EOG'
 
 
 def detect_channel_types(channels, transducers):
@@ -225,8 +246,11 @@ def detect_context_channels(df_sub):
     """Guess EOG-left/right, horizontal / vertical bipolar EOG, EMG and ECG channels from the scanned header dataframe of
     one configuration's participants. Follows the toolkit convention 'transducer type OR channel
     name' but works on the header scan (tool 2 never loads signal). Tolerant of a missing
-    'transducer_type' column (name-only then)."""
-    chans = list(dict.fromkeys(df_sub['channel'].tolist()))
+    'transducer_type' column (name-only then).
+    The names are taken in alphabetical order (the order of tool 2's menus), never in the order of the file: two
+    configurations holding the same names get the same guess (ANPHY: EOG1 before EOG2 in one recording, after it in the
+    28 others, and the first recording of each configuration decided which eye was left)."""
+    chans = sorted(dict.fromkeys(df_sub['channel'].tolist()))
     if 'transducer_type' in df_sub.columns:
         trans = dict(zip(df_sub['channel'], df_sub['transducer_type'].astype(str)))
     else:
@@ -239,8 +263,8 @@ def detect_context_channels(df_sub):
     eog = [c for c in chans if c not in (eog_h, eog_v)
            and (re.search(r'\bEOG\b', td(c), re.I)
                 or re.search(r'LOC|ROC|\bE1\b|\bE2\b|eog', c, re.I))]
-    eog_left  = next((c for c in eog if re.search(r'E1|LOC|left|gauche', c, re.I)), None)
-    eog_right = next((c for c in eog if re.search(r'E2|ROC|right|droit', c, re.I)), None)
+    eog_left  = next((c for c in eog if re.search(EOG_LEFT_NAME_RE, c, re.I)), None)
+    eog_right = next((c for c in eog if re.search(EOG_RIGHT_NAME_RE, c, re.I)), None)
     for c in eog:
         if c in (eog_left, eog_right):
             continue

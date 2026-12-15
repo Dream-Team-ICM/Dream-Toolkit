@@ -279,3 +279,58 @@ def test_a_stage_label_tool3_does_not_write_is_said():
     PL.hypnogram_epochs(np.array(['W', 'N1', 'N2', 'N3', 'R', 'MT', '?', 'N2a']), raw, sf, 1, ['N2a'], 'p',
                         warn=said.append)
     assert said == []
+
+
+# ---- The reference declared in tool 2 (2026-12-15, tools/plan_reference_electrode.md) ----
+def test_a_reference_that_cannot_be_applied():
+    # A channel of the list unticked (in bads) or absent: the EEG would stay in another reference
+    m2 = {'ref_channels': ['M2']}
+    assert PL.reference_problem(m2, ['C3', 'O1', 'M2'], []) is None
+    assert PL.reference_problem(m2, ['C3', 'O1', 'M2'], ['M2']) == 'M2 unticked'
+    assert PL.reference_problem(m2, ['C3', 'O1'], []) == 'M2 not in the recording'
+    # two mastoids declared, one unticked: one mastoid instead of both (decision A)
+    both = {'ref_channels': ['M1', 'M2']}
+    assert PL.reference_problem(both, ['C3', 'M1', 'M2'], ['M1']) == 'M1 unticked'
+    assert PL.reference_problem(both, ['C3', 'M1'], ['M1']) == 'M1 unticked, M2 not in the recording'
+    # an average reference, no reference, no configuration: nothing to apply as an electrode
+    for cfg in ({'ref_channels': 'average'}, {'ref_channels': []}, {}, None):
+        assert PL.reference_problem(cfg, ['C3'], ['C3']) is None
+
+
+def raw_with_reference():
+    import mne
+    import numpy as np
+    sf = 100.0
+    info = mne.create_info(['C3', 'O1', 'M2'], sf, 'eeg')
+    return mne.io.RawArray(np.random.default_rng(2).normal(0, 2e-5, (3, int(60 * sf))), info, verbose=False)
+
+
+def test_a_reference_unticked_fails_before_the_resampling():
+    raw = raw_with_reference()
+    raw.info['bads'] = ['M2']
+    with pytest.raises(PL.StepFailed) as failed:
+        PL.preprocess_raw(raw, 'p', {'ref_channels': ['M2']}, True, 50.0, False, None, False, None, None)
+    assert failed.value.reason == 'reference: M2 unticked'
+    assert failed.value.message.startswith('[p] ❌ The reference declared in tool 2 (M2) cannot be applied: M2 unticked.')
+    assert raw.info['sfreq'] == 100.0 and 'M2' in raw.ch_names          # nothing done: not resampled, not referenced
+
+
+def test_an_error_of_the_re_reference_is_fatal():
+    # Decision B: it was a warning, and the participant went on without its reference
+    raw = raw_with_reference()
+
+    def broken(*args, **kwargs):
+        raise RuntimeError('broken reference')
+
+    raw.set_eeg_reference = broken
+    with pytest.raises(PL.StepFailed) as failed:
+        PL.preprocess_raw(raw, 'p', {'ref_channels': ['M2']}, False, None, False, None, False, None, None)
+    assert failed.value.reason == 're-reference: broken reference'
+
+
+def test_a_reference_applied_as_before():
+    raw = raw_with_reference()
+    expected = raw.get_data(picks=['C3', 'O1']) - raw.get_data(picks=['M2'])
+    PL.preprocess_raw(raw, 'p', {'ref_channels': ['M2']}, False, None, False, None, False, None, None)
+    assert raw.ch_names == ['C3', 'O1']                                  # the reference leaves the montage
+    assert (abs(raw.get_data() - expected) < 1e-15).all()
