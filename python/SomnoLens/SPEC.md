@@ -549,6 +549,10 @@ test must point it at a copied `preproc_epo`.
 - the exclusion-refactor invariants: `test_participant_selection_lib.py`, `test_exclusion_5bis.py`,
   `test_exclusion_tools.py`, `test_exclusion_tools_5_6.py`,
   `test_subset_selection.py`, `test_tool9.py`; `test_chaincache.py` for the chain reuse.
+- the reference electrode of tool 2 (§6 and §7 *The reference electrode of tool 2*, §8bis *The epoch threshold said in
+  channels*): `test_reference_electrode.py` (standard, tools 6, 7, 8bis on a copy of the chain whose clipping participant
+  declares its clipped Fp1 as reference), the rules in `test_preprocessing_lib.py`, `test_quality_lib.py`,
+  `test_autoreject_settings.py` (quick).
 - the formats: `test_brainvision_lib.py`, `test_brainvision_tools.py`, `test_brainvision_chain.py` (BrainVision, recordings
   written by `brainvision_files.py`), `test_curry_lib.py` (quick) and `test_curry_chain.py` (tools 1, 4, 5, 6, 7, 0 on
   Curry recordings written by `curry_files.py`), `test_edf_io_sync.py` (no copy of `edf_io_lib` comes back).
@@ -1690,7 +1694,7 @@ the whole database / what to look at), a status badge, a **Run** button, the res
 | 3 Scoring & events | 3, 3bis, 4 | Hypnogram + events overview figure (tool 5's night figure, `macrostructure_lib.plot_night_overview`, with the manual annotations); hypnogram checks (length status, tool 3's mid-night `?` rule `edf_io_lib.mid_recording_unscored`, labels outside AASM / custom / MT, rescored count) and the epoch-by-epoch crosstab of every other hypnogram file of the recording against the one in use (e.g. raw export → tool 3's remapping); events: raw label → tool-4 label (unmapped flagged "tool 7 ignores it"), per type × stage at onset, onsets outside the recording. **Automatic scoring (GSSC, `autoscoring_lib`, imported on first use)**: *Read tool 3bis's scoring* (its `_hypnodensity.tsv` + params, when present) or *Score now with GSSC* (tool 3bis's one-electrode / consensus modes and EOG modes, `score_night_gssc` with its channel checks shown in the notes, model loaded once per session); tool 3bis's hypnograms, hypnodensity, agreement (κ, accuracy, F1) with the hypnogram in use (rescorings included), confusion matrix, non-AASM profile |
 | 4 Macrostructure | 5, 5bis | `macrostructure_lib.compute_recording` with tool 5's default parameters (sleep-onset rule, ODI / T90 options exposed), on the hypnogram in use (`stages=None` = tool 5 reads the file when nothing is rescored, else the file with the rescored epochs replaced), the study's participant table (`participants.tsv/.csv/.xlsx` at the study root, join column guessed like tool 5) and summary-txt suffix (tool 5's rule). Shows tool 5's per-recording report (the same `macrostructure_lib` pieces): the night figure (hypnogram, time in bed shaded with its lights source, sleep onset, end of the sleep period, one row per scored-event type), the AHI severity band, the `METRICS` table with the indicative ranges (out-of-range rows light grey, `recording_metrics_html`) and a **"tool 5 on disk" column** (✓ same / ≠ value, read from `{file_id}_sleep_metrics.tsv` when tool 5 has run), tool 5's checks, the provenance, and tool 5bis's last decision for the participant (`participant_selection.tsv`). A recording tool 5 cannot compute shows tool 5's error ("listed in sleep_metrics_failed.tsv") |
 | 5 Quality | 6 | Tool 6's run for this participant, `quality_lib`'s functions in tool 6's order: optional resampling then high-pass (`prepare_signal`, on a copy: the explorer's signal is never filtered), tool 6's hypnogram rules (`hypno_vector`, `check_hypno_length`) on the hypnogram file **whole** with the rescored epochs replaced (the scoring done here when there is no file), the EDF physical range of each channel (`edf_io_lib.phys_bounds_for_remap`: tool 6's bounds lines, header only), `compute_channel_metrics` (tool 6's thresholds and defaults exposed), `display_limits`, `compute_channel_spectrograms`. Shows tool 6's overview box (suspicious channels and why, hypnogram warning, what was analysed), the per-channel table (tool 6's columns, flagged rows shaded) with a **"tool 6 on disk" column** (✓ same / ≠ the columns that differ, against `{file_id}_quality_metrics.tsv` when tool 6 has run), the per-stage std / p99.9 / flat tables, and tool 6's Overview figures (butterfly, median spectrogram, PSD, amplitude distributions, averaged metrics). Tool 6's two **metric figures per electrode** (pooled box plots, metric by electrode) are large: they are drawn for the **inspection report only**, in a closed `<details>` ("Metrics per electrode"), and only when *Keep an inspection report* is ticked (the tab says where they are). **Per-channel inspection**: a closed `Accordion` (`acc_ch5`, shown once step 5 has run); a dropdown (the first flagged channel pre-selected) shows tool 6's channel section (metrics with the interpretation column, histogram, PSD, time series, spectrogram), **drawn ahead**: right after the overview figures are shown (they are not delayed), before the report's metric figures, so opening it is immediate; **Show in the explorer** puts the navigator spectrogram on that channel. The inspection report keeps the tables, the first two overview figures and the folded metric figures |
-| 6 Preprocessing | 7 | Tool 7's run for this participant, `preprocessing_lib`'s functions in tool 7's order on a copy of the recording: `select_montage_channels` (one keep checkbox per EEG channel, pre-filled like tool 7 from tool 6's `quality_summary.tsv` on disk, unticked = deselected: kept marked bad, never flagged; *Untick step 5's flagged channels* applies the live step-5 flags), `preprocess_raw` (re-reference declared in tool 2, resampling, notch, band-pass), `hypnogram_epochs` on the hypnogram in use (the file whole with the rescorings, as tool 7 reads it), `make_epochs`, `set_bads_aside`, `epoch_psd_for_1f`, the event chain (`edf_io_lib.load_events` + `augment_remap_for_manual`, then `event_flags`), `compute_rejection_masks`, `epoch_metadata`. Every parameter exposed with **tool 7's widget defaults** (notch 50 Hz on, band-pass 0.1–50 Hz on, resampling off, epoch length 30 s, amplitude W 250 / N1 250 / N2 300 / N3 300 / R 250 / custom 250 µV, gradient 100 µV/sample, flat 1 µV, 1/f R² 0.95 / error 0.15 on 2–45 Hz, PSD smoothing median 3 + LOWESS 2 Hz on, events off with every event_remap.json type ticked, manual annotations off). Shows the headline rates (pairs and epochs flagged), the deselected channels, a **"tool 7 on disk" line** (✓ identical / ≠ against `{file_id}_epoch_channel_rejection.tsv`), tool 7's heatmap, per-stage × method and channel × stage tables, the event-type table and the settings. A fatal step shows "Tool 7 would skip this recording" with its `preprocessing_failed.tsv` reason. Nothing is written but the inspection report |
+| 6 Preprocessing | 7 | Tool 7's run for this participant, `preprocessing_lib`'s functions in tool 7's order on a copy of the recording: `select_montage_channels` (one keep checkbox per EEG channel, pre-filled like tool 7 from tool 6's `quality_summary.tsv` on disk, unticked = deselected: kept marked bad, never flagged; *Untick step 5's flagged channels* applies the live step-5 flags), `preprocess_raw` (re-reference declared in tool 2, resampling, notch, band-pass; a reference unticked in step 6 fails, as in tool 7 since 2026-12-15), `hypnogram_epochs` on the hypnogram in use (the file whole with the rescorings, as tool 7 reads it), `make_epochs`, `set_bads_aside`, `epoch_psd_for_1f`, the event chain (`edf_io_lib.load_events` + `augment_remap_for_manual`, then `event_flags`), `compute_rejection_masks`, `epoch_metadata`. Every parameter exposed with **tool 7's widget defaults** (notch 50 Hz on, band-pass 0.1–50 Hz on, resampling off, epoch length 30 s, amplitude W 250 / N1 250 / N2 300 / N3 300 / R 250 / custom 250 µV, gradient 100 µV/sample, flat 1 µV, 1/f R² 0.95 / error 0.15 on 2–45 Hz, PSD smoothing median 3 + LOWESS 2 Hz on, events off with every event_remap.json type ticked, manual annotations off). Shows the headline rates (pairs and epochs flagged), the deselected channels, a **"tool 7 on disk" line** (✓ identical / ≠ against `{file_id}_epoch_channel_rejection.tsv`), tool 7's heatmap, per-stage × method and channel × stage tables, the event-type table and the settings. A fatal step shows "Tool 7 would skip this recording" with its `preprocessing_failed.tsv` reason. Nothing is written but the inspection report |
 | 7 Decision | 8bis (8) | **Decision source** (`dd_src7`): **live** = tool 8bis's run for this participant, `autoreject_lib`'s functions in 8bis's order on step 6's flag table and event sidecars (`pair_matrix_from_tables`, `auto_reject_decision`, `event_exclusion_reason`, `registry_reason`, `build_epoch_decision` / `build_channel_decision` with step 6's deselected channels as tool 7's bads, `decision_summary_row`), with tool 8bis's widgets and defaults (channel / epoch reject > 20 %, the methods present all ticked, reference stages N2 / N3 / R, one row per event type with an exclusion threshold, 0 = off, and this recording's count); or **the tables of tool 8 / 8bis on disk** (`{file_id}_epoch_decision.tsv` + `_channel_decision.tsv` anywhere under `derivatives/`), offered only when their epoch count equals step 6's (else named with the reason). Shows the source, rejected epochs and dropped channels, tool 8bis's would-be exclusion (registry reason, nothing written), a **"tool 8bis on disk" line** (✓ same decision / ≠), tool 8bis's overview (per-stage table) and decision heatmap (on-disk source: step 6's flags with that decision). Requires step 6; re-running step 6 drops the decision (the tab is marked out of date) and re-fills the choices. The decision in force (`STATE['decision']`) feeds the explorer and step 8 |
 | 8 Spectral | 9 | Tool 9's run for this participant, `spectral_lib`'s functions in tool 9's order on **step 6's epochs as tool 7 saves them** (`PL.put_bads_back`: the deselected channels back in, marked bad; then a round trip through a temporary `.fif`, single precision, deleted at once) and **step 7's decision** (`decision_from_tables` on its tables: source `auto` for tool 8bis's rule or tables, `manual` for tool 8's; without a decision `raw`, or `raw_tool7flags` with *leave out the epochs step 6 flagged*): `prepare_epochs`, `compute_psd_array`, `fit_aperiodic`, `usable_bands`, `compute_band_measures`, `participant_tables`, `participant_report_items`. Tool 9's settings with its defaults (PSD method / range / Welch window / multitaper bandwidth, 1/f fit on with its range, mode, R² / MAE bounds, poor fits in or out, smoothing median 3 + LOWESS 2 Hz, the measures, the stages present, log / linear averaging, min 20 epochs per cell, night thirds off); the bands and the peak model stay at tool 9's defaults; parallel fit as tool 9. Shows the kept epochs and dropped channels, tool 9's run-log lines, a **"tool 9 on disk" line** (✓ same `_spectral_stage.tsv` / ≠), the aperiodic exponent per stage × channel, and tool 9's per-participant report (figures, parameters, coverage). Nothing is written but the inspection report |
 
@@ -2925,6 +2929,19 @@ follows (same function). **A box above Run** (`hd_info`) says, as soon as the ch
 that each report details only the flagged channels and that *Per-channel detail for every channel* (Advanced box) details them
 all, and that a channel far from the median channel is flagged (it follows the box's tick).
 
+**The reference electrode of tool 2 (2026-12-15, `tools/plan_reference_electrode.md`)**: tool 6 analyses the reference
+(`ref_channels` a list, e.g. `M2`) like any channel, as recorded (it is in tool 2's remap), and now says it is the
+reference: once tool 7 re-references, its noise is in every EEG channel, and a flagged reference starts unticked in tool 7,
+where the participant then fails (§7 *The reference electrode of tool 2*). In the participant report's Overview the
+reference gets `(the reference of every EEG channel, tool 2)` after its name, in the red *Suspicious channels* box and in the
+amber *Compared with the other channels* box, and a red box under them gives `quality_lib.reference_note` (`M2 is the
+reference declared in tool 2 and is flagged: …`, or `… and differs from the other channels: … Inspect it.`); the log
+repeats it (`⚠️`). `dataset_overview.html` gains a red box, *Reference electrode of tool 2 flagged (n)*, one line per
+participant (`quality_lib.flagged_references`: flagged, or pointed at by the comparison; `generate_dataset_overview`'s
+`references`). Helpers in `quality_lib`: `REFERENCE_ROLE`, `reference_channels(cfg_entry)` (empty for an average
+reference: no electrode to point at), `reference_note`, `flagged_references`. **No table changes**: tool 7 reads the
+reference from tool 2's JSON itself.
+
 **Epochs without signal (2026-11-24, `tools/plan_flat_epochs_median.md`)**: an epoch whose median channel is under 1 µV
 (`channel_check_lib.FLAT_UV`) is left out of the comparison (*Cross-cutting → Channel checks*): at the flat end of a night every
 channel sits at numerical zero, and the ratio of two rounding noises counted epochs at random (above 12 channels, a long flat
@@ -3255,7 +3272,8 @@ custom-stage helpers, `compute_event_epoch_mask`, `smooth_psd_median` / `smooth_
 helper; (b) the computation lines of `run_preprocessing`, lifted into small functions whose progress-bar updates
 became callbacks (`status`, `step_done`), whose run-log prints a `warn` callback, and whose fatal paths raise
 **`StepFailed(reason, message)`** (the notebook prints `message` and writes `reason` to `preprocessing_failed.tsv`,
-exactly the former strings): `preprocess_raw` ([C] resampling, [D] re-reference, [D2] notch, [E] band-pass),
+exactly the former strings): `preprocess_raw` ([B2] the reference can be applied (`reference_problem`, since
+2026-12-15), [C] resampling, [D] re-reference, [D2] notch, [E] band-pass),
 `prepare_hypnogram` (read) → `hypnogram_epochs` (length rule, sub-epochs, stage codes), `make_epochs` ([F]),
 `set_bads_aside` ([F2]; with `on_missing='ignore'` since 2026-11-17: the stage codes list W to R even when a stage has
 no epoch, and a deselected channel on a nap without N3 failed with MNE's `No matching events found for N3`),
@@ -3291,7 +3309,8 @@ instead of one block of checkboxes per participant: a `dd_edit` dropdown shows t
 for a participant already processed in the run chosen, from its params sidecar: see *Skip and the settings* below and *The
 editor follows tool 2's montage* just after; state kept in
 `participant_channels`, *Tick all* / *Untick all* for the participant shown, `Reset channels to defaults`
-restores the loaded state of every participant) and an **`Exclude this
+restores the loaded state of every participant, *Re-tick tool 6's flagged channels* ticks tool 6's flags again for every
+participant, see *The reference electrode of tool 2* below) and an **`Exclude this
 participant`** checkbox + reason + *Save exclusion decision* (writes / removes the registry's `7_manual` row
 immediately, a reason is required; the participant is still processed). **This editor is where tool 6's flags
 are decided** (tool 6 flags, decides nothing): under the checkboxes, `lbl_flag_reason` gives tool 6's
@@ -3351,7 +3370,8 @@ The two tools then differ only in what follows:
   ```
   A `present`-empty guard (e.g. if the rename failed) marks the participant as failed and skips it, so a single bad file never crashes the run.
   **The bad channels never change a good channel's numbers**: MNE's average reference averages the good channels
-  only, and a deselected reference channel is not used (as when it was dropped). Resampling, notch and band-pass
+  only, and a deselected reference channel fails the participant (*The reference electrode of tool 2* below; until
+  2026-12-15 it was not used, and no reference was applied at all). Resampling, notch and band-pass
   apply to the bad channels too. **MNE does not re-reference the bad channels** (neither the average nor a list
   reference touches them, verified), so tool 7 subtracts the same reference signal from them
   (`raw.apply_function(lambda x: x - ref_signal, picks=bads)`): their features are comparable with the good
@@ -3367,7 +3387,42 @@ The two tools then differ only in what follows:
 
 **Preprocessing steps** (applied in this order, each optional via widget):
 1. **Resampling**: `raw.resample(target_freq, npad='auto')`. Target frequency chosen by user. Applied **before** filtering. `raw.resample` already anti-aliases (FFT method), so resampling first introduces no aliasing. The order is chosen because filtering the already-downsampled signal runs on far fewer samples (faster), not to prevent aliasing (both steps are linear, so the order does not change the result). Step is skipped if checkbox is unchecked.
-2. **Re-referencing**, applied as specified in JSON config per participant: `'average'` → common average reference (over the good channels). `[list]` → subtract listed channel(s) then drop them (a deselected one is not used). Empty → no re-referencing. The bad (deselected) channels get the same reference signal subtracted (see above).
+2. **Re-referencing**, applied as specified in JSON config per participant: `'average'` → common average reference (over the good channels). `[list]` → subtract listed channel(s) then drop them (every one ticked and in the recording, else the participant fails before the resampling: *The reference electrode of tool 2* below). Empty → no re-referencing. The bad (deselected) channels get the same reference signal subtracted (see above). **Fatal** on error since 2026-12-15 (it was a warning, and the participant went on without its reference).
+
+**The reference electrode of tool 2 (2026-12-15, `tools/plan_reference_electrode.md`)**: a reference declared as a list
+(`ref_channels`, tool 2's *Custom*: one mastoid, or two averaged) is subtracted from every EEG channel, so its noise is in
+all of them. Found on 2026-12-15: tool 6 flags it like any channel, so it started unticked in the editor, and a reference
+unticked was left out of the reference: **no re-reference at all**, without a word, the sidecar still recording
+`reference: ["M2"]`. The EEG of that participant stayed in the recording reference, not comparable with the others. Now:
+- `preprocessing_lib.reference_problem(sub_config, ch_names, bads)`: `'M2 unticked'`, `'M2 not in the recording'` (both
+  when two channels are), or None (an average reference, no reference). With **two mastoids declared and one unticked**,
+  the participant fails too (the other one used alone would be one mastoid instead of both).
+- `preprocess_raw` checks it first ([B2], before the resampling) and raises `reference_failure`: reason `reference: M2
+  unticked` in `preprocessing_failed.tsv`, log line `[id] ❌ The reference declared in tool 2 (M2) cannot be applied: M2
+  unticked. The EEG would stay in the recording reference, unlike the other participants. Tick it again if you judge it
+  good, or choose another reference in tool 2 (the other mastoid, both, the average).` Tool 0's step 6 shows the same
+  (*Tool 7 would skip this recording*). The sidecar's `reference` is now always the reference applied.
+- **Scan** (`reference_issue(fid)`: the same rule on the editor's ticks): `⚠️ Reference declared in tool 2 cannot be
+  applied: id (M2 unticked). Unticked from tool 6's flags: tick it again if you judge it good, or choose another reference
+  in tool 2. Otherwise these participants fail at Run.` A participant **already processed that way** (its sidecar has a
+  reference channel in `bad_channels`, `participant_ref_not_applied`) has its own line: `⚠️ Processed without its reference
+  (unticked, no re-reference applied): id (M2). Tick it again (or choose another reference in tool 2) and reprocess them
+  (untick Skip).` (a warning: nothing deleted, Skip unchanged).
+- **Editor** (`editor_note`): tool 6's reason of the reference reads `M2 (the reference of every EEG channel, tool 2;
+  …)`, and while it is unticked a red line says `M2 unticked: the reference declared in tool 2 cannot be applied, this
+  participant fails when it is processed. …` (refreshed at each tick). The summary table marks it `M2 (the reference:
+  fails)`.
+- **Re-tick tool 6's flagged channels** (`btn_retick_tool6`, role `caution`, beside *Reset channels to defaults*, asked on
+  2026-12-15): for every participant listed, ticks the channels tool 6 flagged (`participant_flag_reason`) that are
+  unticked now; a channel unticked by hand and not flagged stays unticked. `lbl_retick` says which (`✅ 3 channel(s)
+  flagged by tool 6 ticked again, 2 participant(s): …`), warns when a reference is among them (`⚠️ References ticked again
+  (the reference of every EEG channel, tool 2): id (M2). Check them in tool 6's reports: a bad reference spreads its noise
+  to every channel.`) and names the participants already processed in the run chosen (`ℹ️ … With Skip ticked, Run asks
+  whether to reprocess them.`: the settings check, their channels differ). Page only: the outputs follow from the ticks.
+- An average reference has no electrode: nothing changes for it. Tool 2's *Custom* with one channel references every EEG
+  channel to it (C4-M2 is ipsilateral): tool 2 has no per-channel contralateral option (tool 3bis has one, for the models).
+- No participant of the test chain has its reference unticked (synthetic and real, M2 never flagged): every output is
+  unchanged. `tests/test_reference_electrode.py`.
 3. **Notch filter** *(optional, **ON by default**)*: removes power-line noise via `raw.notch_filter(freqs=notch_freq_val)` using **MNE's default method** (FIR, `method=` is left unset). Single editable frequency (`cb_notch` / `txt_notch_freq`, default **50 Hz**). Applied **after re-referencing, before the bandpass** ("notch then band-pass" convention). **Fatal** on failure (like the bandpass step). Defaults ON because a power-line notch is the norm for most databases. Untick `cb_notch` to reproduce the former byte-identical no-notch output. The frequency box's initial visibility follows `cb_notch.value` (checkbox-revealed-widgets rule), so the pre-ticked box shows correctly.
 4. **Bandpass filter**: FIR Hamming window applied once, zero phase (MNE's default), defaults `l_freq=0.1 Hz, h_freq=50 Hz`. Applied via `raw.filter(..., method='fir', phase=BANDPASS_PHASE, fir_window='hamming', fir_design='firwin')`, `preprocessing_lib.BANDPASS_PHASE = 'zero'`.
 
@@ -3544,10 +3599,10 @@ named, it would look added). A kept channel that leaves the montage gives both *
 montage*. `montage` absent from `current` = not compared.
 **The editor starts from the sidecar** of a participant already processed in the run chosen (`start_channels`,
 `recorded_channels`), the others from tool 6's flags, and *Reset channels to defaults* goes back to that state. A channel the
-sidecar does not name keeps its value (`M2`, the reference, must stay ticked: unticked, it would no longer be the
-reference, `preprocess_raw`). A channel it names outside the montage is left out (since 2026-12-01: it used to be added, see
+sidecar does not name keeps its value (`M2`, the reference, must stay ticked: unticked, the participant fails, *The
+reference electrode of tool 2* below). A channel it names outside the montage is left out (since 2026-12-01: it used to be added, see
 *The editor follows tool 2's montage*). Accepted limits: a new flag of tool 6 no longer unticks anything for a participant already
-processed; unticking by hand a reference channel of a participant already processed is not detected; with a sidecar without
+processed; with a sidecar without
 `bad_channels`, a channel unticked by hand comes back ticked if tool 6 does not flag it. *Use the recorded settings*
 (`recorded_settings`, `put_back_recorded_settings`) puts back all of Section 2 and the hypnogram suffix, and names what it cannot:
 the reference (tool 2's configuration, a file, the question comes back if it differs), the channels changed in the editor,
@@ -3736,6 +3791,15 @@ Layout: the two threshold fields (`Channel reject > (%)` / `Epoch reject > (%)`)
 flagging-methods and event-types explanations live in the widget labels *below* them, not in the markdown
 cell above) and the three group headers (*Flagging methods*, *Event types*, *Reference stages*) share
 one type size (`Event types` used to be wrapped in `<small>`).
+**The epoch threshold said in channels (2026-12-15, `tools/plan_reference_electrode.md`)**: under the two fields,
+`html_ep_channels` (refreshed at Scan and when `ft_ep_pct` changes, empty before the Scan) gives
+`autoreject_lib.epoch_threshold_text` for the numbers of tool 7's good channels of the participants scanned
+(`S['channel_counts']`, the `channel` column of each TSV; more than four different numbers: the smallest and the largest):
+`Said in channels: an epoch is rejected as soon as this many of its good channels are flagged: 1 of 2, 1 of 3. A dropped
+channel (by the channel rule, or unticked in tool 7) is not counted.` (`channels_to_reject_epoch`: the smallest k with k / n
+over the threshold, the rule of `auto_reject_decision`). On a PSG of 3 channels, 20 % = one flagged channel, the *any* rule of
+tool 7's `reject_flag`. Defaults unchanged: a more tolerant threshold on small montages needs the pairs left out channel by
+channel first (*Planned modules → Tool 9: an (epoch, channel) pair left out of that channel only*).
 - **Output root** = `raw_root.parent / rejection_auto/`, i.e. the decision tables are written **beside the
   chosen preprocessed-epochs folder** (so it lands next to `preproc_epo/` under `derivatives/`, and versioned raw folders
   keep their outputs separate). No `resolve_tool6_roots` / `preproc_epo`-stripping is needed anymore: the subtree
@@ -4522,7 +4586,8 @@ a section below. Update this list when an item is done.
    hypnograms*, *Methods text for a paper*, *Simulated recording generator in tool 0*, *Task triggers*, *Facial electrodes
    as response signals*. *Recordings exported with derived channels*
    before the first study that has some (one case is silently wrong in tool 3bis). *Near-identical channels in tools 6, 0
-   and 7* once page 6bis has run on the user's large dataset (the user decides whether to keep it).
+   and 7* once page 6bis has run on the user's large dataset (the user decides whether to keep it). *Tool 9: an (epoch,
+   channel) pair left out of that channel only* (asked on 2026-12-15).
 3. Between larger jobs: *English everywhere*, *Tools 1 to 4: one code cell per section*, *Voila pages: a Stop button and
    numbered report folders*.
 4. After the extraction: *Clean-up before distribution*, *Distribution and licensing*, the installation tutorial.
@@ -4549,6 +4614,18 @@ Page 6bis (§6bis) exists; whether its check also enters the chain is decided af
 the host), tool 0's step 5 through the same function, and an amber line above tool 7's channel editor (nothing unticked on its
 own). The host stays on the page: it needs its head map and neighbourhood table to be checked, and a PSG has none. The plan
 holds the details.
+
+### Tool 9: an (epoch, channel) pair left out of that channel only (TODO, asked on 2026-12-15)
+
+Today an epoch is rejected for every channel at once: tool 8bis's epoch rule decides per epoch, and tool 9 averages each
+channel over the same kept epochs (`kept`, one mask per epoch). With up to 4 good channels and 8bis's 20 %, one flagged
+channel rejects the epoch for all of them (§8bis *The epoch threshold said in channels*); with a more tolerant threshold
+the artefact of that channel would enter its own averages. With the flagged pairs left out channel by channel (an epoch
+kept, but flagged on C3, leaves C3's averages only), a more tolerant 8bis threshold on small montages becomes sound: the
+user's idea of 2026-12-15, 40 % up to 12 channels and 20 % above. To settle in its own plan: where the pairs come from (the
+methods ticked in 8bis, an additive pair table beside `_epoch_decision.tsv`; tool 8, whose per-(epoch, channel) override
+is a long-term item), a minimum of epochs per channel, the per-channel epoch counts of tool 9's tables (they would differ
+between channels), and the 8bis defaults by montage size once it exists.
 
 ### Interpolation of the dropped channels (TODO, asked on 2026-11-17)
 

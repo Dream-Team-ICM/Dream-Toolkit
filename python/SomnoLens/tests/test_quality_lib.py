@@ -197,3 +197,30 @@ def test_the_recorded_settings_read_back():
                                                     'thresholds': THRESHOLDS}
     old = stored_table().drop(columns=['signal_preparation', 'flag_thresholds'])
     assert QL.recorded_settings(old) == {'preparation_known': False, 'highpass': None, 'resampled_to': None, 'thresholds': {}}
+
+
+# ---- The reference electrode of tool 2 (2026-12-15, tools/plan_reference_electrode.md) ----
+def test_the_reference_channels_of_tool_2():
+    assert QL.reference_channels({'ref_channels': ['M1', 'M2']}) == ['M1', 'M2']
+    for entry in ({'ref_channels': 'average'}, {'ref_channels': []}, {}, None, 'not a participant'):
+        assert QL.reference_channels(entry) == []
+
+
+def test_the_reference_note_of_the_overview():
+    assert QL.reference_note(['M2'], {'Fp1': ['clipping']}, {}) == ''
+    flagged = QL.reference_note(['M2'], {'M2': ['flat']}, {})
+    assert flagged.startswith('M2 is the reference declared in tool 2 and is flagged')
+    assert 'the participant then fails' in flagged
+    compared = QL.reference_note(['M2'], {}, {'M2': 'noisy on 40% of the epochs'})
+    assert compared.startswith('M2 is the reference declared in tool 2 and differs from the other channels')
+    assert QL.reference_note([], {'M2': ['flat']}, {}) == ''             # an average reference: no electrode
+
+
+def test_the_flagged_references_of_the_dataset():
+    df = pd.DataFrame({'file_id': ['P1', 'P1', 'p2', 'p3'], 'channel': ['M2', 'C3', 'M2', 'M2'],
+                       'exclude': [True, True, False, False], 'suspect_reason': ['flat_pct=40% > 5%', 'clip', '', ''],
+                       'comparison_alert': [np.nan, np.nan, 'noisy on 30% of the epochs', np.nan]})
+    references = {'p1': ['M2'], 'p2': ['M2'], 'p3': ['M2']}                # ids compared whatever their case
+    assert QL.flagged_references(df, references) == [
+        ('P1', 'M2', 'flat_pct=40% > 5%'), ('p2', 'M2', 'compared with the other channels: noisy on 30% of the epochs')]
+    assert QL.flagged_references(df, {}) == []

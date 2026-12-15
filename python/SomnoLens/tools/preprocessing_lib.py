@@ -636,12 +636,47 @@ def select_montage_channels(raw, selected_channels, deselected_channels):
     return present
 
 
+def reference_problem(sub_config, ch_names, bads):
+    """Why the reference declared in tool 2 cannot be applied as declared ('M2 unticked', 'M2 not in the recording'),
+    or None. Only a list of channels can fail: an average reference averages the good channels, no reference is no
+    reference. A declared channel unticked (in `bads`, e.g. flagged by tool 6) or absent would leave the EEG in another
+    reference than the other participants' (with two mastoids declared, one mastoid instead of both)."""
+    ref_channels = (sub_config or {}).get('ref_channels', [])
+    if not isinstance(ref_channels, list) or not ref_channels:
+        return None
+    unticked = [ch for ch in ref_channels if ch in bads]
+    missing = [ch for ch in ref_channels if ch not in ch_names and ch not in bads]
+    problems = []
+    if unticked:
+        problems.append(f'{", ".join(unticked)} unticked')
+    if missing:
+        problems.append(f'{", ".join(missing)} not in the recording')
+    return ', '.join(problems) if problems else None
+
+
+def reference_failure(file_id, sub_config, problem):
+    """The StepFailed of a reference that cannot be applied (reference_problem): the reason of preprocessing_failed.tsv
+    and the run-log line, which says what to do."""
+    declared = ', '.join(sub_config.get('ref_channels', []))
+    return StepFailed(f'reference: {problem}',
+                      f'[{file_id}] ❌ The reference declared in tool 2 ({declared}) cannot be applied: {problem}. The EEG '
+                      'would stay in the recording reference, unlike the other participants. Tick it again if you judge '
+                      'it good, or choose another reference in tool 2 (the other mastoid, both, the average).')
+
+
 def preprocess_raw(raw, file_id, sub_config, do_resample, target_freq, do_notch, notch_freq_val, do_filter,
                    l_freq_val, h_freq_val, warn=print, status=None, step_done=None):
     """Tool 7's signal preparation, in place on the loaded `raw` (the montage channels, the deselected ones
     marked bad): resampling, re-reference (tool 2's `ref_channels`; the bad channels get the same reference
     subtracted), notch, band-pass. `status(text)` before a step, `step_done(name)` after it ('resample',
-    'notch', 'filter'). Resampling, notch and band-pass are fatal (StepFailed), the re-reference is not."""
+    'notch', 'filter'). Every step is fatal (StepFailed), and first a reference that cannot be applied as declared
+    (reference_problem): checked before the resampling, so a participant that fails does not wait for it. `warn` is
+    kept for the callers: no step warns any more (an error of the re-reference was a warning until 2026-12-15)."""
+    # [B2] The reference declared in tool 2 must be applicable as declared — fatal
+    problem = reference_problem(sub_config, raw.ch_names, raw.info['bads'])
+    if problem:
+        raise reference_failure(file_id, sub_config, problem)
+
     # [C] Resampling — fatal
     if do_resample and target_freq is not None:
         if status:
@@ -653,7 +688,7 @@ def preprocess_raw(raw, file_id, sub_config, do_resample, target_freq, do_notch,
         if step_done:
             step_done('resample')
 
-    # [D] Re-référencement — non-fatal (warn + continuer sans re-ref)
+    # [D] Re-reference — fatal: without its reference the EEG is not comparable with the other participants'
     ref_channels = sub_config.get('ref_channels', [])
     try:
         bads = list(raw.info['bads'])
@@ -664,7 +699,7 @@ def preprocess_raw(raw, file_id, sub_config, do_resample, target_freq, do_notch,
                 ref_signal = raw.get_data(picks=[c for c in raw.ch_names if c not in bads]).mean(axis=0)
             raw.set_eeg_reference(ref_channels='average', verbose=False)
         elif isinstance(ref_channels, list) and ref_channels:
-            # a deselected reference channel is not used (as before, when it was dropped)
+            # every declared channel is there and ticked ([B2] above)
             ref_present = [ch for ch in ref_channels if ch in raw.ch_names and ch not in bads]
             if ref_present:
                 if bads:
@@ -676,7 +711,7 @@ def preprocess_raw(raw, file_id, sub_config, do_resample, target_freq, do_notch,
         if bads and ref_signal is not None:
             raw.apply_function(lambda x: x - ref_signal, picks=bads, channel_wise=True)
     except Exception as e:
-        warn(f'[{file_id}] ⚠ Error during re-referencing: {e}, skipped.')
+        raise StepFailed(f're-reference: {e}', f'[{file_id}] ❌ Error during re-referencing: {e}')
 
     # [D2] Notch filter — fatal
     if do_notch:

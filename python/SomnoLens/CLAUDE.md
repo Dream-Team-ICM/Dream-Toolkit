@@ -298,7 +298,8 @@ The "what to do / what not to break" reminders, grouped by theme. Each points to
   **Deselected channels are kept as `bads`** (→ SPEC §7): in the `.fif` and the sidecar (`bad_channels`),
   out of the average reference and of the flagging (dropped right after epoching, put back at save), but
   **re-referenced by hand** (MNE leaves bads in their original reference). Every tool-7 table stays
-  byte-identical.
+  byte-identical. **A reference declared in tool 2 that is unticked or missing = the participant fails**
+  (`preprocessing_lib.reference_problem`, tools 7 and 0; until 2026-12-15 no reference was applied, silently).
 - **Context-channels companion (`7_preprocessing` block `[H]`, → tool 8)**: when the participant's
   `sub_config` carries a tool-2 `context_channels` block, tool 7 reads **only** those declared EOG/EMG/ECG
   channels from the raw EDF, renames them to role labels (`EOG-L`/`EOG-R`/`hEOG`/`vEOG`/`EMG`/`ECG`), sets MNE channel

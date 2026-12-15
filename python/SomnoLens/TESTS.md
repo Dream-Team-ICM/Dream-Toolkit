@@ -125,6 +125,16 @@ reference, so tool 7 re-references them itself. Two tests check that this is exa
 
 The flagging tables of tool 7 are also unchanged by keeping these channels (check 1).
 
+**The reference itself deselected** (since 2026-12-15, `test_reference_electrode.py`): the reference declared in tool 2 is
+subtracted from every channel, so it cannot be deselected like the others. Until then tool 7 then applied no reference at
+all, without a word. In a copy of the chain, the clipping participant declares its clipped Fp1 (flagged by tool 6, so it
+starts unticked) as its reference: the Scan, the channel editor and the summary say it cannot be applied, the participant
+fails at Run with the reason `reference: Fp1 unticked`, and the button *Re-tick tool 6's flagged channels* ticks Fp1 and the
+dead C3 of the other participant again (with a warning for the reference) but leaves alone a channel unticked by hand.
+`test_preprocessing_lib.py` (quick) checks the rule itself: one of two mastoids unticked fails too, an average reference
+never does, the failure comes before the resampling, and an error of the re-reference stops the participant (it was a
+warning). No participant of the test chain has its reference deselected, so nothing else changes.
+
 ### 4. "Re-aggregate only" gives the same result as a full computation
 
 Tool 9 can rebuild its stage averages and reports after a decision change without recomputing any spectrum
@@ -549,6 +559,7 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
 | Tool 5 | One report per recording (the night with its scored events, the metrics, the checks), each linked from the database report; a recording whose report is missing counts as not processed: it is the only one run again |
 | Tool 6 | The quality tables flag the excluded participants; `dataset_overview.html` counts only the others and names the excluded one; the excluded participant's report shows the banner |
 | Tool 7 | Deselected channels are in the `.fif` (marked bad) and in the settings file, absent from the flagging tables; the per-stage summary is pooled over the non-excluded participants only; a manual exclusion needs a reason; a re-run with nobody to process still refreshes the tables |
+| The reference electrode | Tool 6 names the reference declared in tool 2 when it is flagged, in the participant report, the log and `dataset_overview.html` (`test_reference_electrode.py`, and `test_quality_lib.py` for the texts); tool 7 fails a participant whose reference is unticked (section 3 of the main checks); tool 8bis says its epoch threshold in channels after the Scan (`1 of 2, 1 of 3` at 20 %, `1 of 2, 2 of 3` at 40 %; `test_autoreject_settings.py` for the rule: 1 of 5 is not over 20 %) |
 | Tool 8bis | Every epoch is decided, by one rule (rejected when more than 20 % of the good channels flag it), and the reference-stage counts are those of the reference stages; tool-7 deselected channels are recorded as dropped; an event-count threshold excludes a participant, a re-run without it lifts the exclusion; with *Skip* ticked, a participant decided with the same settings is skipped and one decided with another threshold is decided again |
 | Tool 8 | The decision tables cover every epoch and every channel of the epochs; the *Exclude* / *Remove my exclusion* button writes and deletes the decision |
 | Tool 9 | Every epoch × channel is in the tables with the right decision flags; dropped channels are still computed; the per-epoch spectrum file exists; night-third counts (rejected, out of scope, % rejected) are those of each stage × third cell |

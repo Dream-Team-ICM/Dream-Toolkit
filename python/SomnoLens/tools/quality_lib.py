@@ -7,6 +7,8 @@ notebook.
 Format-agnostic: everything works on an already-loaded mne Raw (µV = get_data() * 1e6). Reading the recording
 (EDF, BrainVision, Curry: recording_lib) stays in the notebooks.
 """
+import os
+
 import matplotlib
 import matplotlib.pyplot as plt
 import mne
@@ -1115,6 +1117,62 @@ def comparison_epochs_note(rows, raw, sf):
         return ''
     return (f'Compared with the other channels on {compared:.0f} of {n_epochs} epochs: {n_epochs - compared:.0f} hold '
             f'no signal (median channel under {CC.FLAT_UV:g} µV), left out.')
+
+
+# ---------------------------------------------------------------------------------------------------------
+# The reference electrode of tool 2 (2026-12-15, tools/plan_reference_electrode.md). Tool 6 analyses it like any
+# channel, as recorded; once tool 7 re-references, its noise is in every EEG channel. Flagged, it starts unticked in
+# tool 7, where the participant then fails (a reference that cannot be applied). Tool 6 only says it: no table changes.
+# ---------------------------------------------------------------------------------------------------------
+REFERENCE_ROLE = 'the reference of every EEG channel, tool 2'
+
+
+def reference_channels(cfg_entry):
+    """The reference channels tool 2 declares for a participant (its `ref_channels`): a list, empty for an average
+    reference (no single electrode) or none (or an entry that is not a participant's)."""
+    if not isinstance(cfg_entry, dict):
+        return []
+    ref = cfg_entry.get('ref_channels', [])
+    return list(ref) if isinstance(ref, list) else []
+
+
+def reference_note(references, flagged, compared):
+    """The line of tool 6's Overview (and log) when a reference of tool 2 is flagged (`flagged`: channels) or pointed at
+    by the comparison with the other channels (`compared`: channels), '' otherwise."""
+    hit_flag = [ch for ch in references if ch in flagged]
+    hit_cmp = [ch for ch in references if ch in compared and ch not in flagged]
+    parts = []
+    if hit_flag:
+        parts.append(f'{", ".join(hit_flag)} is the reference declared in tool 2 and is flagged: once tool 7 re-references, '
+                     'its noise enters every EEG channel. It starts unticked in tool 7, where the participant then fails: '
+                     'decide in tool 7\'s editor (tick it again if you judge it good, or choose another reference in '
+                     'tool 2).')
+    if hit_cmp:
+        parts.append(f'{", ".join(hit_cmp)} is the reference declared in tool 2 and differs from the other channels: once '
+                     'tool 7 re-references, its noise enters every EEG channel. Inspect it.')
+    return ' '.join(parts)
+
+
+def flagged_references(df, references):
+    """[(file_id, channel, what)] for the reference channels of tool 2 that tool 6 flagged (`what` = its suspect_reason)
+    or that the comparison with the other channels points at (`what` = the alert), from a quality_summary table.
+    `references` = {file_id: [channels]} (reference_channels of each participant)."""
+    refs = {_norm_id(k): v for k, v in references.items()}
+    rows = []
+    for _, row in df.iterrows():
+        if row.get('channel') not in refs.get(_norm_id(row.get('file_id')), []):
+            continue
+        alert = row.get('comparison_alert')
+        if bool(row.get('exclude', False)):
+            rows.append((str(row['file_id']), row['channel'], str(row.get('suspect_reason', ''))))
+        elif isinstance(alert, str) and alert:
+            rows.append((str(row['file_id']), row['channel'], f'compared with the other channels: {alert}'))
+    return rows
+
+
+def _norm_id(file_id):
+    """A participant id as compared (normcase: the ids of tool 2's JSON and of the tables may differ in case)."""
+    return os.path.normcase(str(file_id))
 
 
 def display_limits(ch_metrics, ch_flags, cap_uV=None):
