@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
-from scipy import signal
+from scipy import signal, stats
 
 import quality_lib as QL                   # the toolkit's hypnospectrogram (multitaper, colour scale)
 import slowwave_lib as L
@@ -767,41 +767,103 @@ def _shape_of(p):
     return float(p['sw_sharpness']), float(p['sw_pos_sharpness']), float(p['sw_pos_peak'])
 
 
+def _lognormal_pdf(x, median, log_sd):
+    """The density at x (> 0) of a log-normal law given by its median and the SD of its log."""
+    return np.exp(-np.log(x / median) ** 2 / (2 * log_sd ** 2)) / (x * log_sd * np.sqrt(2 * np.pi))
+
+
+def _truncated_normal_pdf(x, mean, sd, low, high):
+    """The density at x of a normal law kept within [low, high], as the generator draws it (_truncated_normal)."""
+    mass = stats.norm.cdf(high, mean, sd) - stats.norm.cdf(low, mean, sd)
+    return np.where((x >= low) & (x <= high), stats.norm.pdf(x, mean, sd) / mass, 0.0)
+
+
+def _law_panel(ax, title, x, curves):
+    """One row of the slow-wave table as a law: per stage (colour, its density at x, or None for a law with no spread,
+    then a line at its value); only the values are on an axis, a density's height says nothing of its own."""
+    for color, density, value in curves:
+        if density is None:
+            ax.axvline(value, color=color, linewidth=1.5)
+        else:
+            ax.plot(x, density, color=color, linewidth=1.5)
+    ax.set_xlim(x[0], x[-1])
+    ax.set_ylim(bottom=0)
+    ax.set_yticks([])
+    ax.set_title(title, fontsize=8, color=TEXT_COLOR)
+    _style(ax)
+    ax.tick_params(labelsize=7)
+
+
 def plot_stage_wave_shapes(params):
     """The slow waves by stage (version 4): the median wave of each stage holding slow waves in the night (N2 and N3
-    when none does), one colour each, on the fixed axes of plot_wave_shape; their values in a panel on the right."""
+    when none does), one colour each, on the fixed axes of plot_wave_shape; on its right the laws the table gives each
+    wave, drawn from its values with the same colours (the densities of the PTP with the target, of the ratio and of
+    the trough position, of the two half-wave durations; the share in trains)."""
     p = S.complete_params(params)
     sfreq = 500.0
     stages = [s for s in S.STAGES if any(b['stage'] == s and b['sw_density'] > 0 for b in p['blocks'])] or ['N2', 'N3']
-    fig, (ax, panel) = plt.subplots(1, 2, figsize=(5.4, 2.3), width_ratios=[3, 1.35], constrained_layout=True)
+    laws = {s: {k: float(v) for k, v in p['stage_waves'][s].items()} for s in stages}
+    colors = {s: SERIES_COLORS[k] for k, s in enumerate(stages)}
+    fig, axes = plt.subplot_mosaic([['wave', 'ptp', 'ratio', 'trough'], ['wave', 'd_neg', 'd_pos', 'train']],
+                                   figsize=(9.4, 3.3), width_ratios=[1.8, 1, 1, 1], constrained_layout=True)
+    ax = axes['wave']
     ax.axhline(0, color=REFERENCE_LINE_COLOR, linewidth=0.8, linestyle='--')
-    y_lim, x_end, lines = SHAPE_Y_UV, SHAPE_X_S, []
-    for k, stage in enumerate(stages):
-        law = p['stage_waves'][stage]
-        ptp, ratio = float(law['ptp_uV']), float(law['ratio'])
-        d_neg, d_pos = float(law['d_neg_s']), float(law['d_pos_s'])
-        depth = ptp / (1 + ratio)
-        wave = depth * S.wave_template(sfreq, d_neg, d_pos, ratio, float(law['trough_pos']), *_shape_of(p))
-        y_lim = max(y_lim, 1.2 * max(depth, ratio * depth))
-        x_end = max(x_end, d_neg + d_pos + 0.6)
-        t = np.concatenate([[-0.25], np.arange(len(wave)) / sfreq, [d_neg + d_pos]])
-        ax.plot(t, np.concatenate([[0.0], wave, [0.0]]), color=SERIES_COLORS[k], linewidth=2,
+    y_lim, x_end = SHAPE_Y_UV, SHAPE_X_S
+    for stage in stages:
+        law = laws[stage]
+        depth = law['ptp_uV'] / (1 + law['ratio'])
+        wave = depth * S.wave_template(sfreq, law['d_neg_s'], law['d_pos_s'], law['ratio'], law['trough_pos'],
+                                       *_shape_of(p))
+        y_lim = max(y_lim, 1.2 * max(depth, law['ratio'] * depth))
+        x_end = max(x_end, law['d_neg_s'] + law['d_pos_s'] + 0.6)
+        t = np.concatenate([[-0.25], np.arange(len(wave)) / sfreq, [law['d_neg_s'] + law['d_pos_s']]])
+        ax.plot(t, np.concatenate([[0.0], wave, [0.0]]), color=colors[stage], linewidth=2,
                 label=S.STAGE_NAMES[stage])
-        lines.append((S.STAGE_NAMES[stage], f'{ptp:g} µV, {d_neg:g} + {d_pos:g} s', SERIES_COLORS[k]))
     ax.set_xlim(-0.25, x_end)
     ax.set_ylim(-y_lim, y_lim)
     ax.set_xlabel('Time (s)', fontsize=8)
     ax.set_ylabel('µV (F3, linked mastoids)', fontsize=8)
     ax.set_title('The median slow wave of each stage', fontsize=9, color=TEXT_COLOR)
+    ax.legend(fontsize=7, frameon=False, loc='lower right')
     _style(ax)
-    panel.axis('off')
-    for k, (name, value, color) in enumerate(lines):
-        panel.text(0, 0.9 - 0.17 * k, name, fontsize=8, color=color, fontweight='bold', va='center',
-                   transform=panel.transAxes)
-        panel.text(1, 0.9 - 0.17 * k, value, fontsize=8, color=TEXT_COLOR, va='center', ha='right',
-                   transform=panel.transAxes)
-    panel.text(0, 0.9 - 0.17 * len(lines), 'median PTP, half-waves', fontsize=7, color=REFERENCE_LINE_COLOR,
-               va='center', transform=panel.transAxes)
+
+    def lognormal(median, log_sd, x):
+        return [(colors[s], _lognormal_pdf(x, laws[s][median], laws[s][log_sd]) if laws[s][log_sd] > 0 else None,
+                 laws[s][median]) for s in stages]
+
+    def truncated(mean, sd, x, low, high):
+        return [(colors[s], _truncated_normal_pdf(x, laws[s][mean], laws[s][sd], low, high) if laws[s][sd] > 0
+                 else None, laws[s][mean]) for s in stages]
+
+    # the PTP and the ratio: log-normal; the x axis reaches three times the largest median
+    x = np.linspace(0.5, max(250.0, 3 * max(laws[s]['ptp_uV'] for s in stages)), 400)
+    _law_panel(axes['ptp'], 'PTP on F3 (µV)', x, lognormal('ptp_uV', 'ptp_log_sd', x))
+    if p['target_ptp_uV'] > 0:
+        axes['ptp'].axvline(p['target_ptp_uV'], color=REFERENCE_LINE_COLOR, linewidth=0.8, linestyle='--')
+        axes['ptp'].text(p['target_ptp_uV'], 0.97, ' target', transform=axes['ptp'].get_xaxis_transform(),
+                         ha='left', va='top', fontsize=7, color=TEXT_COLOR)
+    x = np.linspace(0.005, max(2.0, 3 * max(laws[s]['ratio'] for s in stages)), 400)
+    _law_panel(axes['ratio'], 'peak / trough amplitude', x, lognormal('ratio', 'ratio_log_sd', x))
+    # the trough position and the half-waves: normal, kept within the generator's limits
+    x = np.linspace(0, 1, 400)
+    _law_panel(axes['trough'], 'trough position', x, truncated('trough_pos', 'trough_pos_sd', x, *S.TROUGH_POS_RANGE))
+    longest = max(laws[s][m] + 4 * laws[s][sd] for s in stages for m, sd in (('d_neg_s', 'd_neg_sd_s'),
+                                                                          ('d_pos_s', 'd_pos_sd_s')))
+    x = np.linspace(0, min(max(1.5, longest), S.HALF_WAVE_RANGE_S[1] + 0.1), 400)
+    _law_panel(axes['d_neg'], 'negative half-wave (s)', x, truncated('d_neg_s', 'd_neg_sd_s', x,
+                                                                      *S.HALF_WAVE_RANGE_S))
+    _law_panel(axes['d_pos'], 'positive half-wave (s)', x, truncated('d_pos_s', 'd_pos_sd_s', x,
+                                                                      *S.HALF_WAVE_RANGE_S))
+    # the share in trains: one bar per stage
+    ax = axes['train']
+    ax.barh(range(len(stages)), [laws[s]['train_share'] for s in stages], color=[colors[s] for s in stages],
+            height=0.6)
+    ax.set_yticks(range(len(stages)), [S.STAGE_NAMES[s] for s in stages])
+    ax.invert_yaxis()
+    ax.set_xlim(0, 1)
+    ax.set_title('share following the previous wave', fontsize=8, color=TEXT_COLOR)
+    _style(ax)
+    ax.tick_params(labelsize=7)
     return fig
 
 
@@ -860,21 +922,6 @@ def plot_wave_shape(params):
     return fig
 
 
-def target_trough_shares(stage_waves, threshold_uV=40.0, target_uV=75.0, n=100_000, seed=0):
-    """Per stage of a slow-wave table: the share of its targets (PTP of target_uV and more) whose trough, PTP / (1 +
-    ratio), reaches threshold_uV, from its laws (the PTP and the ratio log-normal, drawn apart, as the generator does);
-    NaN for a stage with no target. The waves as drawn, before the noise and the neighbouring waves."""
-    rng = np.random.default_rng(seed)
-    shares = {}
-    for stage, law in stage_waves.items():
-        ptp = float(law['ptp_uV']) * np.exp(float(law['ptp_log_sd']) * rng.standard_normal(n))
-        ratio = float(law['ratio']) * np.exp(float(law['ratio_log_sd']) * rng.standard_normal(n))
-        target = ptp >= target_uV
-        trough = ptp / (1 + ratio)
-        shares[stage] = float(np.mean(trough[target] >= threshold_uV)) if target.any() else float('nan')
-    return shares
-
-
 def _annotated_wave(ax, stage, law, shape, y_lim):
     """The median wave of one stage's law on `ax`, marked: the PTP, the trough and the peak from zero, the two
     half-waves (from one zero crossing to the next) and where the trough lies in the negative half-wave."""
@@ -919,52 +966,31 @@ def _annotated_wave(ax, stage, law, shape, y_lim):
     _style(ax)
 
 
-def plot_wave_parameters(stage_waves=None, shape=None):
-    """The help of the slow-wave table (lab, section 2.3), a fixed illustration: the median waves of N2 and N3 marked
-    (`_annotated_wave`), then what the ratio does. The lab's YASA presets ask for a trough and a PTP (the lower bounds
-    of amp_neg and amp_ptp: 40 and 75 µV, Massimini 2004 80 and 140 µV): for a wave of each of these PTPs its trough,
-    PTP / (1 + ratio), against the ratio, the trough asked as a line, the median ratio of each stage as a dot; then,
-    from the laws of the table, the share of the waves of that PTP or more whose trough reaches it. Default: the
-    table and the shape of the real nights (STAGE_WAVES, ANPHY_PARAMS)."""
+def plot_wave_parameters(stage='N3', stage_waves=None, shape=None):
+    """The figure of the help of the slow-wave table (lab, section 2.3), fixed: on the left the values that give the
+    median wave of one stage (its column of the table, its names, then the shape settings common to every stage), on
+    the right that wave marked (`_annotated_wave`). Default: N3, the table and the shape of the real nights
+    (STAGE_WAVES, ANPHY_PARAMS)."""
     stage_waves = stage_waves or S.STAGE_WAVES
     shape = shape or (S.ANPHY_PARAMS['sw_sharpness'], S.ANPHY_PARAMS['sw_pos_sharpness'], S.ANPHY_PARAMS['sw_pos_peak'])
-    fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), width_ratios=[1, 1, 1.5], constrained_layout=True)
-    depth = max(float(stage_waves[s]['ptp_uV']) / (1 + float(stage_waves[s]['ratio'])) for s in ('N2', 'N3'))
-    for ax, stage in zip(axes[:2], ('N2', 'N3')):
-        _annotated_wave(ax, stage, stage_waves[stage], shape, 1.6 * depth)
-    ax = axes[2]
-    # the trough and the PTP each YASA preset asks for, grouped by trough, in the menu's order
-    presets = {}
-    for name in L.YASA_METHODS:
-        settings = L.YASA_PRESETS[name]
-        key = (float(settings['amp_neg'][0]), float(settings['amp_ptp'][0]))
-        presets.setdefault(key, []).append(L.PRESET_NAMES[name])
-    ratios = np.linspace(0.05, 2.0, 200)
-    lines = []
-    for k, ((trough, ptp), names) in enumerate(sorted(presets.items())):
-        ax.plot(ratios, ptp / (1 + ratios), color=SERIES_COLORS[k], linewidth=2, label=f'a wave of PTP {ptp:g} µV')
-        ax.axhline(trough, color=SERIES_COLORS[k], linewidth=0.8, linestyle='--')
-        ax.text(0.03, trough + 2, f'trough {trough:g} µV', ha='left', va='bottom', fontsize=7, color=TEXT_COLOR)
-        shares = target_trough_shares(stage_waves, trough, ptp)
-        listed = ', '.join(f'{S.STAGE_NAMES[s]} {100 * v:.0f} %' for s, v in shares.items() if np.isfinite(v))
-        lines += [f'trough ≥ {trough:g} µV with PTP ≥ {ptp:g} µV: {" / ".join(names)}',
-                  f'    waves of PTP ≥ {ptp:g} µV reaching it: {listed}']
-    for k, stage in enumerate(sorted(stage_waves, key=lambda s: stage_waves[s]['ratio'])):
-        r = float(stage_waves[stage]['ratio'])
-        y = 75.0 / (1 + r)
-        ax.plot([r], [y], 'o', color=TEXT_COLOR, markersize=4)
-        ax.text(r, y + (4 if k % 2 == 0 else -4), S.STAGE_NAMES[stage], ha='center',
-                va='bottom' if k % 2 == 0 else 'top', fontsize=7, color=TEXT_COLOR)
-    # the top band (no curve goes there) holds what each preset asks and what the laws of the table give
-    ax.text(0.02, 0.97, 'The YASA presets of the lab, and the laws of the table:\n' + '\n'.join(lines),
-            transform=ax.transAxes, ha='left', va='top', fontsize=7, color=TEXT_COLOR, linespacing=1.4)
-    ax.set_xlim(0, 2.0)
-    ax.set_ylim(0, 200)
-    ax.set_xlabel('peak / trough amplitude (a dot: the median ratio of a stage, on the 75 µV curve)', fontsize=8)
-    ax.set_ylabel('trough depth from zero (µV)', fontsize=8)
-    ax.set_title('What the ratio does: trough = PTP / (1 + ratio)', fontsize=9, color=TEXT_COLOR)
-    ax.legend(fontsize=7, loc='center right', frameon=False)
-    _style(ax)
+    law = {k: float(v) for k, v in stage_waves[stage].items()}
+    names = dict(S.STAGE_WAVE_ROWS)
+    rows = [(f'The median {S.STAGE_NAMES[stage]} wave', None)]
+    rows += [(names[key], f'{law[key]:g}') for key in ('ptp_uV', 'ratio', 'd_neg_s', 'd_pos_s', 'trough_pos')]
+    rows += [('', None), ('Every stage', None), ('Trough sharpness', f'{shape[0]:g}'),
+             ('Positive sharpness', f'{shape[1]:g}'), ('Positive peak at', f'{shape[2]:g}')]
+    fig, (panel, ax) = plt.subplots(1, 2, figsize=(9.0, 3.4), width_ratios=[1.2, 1.9], constrained_layout=True)
+    panel.axis('off')
+    for k, (name, value) in enumerate(rows):
+        y = 0.95 - 0.09 * k
+        if value is None:
+            panel.text(0, y, name, fontsize=8, color=TEXT_COLOR, fontweight='bold', va='center',
+                       transform=panel.transAxes)
+        else:
+            panel.text(0.04, y, name, fontsize=8, color=TEXT_COLOR, va='center', transform=panel.transAxes)
+            panel.text(1, y, value, fontsize=8, color=TEXT_COLOR, va='center', ha='right', fontweight='bold',
+                       transform=panel.transAxes)
+    _annotated_wave(ax, stage, law, shape, 1.6 * law['ptp_uV'] / (1 + law['ratio']))
     return fig
 
 

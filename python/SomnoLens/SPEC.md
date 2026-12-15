@@ -4296,19 +4296,22 @@ X % of the PTP, X = 10; 20 gives Claudia's p80 exactly), `top_all` (Andrillon's,
 2. **Generator**: 2.1 montage, recording reference, scenario (its source under it); 2.2 *Night structure* (one grid per
    cycle, a stage menu and a × per column, *Add a stage*, *Remove cycle*, *Add a cycle*; under them the night's length,
    the size of its signal, a wrong value as it is typed); 2.3 *Slow waves* (the menu *by stage* / *the same in every
-   stage*; by stage the table of the laws, stages in columns, with the origin's SDs and the spread; else the Mean / SD
-   between waves table with a short description per row and the placement; beside the table a drawing redrawn when a
-   value changes, `plot_wave_shape`: the mean wave, by stage the median wave of each stage of the night holding slow
-   waves, `plot_stage_wave_shapes`; under the table by stage the closed panel *What the rows of the table mean*
-   (`acc_wave_rows`, asked on 2026-12-15): a fixed figure drawn at opening, `plot_wave_parameters` (the median waves
-   of N2 and N3 of the real nights marked: PTP, trough and peak from zero, their ratio, the two half-wave durations,
-   the trough position; then what the ratio does: trough = PTP / (1 + ratio) for the PTP and trough each YASA preset
-   asks, 75 and 40 µV, Massimini 140 and 80 µV, and per stage the share of those waves whose trough reaches it,
-   `target_trough_shares`) and one line per row; the sharpness, the origin of the global waves, local waves, the
-   **target**). The rows say what they hold: *peak / trough amplitude* (the ratio: median, SD of its log), *negative /
-   positive half-wave duration* (mean, SD), in both tables and in the drawing (the user's choice, 2026-12-15: "ratio, SD
-   of its log" under "positive / negative, median" read as two things, "negative half" said a duration only through
-   its unit); 2.4
+   stage*; two sub-titles, set by `show_slow_waves` with the menu (`WAVES_TITLES`, the user's names, 2026-12-15): *The
+   waves of each stage* (one law: *The waves (one law for every stage)*) over the table, *Shape, space and target (for
+   every stage)* (one law: *Shape, placement, space and target*) over the settings that follow it; by stage the table
+   of the laws, stages in columns, with the origin's SDs and the spread; else the Mean / SD between waves table with a
+   short description per row and the placement; beside the table a drawing redrawn when a value changes,
+   `plot_wave_shape`: the mean wave, by stage `plot_stage_wave_shapes`: the median wave of each stage of the night
+   holding slow waves and on its right the law each row gives the waves, drawn from the table (the densities of the
+   PTP with the target, of the ratio, of the trough position and of the two half-wave durations, log-normal or normal
+   kept within the generator's limits; the share in trains as bars), one colour per stage; under the table by stage
+   the closed panel *What the rows of the table mean* (`acc_wave_rows`): a fixed figure drawn at opening,
+   `plot_wave_parameters` (the median N3 wave of the real nights marked: PTP, trough and peak from zero, their ratio,
+   the two half-wave durations, the trough position; on its left the values that give it), and one line per row; the
+   sharpness, the origin of the global waves, local waves, the **target**). The rows say what they hold: *peak / trough
+   amplitude* (the ratio: median, SD of its log), *negative / positive half-wave duration* (mean, SD), in both tables
+   and in the drawing (the user's choice, 2026-12-15: "ratio, SD of its log" under "positive / negative, median" read
+   as two things, "negative half" said a duration only through its unit); 2.4
    *Background* (*by stage*: the stage table and where the fast spindles are; *the same in every stage*: the single
    settings, shown for a dataset loaded from versions 1-2); 2.5 *Distractors and artefacts*; *Advanced* (mastoid
    fraction, origin jitter, propagation, sampling rate, seed); 2.6 *Preview*, on demand: **Preview** simulates the whole dataset *Add

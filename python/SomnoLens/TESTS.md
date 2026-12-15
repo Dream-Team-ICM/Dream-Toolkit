@@ -496,8 +496,7 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   follow their laws; changing a value of the table moves no wave; the sphere of the scalp fits the electrodes; the
   sharper trough keeps the depth and the zero crossings; the two scenarios of the real nights (the older one = the
   younger one with the age differences of Muehlroth's papers), and the former scenarios with every wave a target. The
-  help of the table: a wave with no spread has its trough on the side of the threshold its PTP and ratio give, and with
-  the laws of the real nights N2 (the lowest ratio) reaches the 40 µV of YASA's presets more often than N3, REM least.
+  laws drawn beside the table are the generator's: each density sums to 1 and has the mean of the waves it draws.
 - **The detectors and rules**: each detector finds clean waves at their place; each selection rule keeps what it should on
   small tables worked by hand (the top 20 % gives exactly Claudia's former p80); a value changed in the page reaches its
   detector or rule, and the papers' values give what the methods gave before; a variant is scored like its method with
@@ -509,7 +508,8 @@ The lab page compares slow-wave detection methods on simulated recordings whose 
   mean rule does not (Muehlroth & Werkle-Bergner 2020).
 - **The page**, driven as a user would (standard level): the scenario of the real nights chosen at opening (its table by
   stage, its target, the sweep menu without the settings it leaves unused, the closed help panel of the table with its
-  figure, hidden with the table for the one law), a cell of the table drawn at once, the
+  figure, hidden with the table for the one law, the two sub-titles of 2.3 following the menu), a cell of the table
+  drawn at once, the
   exponent above 12 Hz following the exponent, the night in cycles, the background menu, the preview, datasets and a
   sweep written, the datasets to compare (each with its target), a changed value said and refused when wrong, YASA
   presets and variants compared side by side, the run's tables and settings, a dataset of the real nights' scenario

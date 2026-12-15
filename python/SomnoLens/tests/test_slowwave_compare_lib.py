@@ -271,20 +271,27 @@ def test_figures_render():
 
 
 def test_help_of_the_slow_wave_table():
-    """The help panel of the table by stage (lab, 2.3): a wave with no spread has its trough, PTP / (1 + ratio), on
-    one side of the threshold or the other; with the laws of the real nights, N2 (the lowest ratio) reaches 40 µV more
-    often than N3, and REM least; the figure: two annotated waves and the ratio panel."""
-    law = {'ptp_uV': 80.0, 'ptp_log_sd': 0.0, 'ratio': 0.32, 'ratio_log_sd': 0.0}
-    assert C.target_trough_shares({'N2': law}) == {'N2': 1.0}                        # trough 60.6 µV
-    assert C.target_trough_shares({'N2': dict(law, ratio=1.5)}) == {'N2': 0.0}       # trough 32 µV
-    assert np.isnan(C.target_trough_shares({'N2': dict(law, ptp_uV=50.0)})['N2'])    # no wave of 75 µV
-    shares = C.target_trough_shares(S.STAGE_WAVES)
-    assert shares['N2'] > shares['N3'] > shares['R']
+    """The help of the table by stage (lab, 2.3): the laws drawn beside the median waves are those the generator draws
+    (a density sums to 1 and has the mean of 200 000 drawn waves), one curve per stage and the target; the figure of
+    the help panel: the values of the median N3 wave, then that wave marked."""
+    law = S.STAGE_WAVES['N2']
+    ptp, _ratio, d_neg, _d_pos, _trough = S._draw_stage_waves(np.random.default_rng(0), law, 200_000)
+    x = np.linspace(0.01, 2000, 200_000)
+    density = C._lognormal_pdf(x, law['ptp_uV'], law['ptp_log_sd'])
+    assert np.trapezoid(density, x) == pytest.approx(1, abs=0.01)
+    assert np.trapezoid(x * density, x) == pytest.approx(ptp.mean(), rel=0.01)
+    x = np.linspace(0, 2.5, 50_000)
+    density = C._truncated_normal_pdf(x, law['d_neg_s'], law['d_neg_sd_s'], *S.HALF_WAVE_RANGE_S)
+    assert np.trapezoid(density, x) == pytest.approx(1, abs=0.01)
+    assert np.trapezoid(x * density, x) == pytest.approx(d_neg.mean(), rel=0.01)
+    fig = C.plot_wave_shape(S.scenario_params('Younger adult (ANPHY)'))
+    assert len(fig.axes) == 7 and len(fig.axes[1].get_lines()) == 5 + 1     # PTP: a curve per stage, the target
+    plt.close(fig)
     fig = C.plot_wave_parameters()
-    assert len(fig.axes) == 3
-    n2 = S.STAGE_WAVES['N2']
-    trough = n2['ptp_uV'] / (1 + n2['ratio'])
-    assert fig.axes[0].get_title() == f"N2: peak / trough = {n2['ratio'] * trough:.0f} / {trough:.0f} = {n2['ratio']:g}"
+    assert len(fig.axes) == 2
+    n3 = S.STAGE_WAVES['N3']
+    trough = n3['ptp_uV'] / (1 + n3['ratio'])
+    assert fig.axes[1].get_title() == f"N3: peak / trough = {n3['ratio'] * trough:.0f} / {trough:.0f} = {n3['ratio']:g}"
     plt.close(fig)
 
 

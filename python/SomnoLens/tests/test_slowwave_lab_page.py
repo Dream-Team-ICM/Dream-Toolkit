@@ -33,6 +33,9 @@ def test_lab_page(tmp_path):
         assert nb.value('acc_wave_rows.selected_index is None') is True
         assert nb.value('len(img_wave_parameters.value)') > 0
         assert nb.value('[acc_wave_rows.layout.display, lbl_wave_parameters.value]') == ['', '']
+        # the two sub-titles of 2.3: the waves of each stage, then what holds for every stage
+        assert 'The waves of each stage' in nb.value('lbl_waves_title.value')
+        assert 'Shape, space and target (for every stage)' in nb.value('lbl_common_title.value')
         assert nb.value("[get_params()[k] for k in ('target_ptp_uV', 'sw_origin', 'fast_spindle_origin')]") == [
             75.0, 'Fz', 'CPz']
         sweep_keys = nb.value('[k for _label, k in dd_sweep.options]')
@@ -46,6 +49,8 @@ def test_lab_page(tmp_path):
         nb.set('dd_scenario', 'Younger adult')
         assert nb.value('[wave_table.layout.display, shape_table.layout.display]') == ['none', '']
         assert nb.value('acc_wave_rows.layout.display') == 'none'
+        assert 'one law for every stage' in nb.value('lbl_waves_title.value')
+        assert 'Shape, placement, space and target' in nb.value('lbl_common_title.value')
         assert nb.value("STAGE_FIELDS[('N2', 'bg_exponent_high')].value") == 2.4
         nb.set("STAGE_FIELDS[('N2', 'bg_exponent')]", 2.6)
         assert nb.value("get_params()['stage_background']['N2']['bg_exponent_high']") == 2.6
